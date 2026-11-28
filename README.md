@@ -93,7 +93,7 @@ scripts/sync-plugin-manifests.ps1    同步与检查双平台清单
 
 新增 skill 放进对应插件的 `skills/<skill>/`。新增独立插件时，先添加 Claude 插件清单与市场条目，再生成 Codex 清单。Codex 市场的 `source.path` 相对仓库根目录，而非 `.agents/plugins/` 目录。不要手改生成的 JSON。
 
-插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.9、工作流 1.1.0、参考图 1.4.3。
+插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.1.0、参考图 1.5.0。
 
 需要 PowerShell 7（Windows / macOS / Linux 均可安装）：
 

@@ -26,6 +26,20 @@ console.log('Passed: confirmed-reference filtering, task/model/search filters, c
 run("tab='archived';$('model').value='all';$('search').value='';render()");assert(run("visible().every(x=>x.asset.archived)"));assert(run("catalog.filter(x=>x.section==='tasks').every(x=>!x.asset?.archived)"));
 console.log('Passed: archived items separated from active tasks.');
 
+if(run('project.documents.length')){
+  run("tab='documents';render()");
+  assert.equal(run('visible().length'),run('project.documents.length'));
+  run("var doc=visible()[0];$('category').value=doc.category;render()");
+  assert(run('visible().every(x=>x.category===doc.category)'));
+  run("$('search').value=doc.text.trim().split('\\n')[0];render()");
+  assert(run('visible().includes(doc)'));
+  run('showDetails(doc)');
+  assert.equal(elements.detail.open,true);
+  assert(run("$('detailbody').innerHTML.includes(esc(doc.text))"));
+  assert(run("!doc.asset.exists||$('detailbody').innerHTML.includes(esc(doc.asset.url))"));
+  console.log('Passed: Markdown category, full-text search, and escaped preview.');
+}
+
 run("tab='deleted';render()");
 assert(run("visible().every(x=>x.asset.deleted)"));
 assert.equal(run("new Set(visible().map(x=>x.path)).size"),run("(project.archives||[]).filter(x=>x.deleted).length"));

@@ -8,7 +8,7 @@ import dashboard
 
 
 def normalized(root, path):
-    return str(dashboard.local(root, path).relative_to(root))
+    return dashboard.local(root, path).relative_to(root).as_posix()
 
 
 def inspect(root, paths):
@@ -40,9 +40,9 @@ def inspect(root, paths):
             if not directory.is_dir(): continue
             for path in sorted(directory.rglob('*')):
                 if path.suffix.lower() in {'.md', '.txt'} and path.is_file():
-                    path = dashboard.local(root, str(path.relative_to(root)))
+                    path = dashboard.local(root, path.relative_to(root).as_posix())
                     if name in path.read_text(encoding='utf-8', errors='replace'):
-                        mentions.append(str(path.relative_to(root)))
+                        mentions.append(path.relative_to(root).as_posix())
         result.append({'path': name, 'exists': target.is_file(), 'references': refs,
                        'protected': protected, 'text_mentions': sorted(set(mentions))})
     return result

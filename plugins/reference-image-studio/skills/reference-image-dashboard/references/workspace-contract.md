@@ -37,7 +37,7 @@ Python 3.9+ 标准库即可运行。macOS 有 `sips` 时生成最长边 640px JP
       "scope": "完整造型；背部被遮挡的结构未知",
       "source": "用户提供的角色设定图",
       "confirmation": "用户明确指定作为完整造型参考",
-      "documents": [{"title": "设定说明", "path": "references/CHARACTER.md"}]
+      "documents": [{"title": "角色设定", "path": "references/CHARACTER.md", "category": "角色设定"}]
     }
   ],
   "tasks": [],
@@ -46,7 +46,9 @@ Python 3.9+ 标准库即可运行。macOS 有 `sips` 时生成最长边 640px JP
 }
 ```
 
-`references[].status`：`confirmed` / `provisional` / `superseded`。`confirmed` 必须有 `confirmation`，各图独立的 `scope` 不可省略。`source` 记录来源，允许描述历史来源未知，不编造。纯文字参考也可登记，其 path 指向项目内文本，显示说明卡而非伪造图像。
+`references[].status`：`confirmed` / `provisional` / `superseded`。`confirmed` 必须有 `confirmation`，各图独立的 `scope` 不可省略。`source` 记录来源，允许描述历史来源未知，不编造。纯文字参考也可登记，其 path 指向项目内文本。
+
+Dashboard 的「文字资料」收录参考条目本身和所附的 `.md`，也发现 `references/` 中的其他 `.md`。同一路径只显示一次，独立参考条目优先。可在参考条目或附件对象中设置可选字段 `category`，例如「角色设定」「服装设定」；省略时显示为「未分类」。仅由目录扫描发现的文档标为未登记。任务记录、说明和提示词保留在任务详情。文字资料支持搜索正文和查看原文。
 
 `tasks` 是额外 task.json 路径数组；`tasks/*/task.json` 自动发现，不必重复登记。`scan_roots` 仅为未登记图片发现范围，不表示其内容可信。可显式添加已有项目相关目录；不默认为整个磁盘扫描。
 

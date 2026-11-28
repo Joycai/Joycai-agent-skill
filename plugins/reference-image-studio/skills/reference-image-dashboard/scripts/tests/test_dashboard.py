@@ -127,6 +127,34 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(data['references'], [])
         self.assertEqual(len(data['unregistered']), 1)
 
+    def test_markdown_library_links_and_discovers_reference_documents(self):
+        reference_dir = self.root / 'references'
+        (reference_dir / '角色.md').write_text('# 角色\n正文检索词', encoding='utf-8')
+        (reference_dir / '服装.MD').write_text('# 服装', encoding='utf-8')
+        (reference_dir / '未登记.md').write_text('# 未登记', encoding='utf-8')
+        self.task()
+        (self.root / 'tasks/t1/NOTES.md').write_text('# 任务过程', encoding='utf-8')
+        project, _ = dashboard.read_project(self.root)
+        project['references'] = [{
+            'id': 'character', 'title': '角色设定', 'path': 'references/角色.md',
+            'category': '角色设定', 'scope': '角色外貌', 'status': 'confirmed',
+            'source': '用户提供', 'confirmation': '用户确认',
+            'documents': [
+                {'path': 'references/角色.md'},
+                {'title': '服装资料', 'path': 'references/服装.MD', 'category': '服装设定'},
+            ],
+        }]
+        dashboard.dump(self.root / '.studio/project.json', project)
+
+        documents = dashboard.build(self.root)['documents']
+        self.assertEqual(len(documents), 3)
+        by_path = {doc['path']: doc for doc in documents}
+        self.assertEqual(by_path['references/角色.md']['category'], '角色设定')
+        self.assertEqual(by_path['references/角色.md']['status'], 'confirmed')
+        self.assertIn('正文检索词', by_path['references/角色.md']['text'])
+        self.assertEqual(by_path['references/服装.MD']['category'], '服装设定')
+        self.assertEqual(by_path['references/未登记.md']['status'], 'unregistered')
+
     def test_registration_is_idempotent_and_retains_lineage(self):
         self.task()
         (self.root / 'retained/keep.png').write_bytes(PNG)

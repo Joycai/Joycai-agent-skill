@@ -196,7 +196,7 @@ def read_project(root):
     project = load(local(root, '.studio/project.json'))
     paths = list(project.get('tasks', []))
     # Only task manifests are auto-discovered; arbitrary filenames never imply approval.
-    paths += [str(p.relative_to(root)) for p in (root / 'tasks').glob('*/task.json')]
+    paths += [p.relative_to(root).as_posix() for p in (root / 'tasks').glob('*/task.json')]
     tasks = []
     for name in dict.fromkeys(paths):
         task = load(local(root, name))
@@ -215,7 +215,7 @@ def build(root):
     root = root.expanduser().resolve()
     project, tasks = read_project(root)
     warnings, known, cache = [], set(), {}
-    archives = {str(local(root, x['path']).relative_to(root)): x for x in project.get('archives', [])}
+    archives = {local(root, x['path']).relative_to(root).as_posix(): x for x in project.get('archives', [])}
     thumb_dir = local(root, 'dashboard/thumbnails')
     thumb_dir.mkdir(parents=True, exist_ok=True)
 
@@ -225,12 +225,12 @@ def build(root):
         if name in cache:
             return cache[name]
         url = '../' + quote(name, safe='/')
-        entry = archives.get(str(path.relative_to(root)), {})
+        entry = archives.get(path.relative_to(root).as_posix(), {})
         deleted = entry.get('deleted', False)
         result = {'path': name, 'url': url, 'exists': path.is_file(),
                   'deleted': deleted, 'deletion_reason': entry.get('reason', '') if deleted else '',
                   'deleted_at': entry.get('deleted_at') if deleted else None,
-                  'archived': archives.get(str(path.relative_to(root)), {}).get('archived', False)}
+                  'archived': entry.get('archived', False)}
         if not path.is_file():
             if not deleted:
                 warnings.append('Missing file: ' + name)
@@ -268,6 +268,24 @@ def build(root):
     for item in refs + kept:
         item['asset'] = asset(item['path'])
         item['documents'] = [text_doc(d) for d in item.get('documents', [])]
+    markdown = {}
+    for ref in refs:
+        if Path(ref['path']).suffix.lower() == '.md':
+            markdown[ref['path']] = text_doc({
+                key: ref[key] for key in ('title', 'path', 'category', 'scope', 'status', 'source', 'confirmation')
+                if key in ref
+            })
+    for ref in refs:
+        for doc in ref['documents']:
+            name = doc.get('path')
+            if name and Path(name).suffix.lower() == '.md':
+                markdown.setdefault(name, doc)
+    for path in sorted(local(root, 'references').rglob('*')):
+        if path.is_file() and path.suffix.lower() == '.md':
+            name = path.relative_to(root).as_posix()
+            if name not in markdown:
+                markdown[name] = text_doc({'path': name, 'title': path.stem, 'status': 'unregistered'})
+
     for task in tasks:
         task['documents'] = [text_doc(d) for d in task.get('documents', [])]
         for step in task.get('steps', []):
@@ -280,18 +298,19 @@ def build(root):
         if directory.is_dir():
             for path in sorted(directory.rglob('*')):
                 if path.is_file() and path.suffix.lower() in IMAGE_TYPES:
-                    name = str(path.relative_to(root))
+                    name = path.relative_to(root).as_posix()
                     if name not in known and 'dashboard' not in Path(name).parts:
                         unregistered.append({'id': 'unregistered:' + name, 'title': path.name,
                                              'path': name, 'asset': asset(name)})
     archived_items = [{**item, 'asset': asset(item['path'])} for item in archives.values() if item.get('archived')]
     payload = {'archives': archived_items, 'title': project['title'], 'references': refs, 'tasks': tasks,
-               'retained': kept, 'unregistered': unregistered, 'warnings': warnings}
+               'retained': kept, 'documents': list(markdown.values()),
+               'unregistered': unregistered, 'warnings': warnings}
     encoded = json.dumps(payload, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     template = (ASSETS / 'index.html').read_text(encoding='utf-8')
     atomic(local(root, 'dashboard/index.html'), template.replace('/*__PROJECT_DATA__*/', encoded))
     print('Dashboard: ' + str(root / 'dashboard/index.html'))
-    print(f"{len(refs)} references, {len(tasks)} tasks, {len(kept)} retained, {len(unregistered)} unregistered")
+    print(f"{len(refs)} references, {len(tasks)} tasks, {len(kept)} retained, {len(markdown)} Markdown documents, {len(unregistered)} unregistered")
     for warning in warnings:
         print('Warning: ' + warning)
     return payload
@@ -315,7 +334,7 @@ def record(root, kind, filename):
         else:
             items[existing] = item
     # Validate candidate before replacing the registry or generated page.
-    task_paths = list(dict.fromkeys(project['tasks'] + [str(p.relative_to(root)) for p in (root / 'tasks').glob('*/task.json')]))
+    task_paths = list(dict.fromkeys(project['tasks'] + [p.relative_to(root).as_posix() for p in (root / 'tasks').glob('*/task.json')]))
     validate(project, [load(local(root, p)) for p in task_paths])
     validate_paths(root, item)
     validate_copies(root, project, [load(local(root, p)) for p in task_paths])
