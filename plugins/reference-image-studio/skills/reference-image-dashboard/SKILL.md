@@ -2,7 +2,7 @@
 name: reference-image-dashboard
 description: 为参考图创作仓库创建和更新本地 Dashboard，浏览可信参考、分类 Markdown 资料、任务的逐次输入输出与 prompt、明确保留的结果，支持缩略图筛选、并排对比及检查引用后的可恢复归档清理。用于项目初始化后的持续归档、已有项目接入或成果挑选；不执行图片生成或修复。
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   updated: "2026-11-29"
 ---
 
@@ -20,6 +20,10 @@ python3 "<本skill>/scripts/dashboard.py" build "<工作区>"
 ```
 
 入口为 `dashboard/index.html`，离线打开，无 CDN、服务器或账户依赖；链接为项目内相对路径，整体复制项目仍可使用。该页面是本地快照，不监视文件系统：每次新增输入、输出、参考、保留状态或任务错误记录后重新 build，已打开页面刷新即可看到变化。不能把快照描述成实时监控。
+
+## 仓库封面
+
+构建前从当前工作区选择角色资料。在已有的 `.studio/project.json` 中可增加 `"cover": {"name": "角色名", "character_document": "references/角色设定.md", "concept_refs": ["R001"]}`。文档来自当前项目资料，概念图 ID 指向已确认且可读的图片参考。封面从该文档提取简介，点击可阅读原文。未指定来源时使用已确认的角色资料与项目参考图。无资料时显示空状态。
 
 ## 主题与素材分类
 

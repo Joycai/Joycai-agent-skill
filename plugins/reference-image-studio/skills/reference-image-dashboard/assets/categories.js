@@ -70,6 +70,7 @@ function refreshEditor(group='',child='') {
   options('editChild','无二级分类',children.map(name=>[name,name]),child);
   for (const id of ['renameGroup','removeGroup','addChild']) $(id).disabled=!$('editGroup').value;
   for (const id of ['renameChild','removeChild']) $(id).disabled=!$('editChild').value;
+  syncPickers();
 }
 function openEditor(item) {
   editingPath=item?.path || '';
@@ -90,15 +91,15 @@ function changed() {
   refreshFilters();
   render();
 }
-function editCategory(level,action) {
+async function editCategory(level,action) {
   let group=$('editGroup').value, child=$('editChild').value;
   const isGroup=level==='Group', old=isGroup?group:child;
   const label=isGroup?'形态':'素材类型';
   let name='';
   if (action==='remove') {
-    if (!window.confirm('删除“'+old+'”分类？受影响的素材将回到'+(isGroup?'未归类。':'所属形态。'))) return;
+    if (!await ask('删除分类','删除“'+old+'”分类？受影响的素材将回到'+(isGroup?'未归类。':'所属形态。'))) return;
   } else {
-    name=window.prompt(label+'名称',action==='rename'?old:'')?.trim();
+    name=(await ask(label+'名称','输入新的分类名称。',action==='rename'?old:''))?.trim();
     if (!name || (action==='rename' && name===old)) return;
     if (isGroup?groups.has(name):groups.get(group).includes(name)) {
       $('categoryStatus').textContent='该名称已存在。';
@@ -175,7 +176,7 @@ function fileError(error) {
   if (error.name!=='AbortError') $('categoryStatus').textContent='操作失败：'+error.message;
 }
 $('openGroups').onclick=async()=>{
-  if (dirty && !window.confirm('载入文件将替换当前未保存的修改。继续吗？')) return;
+  if (dirty && !await ask('打开分类文件','载入文件将替换当前未保存的修改。继续吗？')) return;
   try {
     if (!window.showOpenFilePicker) { $('categoryUpload').click(); return; }
     const [handle]=await window.showOpenFilePicker({types:[{description:'分类 JSON',accept:{'application/json':['.json']}}]});
@@ -210,6 +211,7 @@ $('saveGroups').onclick=async()=>{
       await stream.write(raw);
       await stream.close();
       diskText=raw;
+      baseline=JSON.stringify(JSON.parse(raw));
       $('categoryStatus').textContent='已写入 '+fileHandle.name+'。重新 build 后，快照将包含这些分类。';
     } else {
       downloadCategories(raw);

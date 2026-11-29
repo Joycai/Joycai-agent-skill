@@ -5,7 +5,8 @@
 :root[data-theme="dark"]{color-scheme:dark;--bg:#1b191c;--paper:#262328;--ink:#eee9e8;--muted:#b9b0b6;--accent:#ddb2d5;--on-accent:#2c202b;--line:#49424a;--photo:#211f23;--notice:#392e20;--notice-line:#705b3b}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-theme="dark"]){color-scheme:dark;--bg:#1b191c;--paper:#262328;--ink:#eee9e8;--muted:#b9b0b6;--accent:#ddb2d5;--on-accent:#2c202b;--line:#49424a;--photo:#211f23;--notice:#392e20;--notice-line:#705b3b}}
 .group-heading{grid-column:1/-1;margin:12px 0 0}.group-tools,.editor-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.group-tools{margin-bottom:16px}.editor-row{margin:16px 0}.editor-row select{max-width:100%}.top{flex-wrap:wrap}.top h1{margin-right:auto}.tools input{color:var(--ink)}#categoryDialog{max-width:620px}
-</style></head><body><main class="shell"><header><div class="eyebrow">REFERENCE IMAGE STUDIO / PROJECT DASHBOARD</div><div class="top"><h1 id="title"></h1><label>主题 <select id="theme"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><button id="reload">刷新页面 ↻</button></div><p class="intro">查看可信参考、文字设定、创作过程与保留版本。</p></header><nav class="nav" id="nav" aria-label="素材分类"></nav><div id="warnings"></div><div class="tools"><input id="search" type="search" placeholder="搜索标题、编号、模型、说明" aria-label="搜索素材"><select id="model" aria-label="模型筛选"><option value="all">全部模型</option></select><select id="state" aria-label="参考状态"><option value="confirmed">已确认参考</option><option value="all">全部参考状态</option><option value="provisional">待确认</option><option value="superseded">已替代</option></select><select id="category" aria-label="文字资料分类" class="hidden"><option value="">全部分类</option></select><button id="density">紧凑布局</button><span class="count" id="count" role="status"></span></div><div class="group-tools hidden" id="groupTools">
+/*__STUDIO_CSS__*/
+</style></head><body><aside class="rail"><strong class="brand">Reference Studio</strong><nav aria-label="项目目录" class="nav" id="nav"></nav><label>主题 <select id="theme"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label></aside><main class="shell"><header class="bar"><div id="crumb" aria-label="当前位置"></div><input id="search" type="search" placeholder="搜索标题、编号、模型、说明" aria-label="搜索素材"><button id="reload">刷新 ↻</button></header><div id="warnings"></div><h1 id="title"></h1><section id="landing"></section><div class="tools"><select id="model" aria-label="模型筛选"><option value="all">全部模型</option></select><select id="state" aria-label="参考状态"><option value="confirmed">已确认参考</option><option value="all">全部参考状态</option><option value="provisional">待确认</option><option value="superseded">已替代</option></select><select id="category" aria-label="文字资料分类" class="hidden"><option value="">全部分类</option></select><div class="layout-tools"><button id="tiles" aria-pressed="true">缩略图</button><button id="rows" aria-pressed="false">列表</button><label id="sizeLabel">网格大小 <input id="size" type="range" min="140" max="480" step="20" value="260"></label></div><span class="count" id="count" role="status"></span></div><div class="group-tools hidden" id="groupTools">
 <label>服装 / 形态 <select id="groupFilter"></select></label>
 <label>素材类型 <select id="childFilter"></select></label>
 <button id="manageGroups">管理分类</button></div><div id="grid" class="grid"></div><p class="foot" id="footer"></p><div class="toast" id="toast" role="status"></div></main><div class="dock"><span id="selection" aria-live="polite"></span><button id="compare" class="primary" disabled>并排对比</button><button id="copy" disabled>复制所选编号</button><button id="clear">清空</button></div><dialog id="viewer" aria-labelledby="viewtitle"><div class="dialoghead"><h2 id="viewtitle"></h2><div><button id="prev" aria-label="上一张">←</button> <button id="next" aria-label="下一张">→</button> <button id="viewclose">关闭 ×</button></div></div><div class="view" id="view"></div></dialog><dialog id="detail" aria-labelledby="detailtitle"><div class="dialoghead"><h2 id="detailtitle"></h2><button id="detailclose">关闭 ×</button></div><div class="detailbody" id="detailbody"></div></dialog>
@@ -16,6 +17,7 @@
 <hr><p>分类文件位于项目的 <code>.studio/categories.json</code>。打开该文件可载入最新分类。修改后保存，再运行 build 更新快照。</p>
 <div class="editor-row"><button id="openGroups">打开分类文件</button><button id="saveGroups">保存分类文件</button><button id="exportGroups">导出副本</button><input type="file" accept=".json" id="categoryUpload" hidden></div>
 <p id="categoryStatus" role="status"></p></div></dialog>
+<dialog id="askDialog"><form method="dialog"><h2 id="askTitle"></h2><p id="askMessage"></p><input id="askInput" aria-labelledby="askTitle" autocomplete="off"><div><button value="ok" class="primary">确定</button><button value="cancel">取消</button></div></form></dialog>
 <script id="project-data" type="application/json">/*__PROJECT_DATA__*/</script>
 <script>
 'use strict';
@@ -24,7 +26,7 @@ const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const statusNames={confirmed:'已确认',provisional:'待确认',superseded:'已替代',retained:'明确保留',planned:'待执行',running:'执行中',completed:'已完成',failed:'失败',cancelled:'已取消',unknown:'未记录',unregistered:'未登记'};
 const catalog=[],byKey=new Map(),taskMap=new Map(project.tasks.map(t=>[t.id,t]));
-let tab='references',selected=new Set(),active=[];
+let tab='cover',selected=new Set(),active=[];
 const storageKey='reference-image-dashboard:'+project.title;
 function add(item){if(item.asset?.deleted){item.originalSection=item.section;item.section='deleted';item.note=[item.asset.deletion_reason,item.note].filter(Boolean).join('\n')}else if(item.asset?.archived){item.originalSection=item.section;item.section='archived'}catalog.push(item);byKey.set(item.key,item)}
 for(const ref of project.references)add({...ref,key:'ref:'+ref.id,section:'references',note:ref.scope,model:'',version:ref.id});
@@ -37,17 +39,17 @@ for(const task of project.tasks){let count=0;for(const step of task.steps||[]){f
 for(const result of project.retained){const task=taskMap.get(result.origin.task);const step=task?.steps?.find(s=>s.id===result.origin.step);add({...result,key:'kept:'+result.id,section:'retained',version:step?.version||'',model:step?.model||'模型未记录',task:result.origin.task,step:result.origin.step,taskTitle:task?.title||'',note:result.scope})}
 for(const item of project.unregistered)add({...item,key:item.id,section:'unregistered',model:'',version:'未登记',note:'未登记来源、用途与任务关系；不作为可信参考。'});
 for(const item of project.archives||[]){if(!catalog.some(x=>['archived','deleted'].includes(x.section)&&x.path===item.path))add({...item,key:'archive:'+item.path,id:item.path,title:item.path.split('/').pop(),section:'archived',note:item.reason,version:'已归档'})}
+/*__STUDIO_JS__*/
 /*__CATEGORY_EDITOR__*/
-try{const stored=JSON.parse(localStorage.getItem(storageKey)||'{}');selected=new Set((stored.selected||[]).filter(k=>(byKey.get(k)?.asset?.image&&!byKey.get(k)?.asset?.deleted)).slice(0,4));if(['groups','references','documents','tasks','retained','unregistered','archived','deleted'].includes(stored.tab))tab=stored.tab}catch(e){}
+try{const stored=JSON.parse(localStorage.getItem(storageKey)||'{}');selected=new Set((stored.selected||[]).filter(k=>(byKey.get(k)?.asset?.image&&!byKey.get(k)?.asset?.deleted)).slice(0,4))}catch(e){}
 function save(){try{localStorage.setItem(storageKey,JSON.stringify({selected:[...selected],tab}))}catch(e){}$('selection').textContent=`已选 ${selected.size} / 4 张`;$('compare').disabled=selected.size<2;$('copy').disabled=!selected.size}
-function navigation(){const labels={groups:'服装 / 形态',references:'可信参考',documents:'文字资料',tasks:'任务与尝试',retained:'保留结果',unregistered:'未登记素材',archived:'已归档',deleted:'已删除'};$('nav').innerHTML=Object.entries(labels).map(([key,label])=>`<button data-tab="${key}" class="${tab===key?'active':''}" aria-pressed="${tab===key}">${label} <span>${key==='groups'?groupItems.length:catalog.filter(x=>x.section===key).length}</span></button>`).join('');for(const b of $('nav').querySelectorAll('button'))b.onclick=()=>{tab=b.dataset.tab;$('model').value='all';navigation();render()}}
 function visible() {
   const query=$('search').value.trim().toLowerCase();
   const items=tab==='groups'?groupItems:catalog;
   const filtered=items.filter(item=>{
     if(tab==='groups') {
       if(!matchesGroup(item)) return false;
-    } else if(item.section!==tab) return false;
+    } else if(tab==='cover' ? ['archived','deleted'].includes(item.section) : item.section!==tab) return false;
     const fields=[item.id,item.title,item.version,item.taskTitle,item.model,item.note,item.path];
     if(tab==='groups') fields.push(...classification(item));
     if(tab==='documents') {
@@ -65,7 +67,7 @@ function documentCard(item) {
   const card=document.createElement('article');
   const meta=[item.category,statusNames[item.status],!item.asset?.exists && '意外缺失'].filter(Boolean);
   const excerpt=item.asset?.exists ? item.text.trim().slice(0,180) : '';
-  card.className='card';
+  card.className='card document-row';
   card.innerHTML=`<div class="info"><h3>${esc(item.title||item.path)}</h3>
     <div class="meta">${esc(meta.join(' · '))}</div>
     <div class="note">${esc(excerpt)}${item.asset?.exists && item.text.trim().length>180 ? '…' : ''}</div>
@@ -78,16 +80,34 @@ const a=item.asset,card=document.createElement('article');card.className='card'+
   return card;
 }
 function render() {
+  navigation();
+  const searchingHome=tab==='cover' && !!$('search').value.trim();
+  const overview=!searchingHome && (tab==='cover'||(tab==='groups'&&!$('groupFilter').value&&!$('search').value.trim()));
+  $('landing').hidden=!overview;
+  $('title').hidden=tab==='cover' && !searchingHome;
+  $('title').textContent=tab==='groups'?(JSON.parse($('groupFilter').value||'null')??sections.groups)||'未归类':searchingHome?'搜索结果':sections[tab];
+  $('grid').hidden=overview;
+  document.querySelector('.tools').hidden=overview;
+  if(overview){
+    $('landing').replaceChildren();
+    if(tab==='cover')renderCover();else appendAlbums($('landing'),true);
+  }
   $('groupTools').classList.toggle('hidden',tab!=='groups');
   $('category').classList.toggle('hidden',tab!=='documents');
   $('model').classList.toggle('hidden',tab==='documents');
   $('search').placeholder=tab==='documents'?'搜索标题、分类、正文':'搜索标题、编号、模型、说明';
   $('state').classList.toggle('hidden',tab!=='references');
+  syncPickers();
+  if(overview){save();return}
   const list=visible();
   $('count').textContent=`显示 ${list.length} 项`;
   $('grid').replaceChildren();
   let lastHeading=null;
   for (const item of list) {
+    if (tab==='tasks' && lastHeading!==item.task) {
+      const heading=document.createElement('h2');heading.className='group-heading';heading.textContent=taskMap.get(item.task)?.title||item.task;
+      $('grid').append(heading);lastHeading=item.task;
+    }
     if (tab==='groups') {
       const pair=classification(item), key=JSON.stringify(pair);
       if (key!==lastHeading) {
@@ -99,12 +119,12 @@ function render() {
       }
     }
     const card=item.section==='documents'?documentCard(item):assetCard(item);
-    if (tab==='groups') addClassifyButton(card,item);
+    if (assetsByPath.has(item.path) && !item.asset?.archived && !item.asset?.deleted) addClassifyButton(card,item);
     $('grid').append(card);
   }
-  if(!list.length){const empty=document.createElement('div');empty.className='empty';empty.textContent={groups:'此分类下暂无符合条件的素材。',references:'尚无符合条件的参考。\n新增图片需登记来源、适用范围与确认依据。',documents:'暂无符合条件的 Markdown 资料。',tasks:'尚无任务记录。\n每次尝试登记输入、模型、prompt 与输出后，会显示在这里。',retained:'尚无明确保留的结果。\n选择对比不会自动改写保留状态。',unregistered:'暂无未登记图片。',archived:'暂无归档结果。',deleted:'暂无主动删除的结果。'}[tab];$('grid').append(empty)}save()}
+  if(!list.length){const empty=document.createElement('div');empty.className='empty';empty.textContent={cover:'没有找到匹配的素材。',groups:'此分类下暂无符合条件的素材。',references:'尚无符合条件的参考。\n新增图片需登记来源、适用范围与确认依据。',documents:'暂无符合条件的 Markdown 资料。',tasks:'尚无任务记录。\n每次尝试登记输入、模型、prompt 与输出后，会显示在这里。',retained:'尚无明确保留的结果。\n选择对比不会自动改写保留状态。',unregistered:'暂无未登记图片。',archived:'暂无归档结果。',deleted:'暂无主动删除的结果。'}[tab];$('grid').append(empty)}save()}
 function showImages(items){active=items;$('viewtitle').textContent=items.length>1?'并排对比':items[0].title;$('prev').hidden=$('next').hidden=items.length!==1;$('view').style.gridTemplateColumns=`repeat(${items.length},minmax(0,1fr))`;$('view').style.setProperty('--n',items.length);$('view').innerHTML=items.map(x=>`<figure><img src="${esc(x.asset.url)}" alt="${esc(x.title)}"><figcaption><strong>${esc(x.id||x.version)} · ${esc(x.title)}</strong><br>${esc(x.model||'')} · ${esc(x.asset.dimensions?.join(' × ')||'尺寸未记录')}<br>${esc(x.note||'')}<br><a href="${esc(x.asset.url)}" target="_blank" rel="noopener">打开原图 ↗</a></figcaption></figure>`).join('');if(!$('viewer').open)$('viewer').showModal()}
-function stepImage(offset){if(active.length!==1)return;const list=visible().filter(x=>x.asset?.exists&&x.asset?.image),i=list.findIndex(x=>x.key===active[0].key);if(list.length)showImages([list[(i+offset+list.length)%list.length]])}
+function stepImage(offset){if(active.length!==1)return;const list=tab==='cover'&&!$('search').value.trim()?coverItems().images:visible().filter(x=>x.asset?.exists&&x.asset?.image),i=list.findIndex(x=>x.key===active[0].key);if(list.length)showImages([list[(i+offset+list.length)%list.length]])}
 function docs(items){return(items||[]).map(d=>`<details><summary>${esc(d.title||d.path||'说明文档')}</summary><pre class="text">${esc(d.text)}</pre>${d.asset?.exists?`<a href="${esc(d.asset.url)}" target="_blank" rel="noopener">打开文档 ↗</a>`:''}</details>`).join('')}
 function strip(items,task,step,isInput){return `<div class="strip">${items.map((x,i)=>{const a=x.asset;const key=isInput?`input:${task.id}:${step.id}:${i}`:`out:${task.id}:${step.id}:${x.id}`;if(isInput)byKey.set(key,{...x,key,title:x.role,model:'输入',asset:a});return `<figure>${a?.exists&&a?.image&&!a?.deleted?`<button data-image="${esc(key)}" aria-label="放大 ${esc(x.role||x.title||x.id)}"><img src="${esc(a.thumb)}" alt="${esc(x.role||x.title||x.id)}" loading="lazy"></button>`:`<div class="placeholder">${a?.deleted?'已删除':a?.exists?'文档输入':'意外缺失'}</div>`}<figcaption>${esc(x.role||x.title||x.id)}${isInput?` · ${x.sent===true?'已传工具':x.sent===false?'未传工具，仅查阅':'是否传入未记录'}`:''}<br>${esc(x.path)}${a?.deleted?`<br>${esc(a.deletion_reason)}<br>${esc(a.deleted_at||'')}`:''}${a?.exists&&!a?.deleted?`<br><a href="${esc(a.url)}" target="_blank" rel="noopener">打开文件 ↗</a>`:''}</figcaption></figure>`}).join('')}</div>`}
 function showDocument(item) {
@@ -127,5 +147,13 @@ $('title').textContent=project.title;document.title=project.title+' · 创作 Da
 for(const name of [...new Set(catalog.map(x=>x.model).filter(Boolean))]){const o=document.createElement('option');o.value=name;o.textContent=name;$('model').append(o)}
 if(project.warnings.length){const warning=document.createElement('details');warning.className='notice';const summary=document.createElement('summary');summary.textContent=`发现 ${project.warnings.length} 项文件异常（展开查看）`;const list=document.createElement('ul');for(const text of project.warnings){const line=document.createElement('li');line.textContent=text;list.append(line)}warning.append(summary);warning.append(list);$('warnings').append(warning)}
 $('footer').textContent='本地项目快照 · 每次任务记录或素材变更后由技能重新构建，再刷新页面。单独放入的图片显示在“未登记素材”。对比选择仅保存在当前浏览器，不代表保留或确认。归档结果原位保留；已删除结果仅保留历史记录，不可恢复。意外缺失单独报告。';
-for(const id of ['model','state','category'])$(id).onchange=render;$('search').oninput=render;$('reload').onclick=()=>location.reload();$('compare').onclick=()=>showImages([...selected].map(k=>byKey.get(k)));$('clear').onclick=()=>{selected.clear();render()};$('copy').onclick=async()=>{const text=[...selected].map(k=>{const x=byKey.get(k);return `${x.id||x.key} · ${x.taskTitle||''} · ${x.title} · ${x.model||''}`}).join('\n');try{await navigator.clipboard.writeText(text);$('toast').textContent='已复制所选编号。'}catch(e){window.prompt('复制所选编号：',text)}};$('density').onclick=()=>{$('density').textContent=$('grid').classList.toggle('compact')?'标准布局':'紧凑布局'};$('viewclose').onclick=()=>$('viewer').close();$('detailclose').onclick=()=>$('detail').close();$('prev').onclick=()=>stepImage(-1);$('next').onclick=()=>stepImage(1);for(const id of ['viewer','detail'])$(id).addEventListener('click',e=>{if(e.target===$(id))$(id).close()});document.addEventListener('keydown',e=>{if(!$('viewer').open)return;if(e.key==='ArrowLeft')stepImage(-1);if(e.key==='ArrowRight')stepImage(1)});navigation();render();
+for(const id of ['model','state','category'])$(id).onchange=render;$('search').oninput=render;$('reload').onclick=()=>location.reload();$('compare').onclick=()=>showImages([...selected].map(k=>byKey.get(k)));$('clear').onclick=()=>{selected.clear();render()};$('copy').onclick=async()=>{const text=[...selected].map(k=>{const x=byKey.get(k);return `${x.id||x.key} · ${x.taskTitle||''} · ${x.title} · ${x.model||''}`}).join('\n');try{await navigator.clipboard.writeText(text);$('toast').textContent='已复制所选编号。'}catch(e){await ask('复制所选编号','请选择并复制以下内容。',text)}};function setView(list){
+  $('grid').classList.toggle('list',list);
+  $('rows').setAttribute('aria-pressed',list);
+  $('tiles').setAttribute('aria-pressed',!list);
+  $('sizeLabel').hidden=list;
+}
+$('tiles').onclick=()=>setView(false);$('rows').onclick=()=>setView(true);
+$('size').oninput=()=>$('grid').style.setProperty('--tile',$('size').value+'px');
+$('viewclose').onclick=()=>$('viewer').close();$('detailclose').onclick=()=>$('detail').close();$('prev').onclick=()=>stepImage(-1);$('next').onclick=()=>stepImage(1);for(const id of ['viewer','detail'])$(id).addEventListener('click',e=>{if(e.target===$(id))$(id).close()});document.addEventListener('keydown',e=>{if(!$('viewer').open)return;if(e.key==='ArrowLeft')stepImage(-1);if(e.key==='ArrowRight')stepImage(1)});render();
 </script></body></html>

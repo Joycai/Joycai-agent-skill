@@ -334,12 +334,14 @@ def build(root):
                         unregistered.append({'id': 'unregistered:' + name, 'title': path.name,
                                              'path': name, 'asset': asset(name)})
     archived_items = [{**item, 'asset': asset(item['path'])} for item in archives.values() if item.get('archived')]
-    payload = {'categories': categories, 'archives': archived_items, 'title': project['title'], 'references': refs, 'tasks': tasks,
+    payload = {'cover': project.get('cover', {}), 'categories': categories, 'archives': archived_items, 'title': project['title'], 'references': refs, 'tasks': tasks,
                'retained': kept, 'documents': list(markdown.values()),
                'unregistered': unregistered, 'warnings': warnings}
     encoded = json.dumps(payload, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     template = (ASSETS / 'index.html').read_text(encoding='utf-8')
     template = template.replace('/*__CATEGORY_EDITOR__*/', (ASSETS / 'categories.js').read_text(encoding='utf-8'))
+    for marker, filename in [('/*__STUDIO_CSS__*/', 'studio.css'), ('/*__STUDIO_JS__*/', 'studio.js')]:
+        template = template.replace(marker, (ASSETS / filename).read_text(encoding='utf-8'))
     atomic(local(root, 'dashboard/index.html'), template.replace('/*__PROJECT_DATA__*/', encoded))
     print('Dashboard: ' + str(root / 'dashboard/index.html'))
     print(f"{len(refs)} references, {len(tasks)} tasks, {len(kept)} retained, {len(markdown)} Markdown documents, {len(unregistered)} unregistered")
