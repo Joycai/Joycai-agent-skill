@@ -6,10 +6,21 @@
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-theme="dark"]){color-scheme:dark;--bg:#1b191c;--paper:#262328;--ink:#eee9e8;--muted:#b9b0b6;--accent:#ddb2d5;--on-accent:#2c202b;--line:#49424a;--photo:#211f23;--notice:#392e20;--notice-line:#705b3b}}
 .group-heading{grid-column:1/-1;margin:12px 0 0}.group-tools,.editor-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.group-tools{margin-bottom:16px}.editor-row{margin:16px 0}.editor-row select{max-width:100%}.top{flex-wrap:wrap}.top h1{margin-right:auto}.tools input{color:var(--ink)}#categoryDialog{max-width:620px}
 /*__STUDIO_CSS__*/
-</style></head><body><aside class="rail"><strong class="brand">Reference Studio</strong><nav aria-label="项目目录" class="nav" id="nav"></nav><label>主题 <select id="theme"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label></aside><main class="shell"><header class="bar"><div id="crumb" aria-label="当前位置"></div><input id="search" type="search" placeholder="搜索标题、编号、模型、说明" aria-label="搜索素材"><button id="reload">刷新 ↻</button></header><div id="warnings"></div><h1 id="title"></h1><section id="landing"></section><div class="tools"><select id="model" aria-label="模型筛选"><option value="all">全部模型</option></select><select id="state" aria-label="参考状态"><option value="confirmed">已确认参考</option><option value="all">全部参考状态</option><option value="provisional">待确认</option><option value="superseded">已替代</option></select><select id="category" aria-label="文字资料分类" class="hidden"><option value="">全部分类</option></select><div class="layout-tools"><button id="tiles" aria-pressed="true">缩略图</button><button id="rows" aria-pressed="false">列表</button><label id="sizeLabel">网格大小 <input id="size" type="range" min="140" max="480" step="20" value="260"></label></div><span class="count" id="count" role="status"></span></div><div class="group-tools hidden" id="groupTools">
-<label>服装 / 形态 <select id="groupFilter"></select></label>
-<label>素材类型 <select id="childFilter"></select></label>
-<button id="manageGroups">管理分类</button></div><div id="grid" class="grid"></div><p class="foot" id="footer"></p><div class="toast" id="toast" role="status"></div></main><div class="dock"><span id="selection" aria-live="polite"></span><button id="compare" class="primary" disabled>并排对比</button><button id="copy" disabled>复制所选编号</button><button id="clear">清空</button></div><dialog id="viewer" aria-labelledby="viewtitle"><div class="dialoghead"><h2 id="viewtitle"></h2><div><button id="prev" aria-label="上一张">←</button> <button id="next" aria-label="下一张">→</button> <button id="viewclose">关闭 ×</button></div></div><div class="view" id="view"></div></dialog><dialog id="detail" aria-labelledby="detailtitle"><div class="dialoghead"><h2 id="detailtitle"></h2><button id="detailclose">关闭 ×</button></div><div class="detailbody" id="detailbody"></div></dialog>
+</style></head><body><aside class="rail"><strong class="brand">Reference Studio</strong><nav aria-label="项目目录" class="nav" id="nav"></nav><label>主题 <select id="theme"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label></aside><main class="shell"><header class="bar"><div id="crumb" aria-label="当前位置"></div><input id="search" type="search" placeholder="搜索标题、编号、模型、说明" aria-label="搜索素材"><button id="reload">刷新 ↻</button></header><div id="warnings"></div><div class="page-heading"><h1 id="title"></h1><span class="count" id="count" role="status"></span><button id="manageGroups">管理分类</button></div>
+<section id="landing"></section>
+<div class="tools">
+  <div class="filter-tools" role="group" aria-label="素材筛选">
+    <select id="groupFilter" aria-label="服装分组" class="hidden"></select>
+    <select id="childFilter" aria-label="素材类型"></select>
+    <select id="model" aria-label="模型筛选"><option value="all">全部模型</option></select>
+    <select id="state" aria-label="参考状态"><option value="confirmed">已确认参考</option><option value="all">全部参考状态</option><option value="provisional">待确认</option><option value="superseded">已替代</option></select>
+    <select id="category" aria-label="文字资料分类" class="hidden"><option value="">全部分类</option></select>
+  </div>
+  <div class="layout-tools" role="group" aria-label="浏览方式">
+    <div class="view-switch"><button id="tiles" aria-pressed="true">缩略图</button><button id="rows" aria-pressed="false">列表</button></div>
+    <label id="sizeLabel">网格大小 <input id="size" type="range" min="140" max="480" step="20" value="260"></label>
+  </div>
+</div><div id="grid" class="grid"></div><p class="foot" id="footer"></p><div class="toast" id="toast" role="status"></div></main><div class="dock"><span id="selection" aria-live="polite"></span><button id="compare" class="primary" disabled>并排对比</button><button id="copy" disabled>复制所选编号</button><button id="clear">清空</button></div><dialog id="viewer" aria-labelledby="viewtitle"><div class="dialoghead"><h2 id="viewtitle"></h2><div><button id="prev" aria-label="上一张">←</button> <button id="next" aria-label="下一张">→</button> <button id="viewclose">关闭 ×</button></div></div><div class="view" id="view"></div></dialog><dialog id="detail" aria-labelledby="detailtitle"><div class="dialoghead"><h2 id="detailtitle"></h2><button id="detailclose">关闭 ×</button></div><div class="detailbody" id="detailbody"></div></dialog>
 <dialog id="categoryDialog" aria-labelledby="categoryTitle"><div class="dialoghead"><h2 id="categoryTitle">管理分类</h2><button id="categoryClose">关闭</button></div><div class="detailbody">
 <div class="editor-row"><label>服装 / 形态 <select id="editGroup"></select></label><button id="addGroup">新增形态</button><button id="renameGroup">改名</button><button id="removeGroup">删除形态</button></div>
 <div class="editor-row"><label>素材类型 <select id="editChild"></select></label><button id="addChild">新增类型</button><button id="renameChild">改名</button><button id="removeChild">删除类型</button></div>
@@ -66,17 +77,32 @@ function visible() {
 function documentCard(item) {
   const card=document.createElement('article');
   const meta=[item.category,statusNames[item.status],!item.asset?.exists && '意外缺失'].filter(Boolean);
-  const excerpt=item.asset?.exists ? item.text.trim().slice(0,180) : '';
+  const excerpt=item.asset?.exists ? item.text.split(/\r?\n/).map(line=>line.trim()).filter(line=>line && !/^(#{1,6}\s|---$)/.test(line)).join(' ').slice(0,180) : '';
   card.className='card document-row';
   card.innerHTML=`<div class="info"><h3>${esc(item.title||item.path)}</h3>
     <div class="meta">${esc(meta.join(' · '))}</div>
     <div class="note">${esc(excerpt)}${item.asset?.exists && item.text.trim().length>180 ? '…' : ''}</div>
-    <div class="actions"><button class="details">阅读资料</button></div></div>`;
+    </div><div class="actions"><button class="details">阅读资料</button></div>`;
   card.querySelector('.details').onclick=()=>showDetails(item);
   return card;
 }
 function assetCard(item) {
-const a=item.asset,card=document.createElement('article');card.className='card'+(selected.has(item.key)?' selected':'');const hasImage=a?.exists&&a?.image&&!a?.deleted;card.innerHTML=`${hasImage?`<button class="photo" aria-label="放大 ${esc(item.title)}"><img src="${esc(a.thumb)}" alt="${esc(item.title)}" loading="lazy"><span class="badge">${esc(item.id||item.version)}</span></button>`:`<div class="placeholder">${a?.deleted?'已删除':a&&!a.exists?'意外缺失':item.status==='failed'?'本次尝试失败':'暂无图片'}</div>`}<div class="info">${item.taskTitle?`<div class="taskname">${esc(item.taskTitle)}</div>`:''}<h3>${esc(item.title)}</h3><div class="model">${esc(item.model||item.version||'')}</div><div class="meta">${esc([item.version,statusNames[item.status]||item.status,a?.dimensions?.join(' × ')].filter(Boolean).join(' · '))}</div><div class="note">${esc(item.note||'说明未记录')}</div><div class="actions">${hasImage?`<label><input type="checkbox" ${selected.has(item.key)?'checked':''}>对比</label><a href="${esc(a.url)}" target="_blank" rel="noopener">原图 ↗</a>`:''}<button class="details">${item.task?'输入 / 输出 / Prompt':'查看说明'}</button></div></div>`;if(hasImage){card.querySelector('.photo').onclick=()=>showImages([item]);card.querySelector('input').onchange=e=>{if(e.target.checked&&selected.size>=4){e.target.checked=false;$('toast').textContent='最多对比 4 张，请先取消一张。';return}if(e.target.checked)selected.add(item.key);else selected.delete(item.key);card.classList.toggle('selected',selected.has(item.key));$('toast').textContent='';save()}}card.querySelector('.details').onclick=()=>showDetails(item);
+  const a=item.asset,card=document.createElement('article');
+  card.className='card asset-card'+(selected.has(item.key)?' selected':'');
+  const hasImage=a?.exists && a.image && !a.deleted;
+  const meta=[item.model,item.version!==item.id && item.version,statusNames[item.status]||item.status,a?.dimensions?.join(' × ')].filter(Boolean).join(' · ');
+  const caption=item.title||item.id||item.path||'未命名素材';
+  const media=hasImage
+    ? `<button class="photo" aria-label="放大 ${esc(caption)}"><img src="${esc(a.thumb)}" alt="${esc(caption)}" loading="lazy"></button>`
+    : `<div class="placeholder">${a?.deleted?'已删除':a&&!a.exists?'意外缺失':item.status==='failed'?'本次尝试失败':'暂无图片'}</div>`;
+  card.innerHTML=`${media}<div class="info">
+    <h3 title="${esc(caption)}">${esc(caption)}</h3>
+    <div class="meta" title="${esc(meta)}">${item.id?`<span class="asset-id">${esc(item.id)}</span>`:''}${esc(meta)}</div>
+    <div class="note">${esc(item.note||'说明未记录')}</div>
+    </div><div class="actions">
+    ${hasImage?`<label><input type="checkbox" ${selected.has(item.key)?'checked':''}>对比</label><a href="${esc(a.url)}" target="_blank" rel="noopener">原图 ↗</a>`:''}
+    <button class="details" title="${item.task?'查看任务输入、输出与 Prompt':'查看完整说明'}">${item.task?'任务详情':'查看说明'}</button></div>`;
+  if(hasImage){card.querySelector('.photo').onclick=()=>showImages([item]);card.querySelector('input').onchange=e=>{if(e.target.checked&&selected.size>=4){e.target.checked=false;$('toast').textContent='最多对比 4 张，请先取消一张。';return}if(e.target.checked)selected.add(item.key);else selected.delete(item.key);card.classList.toggle('selected',selected.has(item.key));$('toast').textContent='';save()}}card.querySelector('.details').onclick=()=>showDetails(item);
   return card;
 }
 function render() {
@@ -92,7 +118,9 @@ function render() {
     $('landing').replaceChildren();
     if(tab==='cover')renderCover();else appendAlbums($('landing'),true);
   }
-  $('groupTools').classList.toggle('hidden',tab!=='groups');
+  $('manageGroups').hidden=tab!=='groups';
+  $('count').hidden=overview;
+  $('childFilter').classList.toggle('hidden',tab!=='groups');
   $('category').classList.toggle('hidden',tab!=='documents');
   $('model').classList.toggle('hidden',tab==='documents');
   $('search').placeholder=tab==='documents'?'搜索标题、分类、正文':'搜索标题、编号、模型、说明';
@@ -100,7 +128,7 @@ function render() {
   syncPickers();
   if(overview){save();return}
   const list=visible();
-  $('count').textContent=`显示 ${list.length} 项`;
+  $('count').textContent=`${list.length} 项`;
   $('grid').replaceChildren();
   let lastHeading=null;
   for (const item of list) {
@@ -113,7 +141,7 @@ function render() {
       if (key!==lastHeading) {
         const heading=document.createElement('h2');
         heading.className='group-heading';
-        heading.textContent=groupLabel(pair);
+        heading.textContent=$('groupFilter').value ? pair[1] || '未分类型' : groupLabel(pair);
         $('grid').append(heading);
         lastHeading=key;
       }
@@ -146,7 +174,7 @@ for(const category of [...new Set(catalog.filter(item=>item.section==='documents
 $('title').textContent=project.title;document.title=project.title+' · 创作 Dashboard';
 for(const name of [...new Set(catalog.map(x=>x.model).filter(Boolean))]){const o=document.createElement('option');o.value=name;o.textContent=name;$('model').append(o)}
 if(project.warnings.length){const warning=document.createElement('details');warning.className='notice';const summary=document.createElement('summary');summary.textContent=`发现 ${project.warnings.length} 项文件异常（展开查看）`;const list=document.createElement('ul');for(const text of project.warnings){const line=document.createElement('li');line.textContent=text;list.append(line)}warning.append(summary);warning.append(list);$('warnings').append(warning)}
-$('footer').textContent='本地项目快照 · 每次任务记录或素材变更后由技能重新构建，再刷新页面。单独放入的图片显示在“未登记素材”。对比选择仅保存在当前浏览器，不代表保留或确认。归档结果原位保留；已删除结果仅保留历史记录，不可恢复。意外缺失单独报告。';
+$('footer').innerHTML='<details><summary>关于此快照</summary><p>本地项目快照 · 每次任务记录或素材变更后由技能重新构建，再刷新页面。单独放入的图片显示在“未登记素材”。对比选择仅保存在当前浏览器，不代表保留或确认。归档结果原位保留；已删除结果仅保留历史记录，不可恢复。意外缺失单独报告。</p></details>';
 for(const id of ['model','state','category'])$(id).onchange=render;$('search').oninput=render;$('reload').onclick=()=>location.reload();$('compare').onclick=()=>showImages([...selected].map(k=>byKey.get(k)));$('clear').onclick=()=>{selected.clear();render()};$('copy').onclick=async()=>{const text=[...selected].map(k=>{const x=byKey.get(k);return `${x.id||x.key} · ${x.taskTitle||''} · ${x.title} · ${x.model||''}`}).join('\n');try{await navigator.clipboard.writeText(text);$('toast').textContent='已复制所选编号。'}catch(e){await ask('复制所选编号','请选择并复制以下内容。',text)}};function setView(list){
   $('grid').classList.toggle('list',list);
   $('rows').setAttribute('aria-pressed',list);
