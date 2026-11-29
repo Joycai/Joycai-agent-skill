@@ -121,6 +121,24 @@ class DashboardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'permanent-delete history'):
             dashboard.build(self.root)
 
+    def test_category_file_survives_rebuild_and_rejects_invalid_assignments(self):
+        file = self.root / '.studio/categories.json'
+        file.unlink()
+        self.assertIn('校服', dashboard.build(self.root)['categories']['groups'])
+        name = 'references/新素材.png'
+        (self.root / name).write_bytes(PNG)
+        data = {'version': 1, 'groups': {'礼服': ['照片']}, 'assignments': {name: ['礼服', '照片']}}
+        dashboard.dump(file, data)
+        self.assertEqual(dashboard.init(self.root)['categories'], data)
+        self.assertEqual(dashboard.load(file), data)
+        snapshot = self.root / 'dashboard/index.html'
+        before = snapshot.read_bytes()
+        data['assignments'][name][1] = '未知分类'
+        dashboard.dump(file, data)
+        with self.assertRaisesRegex(ValueError, 'Invalid category assignment'):
+            dashboard.build(self.root)
+        self.assertEqual(snapshot.read_bytes(), before)
+
     def test_new_images_are_not_silently_confirmed(self):
         (self.root / 'references/new.png').write_bytes(PNG)
         data = dashboard.build(self.root)

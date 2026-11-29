@@ -8,9 +8,11 @@ class Element {
   querySelectorAll(key){const attr=key==='button'?'tab':'image';return [...(this.innerHTML||'').matchAll(new RegExp(`data-${attr}="([^"]+)"`,'g'))].map(m=>{const e=new Element();e.dataset[attr]=m[1];return e})}
   showModal(){this.open=true}close(){this.open=false}addEventListener(){}scrollIntoView(){}
 }
-const elements={};const context={document:{getElementById(id){return elements[id]??=new Element()},createElement(){return new Element()},addEventListener(){}},localStorage:{getItem(){return null},setItem(){}},navigator:{clipboard:{async writeText(){}}},window:{prompt(){}},location:{reload(){}}};
+const elements={};const context={document:{documentElement:new Element(),getElementById(id){return elements[id]??=new Element()},createElement(){return new Element()},addEventListener(){}},localStorage:{getItem(){return null},setItem(){}},navigator:{clipboard:{async writeText(){}}},window:{addEventListener(){},confirm(){return true},prompt(){}},location:{reload(){}}};
 for(const id of ['model','state'])context.document.getElementById(id).value=id==='model'?'all':'confirmed';
-vm.createContext(context);const html=fs.readFileSync(process.argv[2],'utf8');const script=html.split('<script>')[1].split('</script>')[0];vm.runInContext(script,context);
+vm.createContext(context);const html=fs.readFileSync(process.argv[2],'utf8');
+context.document.getElementById('project-data').textContent=html.match(/<script id="project-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+const script=html.split('<script>')[1].split('</script>')[0];vm.runInContext(script,context);
 const run=code=>vm.runInContext(code,context);
 assert.equal(elements.grid.children.length,run("project.references.filter(x=>x.status==='confirmed').length")||1);
 run("tab='tasks';render()");const all=run('visible().length');assert(all>=1);
@@ -49,3 +51,40 @@ if(run('visible().length')){
   run("showDetails(visible()[0])");assert(elements.detailbody.innerHTML.includes('已删除'));
 }
 console.log('Passed: deleted results separated from archived items, history retained.');
+
+run("tab='groups';$('search').value='';render()");
+assert.equal(run("new Set(groupItems.map(item=>item.path)).size"),run('groupItems.length'));
+assert.equal(run("document.documentElement.dataset.theme"),'auto');
+run("$('theme').value='dark';$('theme').onchange()");
+assert.equal(run("document.documentElement.dataset.theme"),'dark');
+run("window.prompt=()=> '测试形态';$('addGroup').onclick();window.prompt=()=> '测试类型';$('addChild').onclick()");
+run("var groupedItem=groupItems[0];editingPath=groupedItem.path;$('assignGroup').onclick()");
+assert.equal(run('groupLabel(classification(groupedItem))'),'测试形态 / 测试类型');
+run("window.prompt=()=> '新类型';$('renameChild').onclick();$('groupFilter').value=JSON.stringify('测试形态');$('groupFilter').onchange()");
+assert.equal(run("visible().length"),1);
+assert.equal(run("classification(groupedItem)[1]"),'新类型');
+run("$('removeChild').onclick()");
+assert.equal(run("classification(groupedItem)[1]"),'');
+run("$('removeGroup').onclick()");
+assert.equal(run("assignments.has(groupedItem.path)"),false);
+console.log('Passed: theme, grouped assets, filtering, editing and reassignment.');
+
+async function checkCategorySave() {
+  let disk=run('categoryJSON()');
+  context.testFile={
+    name:'categories.json',
+    getFile:async()=>({text:async()=>disk}),
+    createWritable:async()=>({write:async raw=>{disk=raw},close:async()=>{}}),
+  };
+  await run('testFile.getFile().then(file=>openCategoryFile(file,testFile))');
+  run("window.prompt=()=> '保存测试';$('addGroup').onclick()");
+  await run("$('saveGroups').onclick()");
+  assert(Object.hasOwn(JSON.parse(disk).groups,'保存测试'));
+  disk+=' ';
+  run("window.prompt=()=> '其他修改';$('addGroup').onclick()");
+  await run("$('saveGroups').onclick()");
+  assert(!Object.hasOwn(JSON.parse(disk).groups,'其他修改'));
+  assert(elements.categoryStatus.textContent.includes('磁盘分类已变更'));
+  console.log('Passed: JSON file save and detection of external changes.');
+}
+checkCategorySave().catch(error=>{console.error(error);process.exitCode=1});

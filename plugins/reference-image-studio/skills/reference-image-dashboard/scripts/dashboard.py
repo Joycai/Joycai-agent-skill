@@ -47,6 +47,33 @@ def dump(path, data):
     atomic(path, json.dumps(data, ensure_ascii=False, indent=2) + '\n')
 
 
+def read_categories(root):
+    path = local(root, '.studio/categories.json')
+    if not path.exists():
+        return {'version': 1, 'groups': {
+            name: ['设定原画', 'cosplay服装', '照片', '原画图']
+            for name in ['基本', '变身服装', '私服·日常', '校服']
+        }, 'assignments': {}}
+    data = load(path)
+    if not isinstance(data, dict) or data.get('version') != 1:
+        raise ValueError('Unsupported categories.json version')
+    groups, assignments = data.get('groups'), data.get('assignments')
+    if not isinstance(groups, dict) or not isinstance(assignments, dict):
+        raise ValueError('Invalid categories.json groups or assignments')
+    for name, children in groups.items():
+        if (not name.strip() or not isinstance(children, list)
+                or not all(isinstance(child, str) and child.strip() for child in children)
+                or len(set(children)) != len(children)):
+            raise ValueError('Invalid category group: ' + name)
+    for name, pair in assignments.items():
+        local(root, name)
+        if (not isinstance(pair, list) or len(pair) != 2
+                or not all(isinstance(v, str) for v in pair) or pair[0] not in groups
+                or (pair[1] and pair[1] not in groups[pair[0]])):
+            raise ValueError('Invalid category assignment: ' + name)
+    return data
+
+
 def init(root, title=None):
     root.mkdir(parents=True, exist_ok=True)
     for folder in ['references', 'inputs', 'tasks', 'retained', '.studio', 'dashboard']:
@@ -214,6 +241,10 @@ def read_project(root):
 def build(root):
     root = root.expanduser().resolve()
     project, tasks = read_project(root)
+    categories = read_categories(root)
+    category_file = local(root, '.studio/categories.json')
+    if not category_file.exists():
+        dump(category_file, categories)
     warnings, known, cache = [], set(), {}
     archives = {local(root, x['path']).relative_to(root).as_posix(): x for x in project.get('archives', [])}
     thumb_dir = local(root, 'dashboard/thumbnails')
@@ -303,11 +334,12 @@ def build(root):
                         unregistered.append({'id': 'unregistered:' + name, 'title': path.name,
                                              'path': name, 'asset': asset(name)})
     archived_items = [{**item, 'asset': asset(item['path'])} for item in archives.values() if item.get('archived')]
-    payload = {'archives': archived_items, 'title': project['title'], 'references': refs, 'tasks': tasks,
+    payload = {'categories': categories, 'archives': archived_items, 'title': project['title'], 'references': refs, 'tasks': tasks,
                'retained': kept, 'documents': list(markdown.values()),
                'unregistered': unregistered, 'warnings': warnings}
     encoded = json.dumps(payload, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     template = (ASSETS / 'index.html').read_text(encoding='utf-8')
+    template = template.replace('/*__CATEGORY_EDITOR__*/', (ASSETS / 'categories.js').read_text(encoding='utf-8'))
     atomic(local(root, 'dashboard/index.html'), template.replace('/*__PROJECT_DATA__*/', encoded))
     print('Dashboard: ' + str(root / 'dashboard/index.html'))
     print(f"{len(refs)} references, {len(tasks)} tasks, {len(kept)} retained, {len(markdown)} Markdown documents, {len(unregistered)} unregistered")
@@ -358,6 +390,7 @@ def main():
             record(root, args.kind, args.file)
         elif args.command == 'check':
             read_project(root)
+            read_categories(root)
             print('Project records valid')
         else: build(root)
     except (ValueError, OSError, KeyError, TypeError) as e:
