@@ -2,7 +2,11 @@
 
 支持 Codex 与 Claude，共用同一套 skills。[安装与使用说明](../../README.md)。Codex 可在技能选择器中选择技能，或明确说“使用 `<skill-name>`”；本文 `/插件名:技能名` 示例用于 Claude Code。
 
-一个插件，六个 skill，共用工作区内的可信参考索引。
+插件包含七个 skill，既可直接出图，也可共用工作区内的可信参考索引。
+
+## 1.8.0 更新
+
+新增 `reference-image-render`。可以指定 Agent 内置工具或 MCP 生图代理，并按工具公开的模型能力优化提示词。使用 GPT Image 2、2.5 或 2.6 系列反复改款时，可先用黑白线稿确定设计，再用干净底稿和定稿线稿一次生成成品。
 
 ## 1.7.1 更新
 
@@ -41,6 +45,7 @@ Claude Code 显式调用：
 /reference-image-studio:reference-image-dashboard
 /reference-image-studio:reference-image-repair
 /reference-image-studio:reference-image-generate
+/reference-image-studio:reference-image-render
 /reference-image-studio:reference-image-cosplay
 /reference-image-studio:reference-image-cosplay-photo
 ```
@@ -51,12 +56,14 @@ Claude Code 显式调用：
 | `reference-image-dashboard` | 浏览可信参考、逐次任务输入/输出/prompt 与保留结果，缩略图筛选与并排对比 |
 | `reference-image-repair` | 提出具体修改计划，经用户确认或调整后修复成图 |
 | `reference-image-generate` | 根据可信设定与样本，将文字描述或草图生成新图片 |
+| `reference-image-render` | 通过内置工具或 MCP 代理出图，可按模型能力适配提示词 |
 | `reference-image-cosplay` | 先审查并确认材质、结构与展示方案，再生成真实 cosplay 服装人台图 |
 | `reference-image-cosplay-photo` | 按服装设计图或角色原画生成真人 cosplay 照片，模特照片可选 |
 
 使用示例：
 
 - 使用 reference-image-workspace 初始化当前工作区，用于参考驱动的图片创作。
+- 使用 reference-image-render，用 MCP 代理的 GPT Image 2 模型改这件外套。先在线稿上试袖口，定稿后用原图的配色和材质出成品。
 - 使用 reference-image-workspace，将这些图片和文字说明更新到参考索引。
 - 使用 reference-image-repair，先指出这张成图需要改哪些地方，等我确认后再修。
 - 使用 reference-image-generate，根据仓库设定画一张角色在雨中奔跑的图片。
@@ -94,11 +101,12 @@ skills/
 ├── reference-image-dashboard/   # 仓库结构、逐次记录、离线浏览与对比
 ├── reference-image-repair/      # 分析、计划、修复与核对
 ├── reference-image-generate/    # 文字或草图生成与核对
+├── reference-image-render/      # 工具选择、模型提示词适配与线稿迭代
 ├── reference-image-cosplay/     # 角色服装真实化、人台展示与分层核对
 └── reference-image-cosplay-photo/ # 真人穿着摄影、可选面部参考与场景材质核对
 ```
 
-同时提供 `.claude-plugin/plugin.json` 和 `.codex-plugin/plugin.json`；两端安装相同的六个 skill，保留相互引用。各 skill 的 `agents/openai.yaml` 提供 Codex 界面元数据。
+同时提供 `.claude-plugin/plugin.json` 和 `.codex-plugin/plugin.json`；两端安装相同的七个 skill，保留相互引用。各 skill 的 `agents/openai.yaml` 提供 Codex 界面元数据。
 
 验证清单：在仓库根目录运行 `claude plugin validate .` 和 `claude plugin validate plugins/reference-image-studio`。
 

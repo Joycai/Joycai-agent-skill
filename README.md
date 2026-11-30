@@ -73,6 +73,7 @@ claude plugin update ai-agent-architecture@joycai-agent-skill
 | `reference-image-studio` | `reference-image-dashboard` | 浏览可信参考、任务逐次输入输出与 prompt、保留结果，缩略图筛选与并排对比 |
 | `reference-image-studio` | `reference-image-repair` | 依据可信参考分析成图，默认确认具体修改计划后执行修复 |
 | `reference-image-studio` | `reference-image-generate` | 依据可信设定与样本，将文字或草图生成新图片 |
+| `reference-image-studio` | `reference-image-render` | 选择内置工具或 MCP 生图代理，按目标模型优化提示词并出图 |
 | `reference-image-studio` | `reference-image-cosplay` | 审查角色参考并确认结构与材质，生成真实服装人台三视图、特写及可选内层展示 |
 | `reference-image-studio` | `reference-image-cosplay-photo` | 按服装设计图或角色原画生成真人 cosplay 照片，可选模特面部参考、场景与天气材质 |
 
@@ -93,7 +94,7 @@ scripts/sync-plugin-manifests.ps1    同步与检查双平台清单
 
 新增 skill 放进对应插件的 `skills/<skill>/`。新增独立插件时，先添加 Claude 插件清单与市场条目，再生成 Codex 清单。Codex 市场的 `source.path` 相对仓库根目录，而非 `.agents/plugins/` 目录。不要手改生成的 JSON。
 
-插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.1.0、参考图 1.7.1。
+插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.1.0、参考图 1.8.0。
 
 需要 PowerShell 7（Windows / macOS / Linux 均可安装）：
 

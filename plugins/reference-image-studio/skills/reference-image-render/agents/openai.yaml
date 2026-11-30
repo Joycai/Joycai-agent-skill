@@ -1,0 +1,4 @@
+interface:
+  display_name: "按模型出图"
+  short_description: "选择内置工具或 MCP 生图代理，按目标模型优化提示词并生成图片"
+  default_prompt: "使用 $reference-image-render，通过我指定的 MCP 生图代理，根据这张底稿生成新版设计。"
