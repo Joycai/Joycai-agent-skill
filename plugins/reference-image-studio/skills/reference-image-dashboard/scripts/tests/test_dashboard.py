@@ -56,6 +56,19 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual((self.root / 'references/untouched.png').read_bytes(), PNG)
         self.assertTrue((self.root / 'dashboard/index.html').exists())
 
+    def test_project_wide_scan_excludes_training_samples(self):
+        samples = self.root / 'training/character/images'
+        samples.mkdir(parents=True)
+        (samples / 'private-sample.png').write_bytes(PNG)
+        (self.root / 'ordinary.png').write_bytes(PNG)
+        registry = self.root / '.studio/project.json'
+        project = dashboard.load(registry)
+        project['scan_roots'] = ['.', 'training/character']
+        dashboard.dump(registry, project)
+        data = dashboard.build(self.root)
+        self.assertEqual([item['path'] for item in data['unregistered']], ['ordinary.png'])
+        self.assertNotIn('private-sample.png', (self.root / 'dashboard/index.html').read_text(encoding='utf-8'))
+
     def test_workspace_initializer_keeps_custom_rules_and_index(self):
         import runpy
         initializer = Path(__file__).resolve().parents[3] / 'reference-image-workspace/scripts/init_workspace.py'

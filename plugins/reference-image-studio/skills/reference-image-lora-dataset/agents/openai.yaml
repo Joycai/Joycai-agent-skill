@@ -1,0 +1,4 @@
+interface:
+  display_name: "制作 LoRA 训练集"
+  short_description: "按参考图与文字设定自动出图，核验一致性并补齐训练集缺少的构图和视角"
+  default_prompt: "使用 $reference-image-lora-dataset，根据项目中的角色设定图，把这个 SDXL 训练集补到 40 张。"

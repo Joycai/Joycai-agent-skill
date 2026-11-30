@@ -2,7 +2,11 @@
 
 支持 Codex 与 Claude，共用同一套 skills。[安装与使用说明](../../README.md)。Codex 可在技能选择器中选择技能，或明确说“使用 `<skill-name>`”；本文 `/插件名:技能名` 示例用于 Claude Code。
 
-插件包含七个 skill，既可直接出图，也可共用工作区内的可信参考索引。
+插件包含八个 skill，既可直接出图，也可共用工作区内的可信参考索引。
+
+## 1.9.0 更新
+
+新增 LoRA 训练集技能，支持按目标张数制作或续补 SDXL、Anima、FLUX 数据集。样本与验收记录保存在 `training/{datasetId}/`，独立于 Dashboard。
 
 ## 1.8.0 更新
 
@@ -46,6 +50,7 @@ Claude Code 显式调用：
 /reference-image-studio:reference-image-repair
 /reference-image-studio:reference-image-generate
 /reference-image-studio:reference-image-render
+/reference-image-studio:reference-image-lora-dataset
 /reference-image-studio:reference-image-cosplay
 /reference-image-studio:reference-image-cosplay-photo
 ```
@@ -56,6 +61,7 @@ Claude Code 显式调用：
 | `reference-image-dashboard` | 浏览可信参考、逐次任务输入/输出/prompt 与保留结果，缩略图筛选与并排对比 |
 | `reference-image-repair` | 提出具体修改计划，经用户确认或调整后修复成图 |
 | `reference-image-generate` | 根据可信设定与样本，将文字描述或草图生成新图片 |
+| `reference-image-lora-dataset` | 从参考图和文字设定制作 LoRA 训练集，检查一致性并按覆盖缺口补样 |
 | `reference-image-render` | 通过内置工具或 MCP 代理出图，可按模型能力适配提示词 |
 | `reference-image-cosplay` | 先审查并确认材质、结构与展示方案，再生成真实 cosplay 服装人台图 |
 | `reference-image-cosplay-photo` | 按服装设计图或角色原画生成真人 cosplay 照片，模特照片可选 |
@@ -63,6 +69,7 @@ Claude Code 显式调用：
 使用示例：
 
 - 使用 reference-image-workspace 初始化当前工作区，用于参考驱动的图片创作。
+- 使用 reference-image-lora-dataset，依据当前角色的正侧面设定图，把 SDXL 数据集 summer-coat 补到 40 张，优先补侧面动作和全身构图。
 - 使用 reference-image-render，用 MCP 代理的 GPT Image 2 模型改这件外套。先在线稿上试袖口，定稿后用原图的配色和材质出成品。
 - 使用 reference-image-workspace，将这些图片和文字说明更新到参考索引。
 - 使用 reference-image-repair，先指出这张成图需要改哪些地方，等我确认后再修。
@@ -101,12 +108,13 @@ skills/
 ├── reference-image-dashboard/   # 仓库结构、逐次记录、离线浏览与对比
 ├── reference-image-repair/      # 分析、计划、修复与核对
 ├── reference-image-generate/    # 文字或草图生成与核对
+├── reference-image-lora-dataset/ # 按参考制作和补齐独立训练集
 ├── reference-image-render/      # 工具选择、模型提示词适配与线稿迭代
 ├── reference-image-cosplay/     # 角色服装真实化、人台展示与分层核对
 └── reference-image-cosplay-photo/ # 真人穿着摄影、可选面部参考与场景材质核对
 ```
 
-同时提供 `.claude-plugin/plugin.json` 和 `.codex-plugin/plugin.json`；两端安装相同的七个 skill，保留相互引用。各 skill 的 `agents/openai.yaml` 提供 Codex 界面元数据。
+同时提供 `.claude-plugin/plugin.json` 和 `.codex-plugin/plugin.json`；两端安装相同的八个 skill，保留相互引用。各 skill 的 `agents/openai.yaml` 提供 Codex 界面元数据。
 
 验证清单：在仓库根目录运行 `claude plugin validate .` 和 `claude plugin validate plugins/reference-image-studio`。
 
@@ -116,7 +124,7 @@ skills/
 
 页面支持搜索、模型筛选、原图放大、2–4 张并排对比和复制选择编号。网页勾选仅供挑选，正式保留或更新参考由用户在对话中确认后登记。所有素材留在项目内，无账户、网络服务或 CDN 依赖。
 
-各创作 skill 在每次产出/失败后更新 task.json 并构建页面，已打开页面刷新即可查看。页面是快照，不实时监控磁盘。已有项目保持原目录，按记录协议接入；未知的历史 prompt 或输入如实留空。完整目录、JSON 和命令见 [记录协议](skills/reference-image-dashboard/references/workspace-contract.md)。
+除独立训练集外，各创作 skill 在每次产出/失败后更新 task.json 并构建页面，已打开页面刷新即可查看。页面是快照，不实时监控磁盘。已有项目保持原目录，按记录协议接入；未知的历史 prompt 或输入如实留空。完整目录、JSON 和命令见 [记录协议](skills/reference-image-dashboard/references/workspace-contract.md)。
 
 ```bash
 python3 plugins/reference-image-studio/skills/reference-image-dashboard/scripts/dashboard.py build /path/to/workspace

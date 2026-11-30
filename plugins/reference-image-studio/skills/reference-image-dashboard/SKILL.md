@@ -2,11 +2,13 @@
 name: reference-image-dashboard
 description: 为参考图创作仓库创建和更新本地 Dashboard，浏览可信参考、分类 Markdown 资料、任务的逐次输入输出与 prompt、明确保留的结果，支持缩略图筛选、并排对比及检查引用后的可恢复归档清理。用于项目初始化后的持续归档、已有项目接入或成果挑选；不执行图片生成或修复。
 metadata:
-  version: "1.5.0"
-  updated: "2026-11-29"
+  version: "1.5.1"
+  updated: "2026-11-30"
 ---
 
 # 创作仓库 Dashboard
+
+项目顶层的 `training/` 专用于独立训练集。浏览页的自动发现排除其中的图片，训练集任务由各数据集的本地台账管理。
 
 将仓库的参考、任务过程与保留结果连成可追溯的本地页面；沿用 [工作区维护](../reference-image-workspace/SKILL.md) 的证据规则。浏览器中的对比勾选只供挑选，不写回设定，也不代表用户确认。
 

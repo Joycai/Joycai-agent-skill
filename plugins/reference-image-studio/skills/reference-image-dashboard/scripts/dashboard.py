@@ -20,7 +20,7 @@ def local(root, value):
     if not isinstance(value, str) or not value or '\\' in value:
         raise ValueError('Expected a nonempty project-relative POSIX path')
     p = Path(value)
-    if p.is_absolute() or '..' in p.parts or ':' in p.parts[0]:
+    if p.is_absolute() or '..' in p.parts or (p.parts and ':' in p.parts[0]):
         raise ValueError('Path must stay inside project: ' + value)
     target = (root / p).resolve()
     if not target.is_relative_to(root.resolve()):
@@ -326,8 +326,12 @@ def build(root):
     unregistered = []
     for folder in project.get('scan_roots', []):
         directory = local(root, folder)
+        if directory.is_relative_to(root / 'training'):
+            continue
         if directory.is_dir():
             for path in sorted(directory.rglob('*')):
+                if path.is_relative_to(root / 'training'):
+                    continue
                 if path.is_file() and path.suffix.lower() in IMAGE_TYPES:
                     name = path.relative_to(root).as_posix()
                     if name not in known and 'dashboard' not in Path(name).parts:
