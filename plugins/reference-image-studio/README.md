@@ -4,6 +4,10 @@
 
 插件包含八个 skill，既可直接出图，也可共用工作区内的可信参考索引。
 
+## 1.9.1 更新
+
+移除指定图片时默认直接删除文件，明确要求归档或只隐藏时才保留原图。删除前检查引用，删除后保留任务记录与 prompt。
+
 ## 1.9.0 更新
 
 新增 LoRA 训练集技能，支持按目标张数制作或续补 SDXL、Anima、FLUX 数据集。样本与验收记录保存在 `training/{datasetId}/`，独立于 Dashboard。
@@ -130,4 +134,4 @@ skills/
 python3 plugins/reference-image-studio/skills/reference-image-dashboard/scripts/dashboard.py build /path/to/workspace
 ```
 
-Dashboard 支持按自然语言要求清理版本：默认原位归档、检查任务与参考引用、自动更新页面，保留完整输入输出和 prompt 链路；可恢复，不释放磁盘空间。物理迁移或删除须用户明确指定。明确删除无其他引用的归档图片时，检查登记和历史日志中的依赖、保留审计与 prompt，再实际删除；页面将“已删除”与意外缺失分开显示，永久删除不能用归档恢复。见 [清理与归档流程](skills/reference-image-dashboard/references/cleanup-and-archive.md)。
+要求移除图片或清理指定试稿时，Dashboard 技能默认检查引用并直接删除图片文件，保留任务履历和 prompt，在“已删除”栏显示记录。明确要求归档或只隐藏时才原位保留图片，可从“已归档”恢复。见 [清理与归档流程](skills/reference-image-dashboard/references/cleanup-and-archive.md)。

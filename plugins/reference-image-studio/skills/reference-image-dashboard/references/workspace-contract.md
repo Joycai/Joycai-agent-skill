@@ -152,7 +152,7 @@ python3 <dashboard-skill>/scripts/dashboard.py record <workspace> --kind retaine
 
 `project.archives` 为可选数组，旧项目省略时行为不变。每条记录以规范化项目相对 `path` 定位，含 `archived` 布尔值、`reason` 和 `history`（action、at、reason、references、text_mentions）。任务状态、参考状态、用户认可和归档可见性是独立维度，不用 `failed` 或 `superseded` 代替归档。
 
-默认归档不移动文件；被归档的资产从普通列表移至归档栏，任务详情仍保留全部输入和输出。恢复将 `archived` 置 false，保留历史。操作、命令及删除边界见 [清理与归档流程](cleanup-and-archive.md)。
+用户明确要求归档时，文件原位保留；被归档的资产从普通列表移至归档栏，任务详情仍保留全部输入和输出。恢复将 `archived` 置 false，保留历史。操作、命令及删除边界见 [清理与归档流程](cleanup-and-archive.md)。
 
 
 ### 主动删除与意外缺失
