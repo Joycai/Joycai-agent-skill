@@ -383,9 +383,11 @@ response.created → response.in_progress
 输入与 SSE 证据见 [验证记录](volcengine-kimi-k31-verification.md#inputs)，会话样本见 [调用记录](volcengine-kimi-k31-evidence.json) 中 `r-tool-previous-id`、`r-store-true*`。
 
 <a id="gemini-4-argon"></a>
-## Gemini 4 Argon：Interactions 与 GenerateContent
+## Gemini 4 系列（Argon / Carbon / Neon / Hydrogen）：Interactions 与 GenerateContent
 
-📄【官方文档；核对 2026-10-27；无 API 实测】本节仅描述 Google Developer API 的 `gemini-4-argon`；本篇四族表中的③仍指 GenerateContent。Interactions 是另一协议面，不能套用③的消息、事件或结束字段。
+📄【官方文档；核对 2026-10-27，补充 2026-12-09；无 API 实测】本节描述 Google Developer API 的 Gemini 4 系列；本篇四族表中的③仍指 GenerateContent。Interactions 是另一协议面，不能套用③的消息、事件或结束字段。
+
+**FACT-GEMINI4-PROTOCOL-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】`gemini-4-carbon`、`gemini-4-neon` 与 `gemini-4-hydrogen` 共用下述 Interactions API 与 GenerateContent 兼容契约；`gemini-4-argon` 自 2026-12-15 起在 Google AI Studio 下线并自动路由至 `gemini-4-carbon`。全系对 ≥4,096 token 的共享前缀自动应用隐式上下文缓存（命中后输入按文档享 95% 折扣）。
 
 **FACT-ARGON-PROTOCOL-001** — 当前主指南使用 `POST https://generativelanguage.googleapis.com/v1beta/interactions`，鉴权 `x-goog-api-key`。请求为 `model` + `input`，参数放 `generation_config`，如 `thinking_level`、`max_output_tokens`。多轮及函数调用使用 `previous_interaction_id` 保存服务端上下文；不能把 OpenAI 的 `previous_response_id` 或 GenerateContent 的 `contents` 直接替换进来。
 

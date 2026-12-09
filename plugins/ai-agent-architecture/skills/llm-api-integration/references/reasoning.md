@@ -542,7 +542,7 @@ ThinkingDialect = `adaptive | extended | switch | none`，各族发出的 body �
 追加①流式七档各 1 次，均 `finish_reason:stop`、精确答案 38；low/medium/high/xhigh/max 分别报告 98/104/116/147/141 reasoning tokens，并有 reasoning_content 增量；none/minimal 为 0、该次正文正常。bogus 在建流前 400。一次正常关闭样本不推翻首轮正文推导的反例，映射及可靠关闭仍按前述限制；见 [流式补测](volcengine-kimi-k31-stream-verification.md)。
 
 <a id="gemini-4-argon"></a>
-## Gemini 4 Argon：档位与渠道差异
+## Gemini 4 系列（Argon / Carbon / Neon / Hydrogen）：档位与渠道差异
 
 **FACT-ARGON-REASONING-001** — 📄【官方文档；核对 2026-10-27；无 API 实测】`gemini-4-argon` 支持 low / medium / high，默认 medium。Interactions 使用 `generation_config.thinking_level`；Developer API GenerateContent 使用 `generationConfig.thinkingConfig.thinkingLevel`（官方示例值为小写）。具体外层结构见 [协议正文](protocol-differences.md#gemini-4-argon)。不从 Gemini 3.x 的预算 0 或参考实现 off→LOW 推导 Argon 可关闭思考，也不把 `includeThoughts:true` 当成 Argon 开启思考的文档前提。
 
@@ -555,3 +555,28 @@ ThinkingDialect = `adaptive | extended | switch | none`，各族发出的 body �
 思考和正文共用 `max_output_tokens`，低上限可能使答案在思考结束前截断；需要节省消耗时优先降低档位，并用自身任务评估质量。`temperature`、`top_p`、`top_k` 自定义采样值被忽略，移除这些参数，不能以 HTTP 成功判断温度生效；GenerateContent 迁移清单还要求移除 `candidate_count`，本轮不推断其独立报错行为。
 
 来源：[Developer API GenerateContent 指南](https://ai.google.dev/gemini-api/docs/generate-content/latest-model)，Understanding thinking levels / Migration checklist；[Interactions 主指南](https://ai.google.dev/gemini-api/docs/latest-model?hl=en)，Understanding thinking levels；[Google Cloud 模型页](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-argon)，页首差异说明。
+
+**FACT-GEMINI4-REASONING-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】Gemini 4 全系使用 `thinking_level` 控制思考深度，不设关闭档：
+
+- **分型号可选值与默认**：`gemini-4-carbon` 与 `gemini-4-argon`（2026-12-15 起转路由至 Carbon）支持 `low`、`medium`、`high`（无 `xhigh`；Argon 默认 `medium`，Carbon 按任务在 `medium`/`high` 间取默认）；`gemini-4-neon` 与 `gemini-4-hydrogen` 支持 `low`、`medium`、`high`（默认）、`xhigh`。
+- **采样参数全面废弃**：`temperature`、`top_p`、`top_k` 在 Gemini 4 全系废弃；传入合法范围内的自定义值会被服务端静默忽略，超出范围返回 `400 Validation Error`。适配层应省略这些字段。
+- **预算与截断控制**：思考与正文共享 `max_output_tokens`。不要通过压低 `max_output_tokens` 来控费或控延迟（否则会截断思考与正文），应改降 `thinking_level`；运行 `carbon` 或 `xhigh` 档时建议将 `max_output_tokens` 设为 ≥32,768 或 65,536+。
+
+<a id="minimax-m4"></a>
+## MiniMax M4：强制自适应思考与固定采样
+
+**FACT-MINIMAX-M4-REASONING-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】与 M3（④ 默认关且真关）不同，**`MiniMax-M4` 的自适应思考始终开启且无法关闭**：
+
+- **禁用报错**：传入 `thinking: {"type": "disabled"}` 或 `reasoning_effort: "none"` 会返回 `400 Bad Request`。
+- **强度控制字段与枚举**：Anthropic 兼容面（`/anthropic`）使用 `output_config: {"effort": "..."}`；OpenAI 兼容面（`/v1`）使用 `reasoning_effort`（或兼容 `thinking` 对象）。合法枚举五档：**`low`、`medium`、`high`、`xhigh`、`max`**，省略时默认 **`max`**。
+- **工具按需思考**：简单工具调用场景下模型可能跳过冗长思考块直接发起工具调用。
+- **固定采样参数**：服务端固定 `temperature: 1`、`top_p: 0.95`；传入其他 `temperature` 无效，`top_p` 若传入须在 `(0, 1]` 区间内且同样被固定覆盖。
+
+<a id="glm-54"></a>
+## GLM 5.4：强制思考、三档 effort 与保留式思考
+
+**FACT-GLM54-REASONING-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】`glm-5.4` 延续 5.3 代的强制开启特性，但在 `clear_thinking` 默认值上有变化：
+
+- **强制开启**：`thinking.type` 仅支持 `"enabled"`，传入 `"disabled"` 会报错（与 5.3 一致）。
+- **思考强度**：`reasoning_effort` 仅支持三档 **`"low"`、`high`、`"max"`**，省略时默认 **`"max"`**（不显式降档会按最高深度与延迟运行）。
+- **保留式思考 (`thinking.clear_thinking`)**：自 `glm-5.4` 起标准 API 端点默认 `clear_thinking: false`（与旧代默认 `true` 相反）；官方仍建议在多轮对话与工具调用中显式设置 `thinking: {"type": "enabled", "clear_thinking": false}` 以保留历史 `reasoning_content` 并提升缓存命中率。

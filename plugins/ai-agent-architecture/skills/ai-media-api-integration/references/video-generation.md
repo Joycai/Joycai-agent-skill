@@ -179,6 +179,19 @@ MiniMax H3 当前契约与实测见 [§2.1](#minimax-h3-v2)（FACT-MINIMAX-VIDEO
 - 抽查首帧/中间帧/尾帧：首尾人物姿态对应两张输入，中间出现转身过渡。仅三个采样帧，不能保证整段动作一致性或音频质量。
 - 按当日标价估算 **¥2.00**（4×0.50，2 张图在免费5张内）；**实际扣费未核实**。未测其他型号、参考模式、取消、webhook、Context-IR 与再生成；待核实项见 OQ-041。
 
+<a id="gemini-omni-12-flash"></a>
+### Google Omni 1.2 Flash（Interactions API）
+
+**FACT-OMNI12-VIDEO-001** · Google 官方（AI Studio / Vertex AI）· Interactions API（`v1beta`）· 📄【官方文档；核对 2026-12-09；无 API 实测】
+
+- **定位注意**：`gemini-omni-1.2-flash` 是**原生视频 + 同步音频生成与多轮对话编辑**模型，不是纯静态图片生成模型。
+- **模型 ID**：官方 ID 为 `gemini-omni-1.2-flash`（部分第三方网关会按任务拆出 `-text-to-video`、`-image-to-video`、`-reference-to-video`、`-video-edit`、`-video-extend`、`-video-upscale` 等子 ID，不能与官方原生 ID 混用）。
+- **接口与多轮编辑**：使用 `client.interactions.create`（`api_version: "v1beta"`，`store: true`），通过 `previous_interaction_id` 进行多轮对话式视频编辑或续写。
+- **参考输入与模式上限**：单次请求仅激活一种主模式；支持文生视频、首帧图生视频、首尾帧锚定（时长限制 3–10s）、参考生成、视频编辑（源视频最长 15s）与视频延长。参考模式最多 **6 张参考图**（JPEG/PNG/WebP）与最多 **3 段参考视频**（生成时长 >10s 时参考视频最多 1 段）。
+- **时长（`response_format.duration`）**：基础生成为整秒字符串 **`"3s"`–`"15s"`**（默认 **`"10s"`**）；首尾帧模式限制 3–10s；延长每轮 **`"3s"`–`"10s"`**（默认 10s），总时长上限 **30s**（延长回看输入视频最后 10s）。
+- **分辨率与纵横比**：`response_format.resolution` 支持 **`"360p"`**（草稿）、**`"720p"`**（默认）、**`"1080p"`**（放大）、**`"4k"`**（超清放大）；官方 `response_format.aspect_ratio` 列出 **`"16:9"`**（默认）与 **`"9:16"`**（部分网关另列 `"1:1"` / `"auto"`；编辑与延长省略时保持源视频比例）。
+- **原生同步音频**：自动生成与画面同步的语音、环境音效与音乐，无需额外音频开关；独立纯音频输入/输出受白名单限制。
+
 ## 3. 横切不变量（每家都适用，漏一条就是一类静默失败）
 
 1. **失败装在 HTTP 200 里。** `task_status: FAILED` + 错误码嵌在 body

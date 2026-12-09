@@ -7,11 +7,13 @@
 - [GPT 6.1 Sol](#gpt-sol)
 - [Claude Opus 4.8、Fable 5 和 5.1](#claude-versions)
 - [Gemini 3.5 和 3.7 Flash](#gemini-versions)
-- [Gemini 4 Argon](#gemini-4-argon)
+- [Gemini 4 系列（Argon / Carbon / Neon / Hydrogen）](#gemini-4-family)
 - [Qwen4-Max](qwen4-max.md)
 - [Qwen3.8-27B](#qwen-27b)
 - [DeepSeek V4.1 Flash](#deepseek-flash)
 - [Kimi K3.1 Pro](#kimi-k31)
+- [MiniMax M4](#minimax-m4)
+- [GLM 5.4](#glm-54)
 
 <a id="gpt-sol"></a>
 ## GPT 6.1 Sol
@@ -77,10 +79,42 @@ Opus 4.8 和 Fable 5 均为文字、图像输入，文字输出；不是图像�
 【火山套餐实测 2026-10-26】请求 `kimi-k3.1-pro`，两面共 62 个成功响应均回显 `kimi-k3-1-pro-261024`，不是请求 ID 拼写错误。分别保存请求名和响应版本，不能据此认证权重或自行替换配置中的请求名。范围及来源见 [平台条目](platform-matrix.md#kimi-k31-ark)；官方思考契约与套餐差异见 [reasoning](reasoning.md#kimi-k31-ark)。
 
 <a id="gemini-4-argon"></a>
-## Gemini 4 Argon
+<a id="gemini-4-family"></a>
+## Gemini 4 系列（Argon / Carbon / Neon / Hydrogen）
 
-**FACT-ARGON-MODEL-001** — Google Developer API，`gemini-4-argon` 为稳定型号。📄【官方文档；核对 2026-10-27；模型页更新 2026-10-14；无 API 实测】输入支持文字、图片、视频、音频、PDF，输出文字；统一上下文为 1,048,576 token，输入、思考和输出共同占用，不能将 1M 输入与 1M 输出相加。常规同步与 long decode 的不同上限见 [协议正文](protocol-differences.md#gemini-4-argon)。
+**FACT-ARGON-MODEL-001** — Google Developer API，`gemini-4-argon` 原为稳定型号（📄【官方文档；核对 2026-10-27；模型页更新 2026-10-14；无 API 实测】），**截至 2026-12-09 官方文档已标记弃用（Deprecated）**：自 **2026-12-15** 起将从 Google AI Studio 下线，发往 `gemini-4-argon` 的 API 请求将按 Carbon 价格自动转路由至 `gemini-4-carbon`。建议新接入与存量代码显式迁移至 `gemini-4-carbon` 或 `gemini-4-neon`。输入支持文字、图片、视频、音频、PDF，输出文字；统一上下文为 1,048,576 token，输入、思考和输出共同占用，不能将 1M 输入与 1M 输出相加。常规同步与 long decode 的不同上限见 [协议正文](protocol-differences.md#gemini-4-argon)。
 
 模型页列明函数调用、结构化输出、Google Search / Maps grounding、代码执行、URL context、File search、Computer use（Preview）、agentic video understanding（默认 static）；不支持图片生成、音频生成、Live API。支持 Batch、Flex、Priority。这里只记录模型能力声明，不保证任意工具组合或每个协议面的字段均可用，亦不认证第三方网关。
 
-来源：[模型页](https://ai.google.dev/gemini-api/docs/models/gemini-4-argon)，`gemini-4-argon` 规格表；Google Cloud 的能力与协议声明独立见 [平台索引](platform-matrix.md#gemini-4-argon)。没有继承 Gemini 3.6 / 3.8 的网关实测。
+来源：[模型页](https://ai.google.dev/gemini-api/docs/models/gemini-4-argon)，`gemini-4-argon` 规格表及弃用通告；Google Cloud 的能力与协议声明独立见 [平台索引](platform-matrix.md#gemini-4-argon)。没有继承 Gemini 3.6 / 3.8 的网关实测。
+
+**FACT-GEMINI4-MODEL-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】Gemini 4 全系（Carbon / Argon / Neon / Hydrogen）共享 **1,048,576 token 统一上下文窗口**（输入 + 思考 + 历史 + 输出共同占用）。标准同步输出上限 65,536 token；通过 Interactions API（`background:true`）或支持 SDK 的自动 continuation 可启用 Long Decode，总输出可扩展至 1M 窗口上限。全系支持文字、图片、视频、音频、PDF 多模态输入与文字输出，原生支持函数调用、结构化输出、Google Search grounding、代码执行与 Computer use；≥4,096 token 的共享前缀自动触发隐式上下文缓存（命中后输入单价按文档享 95% 折扣）。
+
+| 型号 | 官方 API ID | 定位与建议场景 | 文档状态 | 思考档位支持（详见 [reasoning](reasoning.md#gemini-4-argon)） |
+| --- | --- | --- | --- | --- |
+| Carbon | `gemini-4-carbon` | 旗舰深度推理：复杂架构、全仓验证、科研、安全审计 | Active | `low` / `medium` / `high`（无 `xhigh`） |
+| Argon | `gemini-4-argon` | 先行推理型号；2026-12-15 起自动路由至 `gemini-4-carbon` | Deprecated | `low` / `medium`（默认）/ `high` |
+| Neon | `gemini-4-neon` | 深度与效率均衡的中高阶型号；推荐替代 Gemini 3.1 Pro | Active | `low` / `medium` / `high`（默认）/ `xhigh` |
+| Hydrogen | `gemini-4-hydrogen` | 高速低成本主力（日常编码、高并发子 Agent）；Flash 后继 | Active | `low` / `medium` / `high`（默认）/ `xhigh` |
+
+协议细节见 [协议正文](protocol-differences.md#gemini-4-argon)，思考与采样废弃规则见 [思考正文](reasoning.md#gemini-4-argon)。
+
+<a id="minimax-m4"></a>
+## MiniMax M4
+
+**FACT-MINIMAX-M4-MODEL-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】官方 API 模型 ID 为 `MiniMax-M4`（第三方网关可能带供应商前缀，如 `minimax/minimax-m4`）。提供 Anthropic 兼容端点 `https://api.minimax.io/anthropic`（官方推荐，用于原生 thinking 块处理）与 OpenAI 兼容端点 `https://api.minimax.io/v1`。
+
+- **架构与上下文**：原生多模态 MoE（总参 2.74T / 激活 66B）；支持 **1,000,000 token** 上下文窗口（MSA2）。`max_tokens` / `max_completion_tokens` 单次响应上限 **262,144**（官方建议重型生成/写文件单次控制在 131,072 以内）；思考 token 计入该输出上限。
+- **模态与工具**：原生支持文本、图片、视频输入；输出文本、思考块与工具调用。支持客户端函数调用（针对简单工具调用会按需思考、可能跳过冗长思考块）以及服务端 `web_search`（Anthropic Messages 面 `web_search_20250305`；OpenAI Responses 面 `web_search`）。
+
+思考档位与固定采样参数见 [思考正文](reasoning.md#minimax-m4)。来源：MiniMax 官方文档（`platform.minimax.io`，2026-12-09 查阅）。
+
+<a id="glm-54"></a>
+## GLM 5.4
+
+**FACT-GLM54-MODEL-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】智谱（BigModel / Z.ai）官方模型 ID 为 `glm-5.4`（Loop Transformer 架构），可通过 `https://open.bigmodel.cn/api/paas/v4` 或 `https://api.z.ai/api/paas/v4` 接入；支持 OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages 三种协议面。
+
+- **上下文与输出**：上下文窗口 **1,000,000 token**；最大输出 **128K（131,072）token**。输入支持文本、图片（`image_url` 多图块）、视频（`video_url`，大文件推荐公网 URL）与文件；输出为文本。
+- **采样与流式推荐**：官方复杂任务与编码场景推荐 `temperature: 1`、`top_p: 0.95`；流式调用工具时推荐同时开启 `stream: true` 与 `tool_stream: true`。
+
+强制思考、`reasoning_effort` 与 `clear_thinking` 默认行为见 [思考正文](reasoning.md#glm-54)。来源：智谱 BigModel / Z.ai 官方文档（2026-12-09 查阅）。

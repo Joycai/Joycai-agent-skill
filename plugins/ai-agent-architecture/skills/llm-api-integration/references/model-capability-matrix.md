@@ -192,15 +192,18 @@
 - **网关特有**：`:countTokens` 当生成计费、`{text:""}` 回灌 400、`thinkingBudget:0` 关不掉、报价需请求头——只对 OrcaRouter 成立。【实测 2026-09-26】坑 171、172、176、186
 - **AI Studio 直连 vs Vertex 经 OrcaRouter**：直连只证实档位不分大小写、`lowest` 400；网关上的 `MINIMAL` 400、缺签名 400、`thinkingBudget:0` 照想未直验。【实测 2026-09-28】坑 222；OQ-021
 
-### Gemini 4 Argon（官方文档，未实测）
+### Gemini 4 系列（官方文档，未实测）
 
-主键均为 `gemini-4-argon`；📄【核对 2026-10-27】。不加入 OrcaRouter 已验证目标，不继承旧 Flash 的 ✅。
+📄【核对 2026-12-09】`gemini-4-argon` 已标记弃用（2026-12-15 起在 AI Studio 下线并自动转路由至 `gemini-4-carbon`）。不加入 OrcaRouter 已验证目标，不继承旧 Flash 的 ✅。全系共享 1,048,576 token 统一上下文、常规同步 65,536 输出上限及 Interactions `background:true` Long Decode；全系废弃 `temperature`/`top_p`/`top_k`（合法范围静默忽略、越界 400）。
 
-| 平台·渠道 | 协议面 | 文档摘要 | 正文与稳定事实 ID |
-| --- | --- | --- | --- |
-| Google Developer API | Interactions | 📄 后台 long decode、服务端会话；能力按模型页，具体工具组合未验 | [FACT-ARGON-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-ARGON-MODEL-001](model-versions.md#gemini-4-argon) |
-| Google Developer API | ③ GenerateContent | 📄 continuation；budget 映射并警告；采样忽略 | [FACT-ARGON-PROTOCOL-002](protocol-differences.md#gemini-4-argon)、[FACT-ARGON-REASONING-001](reasoning.md#gemini-4-argon) |
-| Google Cloud | GenerateContent / Interactions / ① 兼容面 | 📄 渠道声明分别保留，不能推断跨面功能等价；预算参数 400 | [FACT-ARGON-PLATFORM-001](platform-matrix.md#gemini-4-argon)、[FACT-ARGON-REASONING-001](reasoning.md#gemini-4-argon) |
+| 型号 | 平台·渠道 | 协议面 | 文档摘要 | 正文与稳定事实 ID |
+| --- | --- | --- | --- | --- |
+| `gemini-4-carbon` | Google Developer API | Interactions / ③ GenerateContent | 📄 旗舰深度推理；`thinking_level` 为 `low/medium/high`（无 `xhigh`）；支持原生工具、结构化输出与隐式缓存（≥4K token 95% 折扣） | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-neon` | Google Developer API | Interactions / ③ GenerateContent | 📄 中高阶均衡（3.1 Pro 替代）；`thinking_level` 为 `low/medium/high/xhigh`（默认 `high`）；Long Decode 需充裕 `max_output_tokens` | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-hydrogen` | Google Developer API | Interactions / ③ GenerateContent | 📄 高速主力（Flash 后继）；`thinking_level` 为 `low/medium/high/xhigh`（默认 `high`）；废弃采样参数应省略 | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-argon`（弃用） | Google Developer API | Interactions | 📄 2026-12-15 起转路由至 Carbon；`low/medium/high` 默认 `medium`；后台 long decode、服务端会话 | [FACT-ARGON-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-ARGON-MODEL-001](model-versions.md#gemini-4-argon) |
+| `gemini-4-argon`（弃用） | Google Developer API | ③ GenerateContent | 📄 continuation；budget 映射并警告；采样忽略 | [FACT-ARGON-PROTOCOL-002](protocol-differences.md#gemini-4-argon)、[FACT-ARGON-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-argon`（弃用） | Google Cloud | GenerateContent / Interactions / ① 兼容面 | 📄 渠道声明分别保留，不能推断跨面功能等价；预算参数 400 | [FACT-ARGON-PLATFORM-001](platform-matrix.md#gemini-4-argon)、[FACT-ARGON-REASONING-001](reasoning.md#gemini-4-argon) |
 
 缓存见 [FACT-ARGON-CACHE-001](platform-matrix.md#gemini-4-argon)，空正文与阶段价格见 [错误与计费](errors-probing-observability.md#gemini-4-argon)。
 
@@ -315,6 +318,7 @@ Qwen4-Max 使用独立的[四协议接入契约](qwen4-max.md)：默认 high 思
 
 | 型号 | 平台·渠道 | 面 | 思考控制 | 取回／回传 | 结构化 | tool_choice | 服务端 | 多模态 | 上限／采样 | 静默要点 | 证据 | 详见 | 坑 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `glm-5.4` | 智谱 BigModel / Z.ai · `/api/paas/v4` | ①②④ | 📄 默认开不能关（`disabled` 报错）；`reasoning_effort` 仅 `low`/`high`/`max`（默认 `max`）；`clear_thinking` 默认 `false` | 📄 保留式思考（`clear_thinking:false`） | — | — | — | 📄 文本/图片/视频/文件输入 | 上下文 1M；输出 128K；推荐 `temperature:1`、`top_p:0.95`、`tool_stream:true` | 省略 `reasoning_effort` 默认走 `max` | 📄【文档 2026-12-09】未实测 | [FACT-GLM54-MODEL-001](model-versions.md#glm-54)、[FACT-GLM54-REASONING-001](reasoning.md#glm-54) | — |
 | glm-5.3 ／ 5.3-flash ／ 5.3-flashx | 智谱 BigModel · 按量 `/api/paas/v4` | ① | 默认开；**不能关**（`disabled` ❌ 400）；`low／high／max` ✅ 真分档；`none`／`medium`／乱写 ❌ 400 | `reasoning_content`；工具轮回传接受 | `json_object` ✅；`json_schema` 🔇 | `required`／具名 🔇 不强制、`none` 🔇 5.3-flash 照调 | 见 §14：对话内 `web_search` ✅ | 5.3-flash／flashx 读图 ✅；5.3 `image_url` ❌ 400 | 上下文 1M；`max_tokens` ≤131,072 | json_schema 无视；不搜却说搜了 | 【实测 2026-09-19】 | [provider-layering](provider-layering.md) §9.4；[reasoning](reasoning.md) §3.1；[structured-output](structured-output.md) §2、§4；[tools-and-server-tools](tools-and-server-tools.md) §5；[errors-probing-observability](errors-probing-observability.md) §2 | 94、95、97、98、100 |
 | glm-5.2 | 智谱 BigModel · 按量 | ① | 默认开；关 `disabled` ✅；七值都收但实有两档；`none` 🔇 关不掉 | 同上 | 同上 | 同 5.x（不强制） | 同上 | `image_url` ❌ 400 | 上下文 1M；`max_tokens` ≤131,072 | `none` 关不掉 | 【实测 2026-09-19】 | [reasoning](reasoning.md) §3.1；[structured-output](structured-output.md) §4 | 94、95 |
 | glm-5 ／ 5-turbo ／ 5.1 | 智谱 BigModel · 按量 | ① | 默认开；关 `disabled` ✅；`reasoning_effort` 任何值 🔇 丢弃；非法 effort 笼统 400 | glm-5 关思考时 `reasoning_tokens` 缺席 | 同上 | `required`／具名 🔇 不强制 | 同上 | `image_url` ❌ 400 | 上下文 5-turbo 204,800、5.1／5 200K；`max_tokens` ≤131,072 | 档位是假控件 | 【实测 2026-09-19】 | [reasoning](reasoning.md) §3.1；[structured-output](structured-output.md) §4 | 94、95、97 |
@@ -387,6 +391,7 @@ Qwen4-Max 使用独立的[四协议接入契约](qwen4-max.md)：默认 high 思
 
 | 型号 | 平台·渠道 | 面 | 思考控制 | 取回／回传 | 结构化 | tool_choice | 服务端 | 多模态 | 上限／采样 | 静默要点 | 证据 | 详见 | 坑 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `MiniMax-M4` | MiniMax 官方 · `/anthropic`（推荐） / `/v1` | ④① | 📄 始终开启自适应思考（`disabled`/`none` 400）；④ `output_config.effort` / ① `reasoning_effort`：`low`/`medium`/`high`/`xhigh`/`max`（默认 `max`） | 📄 简单工具按需跳过思考 | — | — | 📄 `web_search`（④ `web_search_20250305` / ② `web_search`） | 📄 原生文本/图片/视频输入 | 上下文 1M；输出上限 262K（建议 ≤131K）；`temperature:1`、`top_p:0.95` 服务端固定 | 采样自定义值被固定覆盖 | 📄【文档 2026-12-09】未实测 | [FACT-MINIMAX-M4-MODEL-001](model-versions.md#minimax-m4)、[FACT-MINIMAX-M4-REASONING-001](reasoning.md#minimax-m4) | — |
 | MiniMax-M3 | MiniMax 国内站 `api.minimaxi.com/anthropic` | ④ | **默认关**；`disabled` ✅ 真关；无 `display`／`output_config`。型号未标（OQ-072）：`enabled+budget`、`adaptive`+`display` 都 200；`bogus` 🔇 **200 且开始想** | — | ⚠ | 强制降 `auto` | 见 MiniMax（通用）④ 行 | ⚠ | 温度收下不理会；`top_k:99999`、`temperature:2.5` 200；`top_p:1.5` ❌ 400 | 温度静默不理；`bogus` 开思考不响；未知模型名 🔇 改映射到 M3 | 【实测 2026-09-28，温度每档 20 次；其余每条一次】 | [reasoning](reasoning.md) §3、§3.4、§3.5；[structured-output](structured-output.md) §4；[errors-probing-observability](errors-probing-observability.md) §2；[platform-matrix](platform-matrix.md) §3 MiniMax 节 | 199、201、202、217、220、221 |
 | MiniMax-M2.7 | MiniMax 国内站 `api.minimaxi.com/anthropic` | ④ | 默认想；`disabled` 🔇 收下**照想**（与文档「M2.x 无法关闭」一致但不拒） | — | — | — | — | — | 「什么都收」型号未标（见 M3 行、OQ-072） | 关不掉且不响，只能看回复有无思考（[reasoning](reasoning.md) §4.1） | 【实测 2026-09-28，每条一次】 | [reasoning](reasoning.md) §3.5 | 217 |
 | MiniMax-M2.5（托管） | 阿里百炼 · ④ `/apps/anthropic` | ④ | 默认想；`disabled` ❌ 400 `enable_thinking parameter is restricted to True`（透传，点名 ① 字段） | — | — | — | — | — | — | 会响，但点名别家协议字段 | 【实测 2026-09-28，一次】 | [reasoning](reasoning.md) §3.5；[errors-probing-observability](errors-probing-observability.md) §2 | 219 |

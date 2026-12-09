@@ -3,8 +3,8 @@ name: ai-media-api-integration
 description: >-
   Integrate or debug image, video, and speech-transcription APIs: request formats, uploads, async jobs, polling, cancellation, downloads, and timestamps. Use for API engineering, not media creation with existing tools.
 metadata:
-  version: "1.1.9"
-  updated: "2026-11-06"
+  version: "1.1.10"
+  updated: "2026-12-09"
 ---
 
 # 媒体模型 API 接入
@@ -17,12 +17,14 @@ metadata:
 | --- | --- |
 | 查平台 × 端点/线格式 × 模型的支持情况 | [媒体矩阵](references/media-matrix.md) |
 | GPT Image 2.6 Flare / Sunburst、complexity、标注、SVG／GIF | [2.6 契约](references/image-generation.md#gpt-image-26) |
+| Gemini Nano Banana 3 出图、14 参考图、透明背景、拆图层与 SVG | [Nano Banana 3 契约](references/image-generation.md#gemini-nano-banana-3) |
 | 图片生成与编辑、尺寸、参考图、同步/流式返回 | [图片 API](references/image-generation.md) |
 | 千问AI平台 Qwen 无参考图文生图、异步提交与查询 | [Qwen 文生图契约](references/image-generation.md#qwen-text-to-image-qianwen) |
 | 千问AI平台 Qwen 图生图／图像编辑 | [Qwen 编辑契约与旧百炼范围](references/image-generation.md#qwen-image-editing-qianwen) |
 | Z-Image 文生图、提示词改写与用量 | [Z-Image 契约](references/image-generation.md#z-image-turbo-qianwen) |
 | Wan 2.7／Pro 编辑、选区、组图与异步任务 | [Wan 当前契约](references/image-generation.md#wan27-image-editing) |
 | Seedream 5.0 Pro / Flash 文生图、单／多参考图生图 | [普通图片生成契约](references/image-generation.md#seedream50-generation) |
+| Google Omni 1.2 Flash 视频生成、同步音频与多轮编辑 | [Omni 1.2 Flash 契约](references/video-generation.md#gemini-omni-12-flash) |
 | 视频提交、轮询、取消与产物 | [视频 API](references/video-generation.md) |
 | 录音上传、转写、说话人与时间码 | [ASR API](references/speech-recognition.md) |
 | 平台鉴权、套餐和网关变体 | [共享平台索引](../llm-api-integration/references/platform-matrix.md) |
