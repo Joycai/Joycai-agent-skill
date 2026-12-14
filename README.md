@@ -1,6 +1,6 @@
 # Joycai-agent-skill
 
-Joycai 自用的 **Codex / Claude 双平台插件市场**。三个插件共用 skills、脚本和参考资料，分别提供两端的市场与插件清单。当前都是 skills 插件，不附带 MCP 服务；图片生成、设计工具和子代理能力由使用它的宿主环境提供。
+Joycai 自用的 **Codex / Claude 双平台插件市场**。四个插件共用 skills、脚本和参考资料，分别提供两端的市场与插件清单。当前都是 skills 插件，不附带 MCP 服务；图片生成、设计工具和子代理能力由使用它的宿主环境提供。
 
 ## Codex：安装
 
@@ -11,6 +11,7 @@ codex plugin marketplace add Joycai/Joycai-agent-skill
 codex plugin add ai-agent-architecture@joycai-agent-skill
 codex plugin add dev-workflow@joycai-agent-skill
 codex plugin add reference-image-studio@joycai-agent-skill
+codex plugin add sakura-translator@joycai-agent-skill
 ```
 
 本地开发时，先进入本仓库根目录，用本地来源替代上面的 GitHub 来源：
@@ -31,6 +32,7 @@ claude plugin marketplace add Joycai/Joycai-agent-skill
 claude plugin install ai-agent-architecture@joycai-agent-skill
 claude plugin install dev-workflow@joycai-agent-skill
 claude plugin install reference-image-studio@joycai-agent-skill
+claude plugin install sakura-translator@joycai-agent-skill
 ```
 
 本地开发时在仓库根目录运行 `claude plugin marketplace add .`，替代 GitHub 来源。也可在 Claude Code 会话中打开 `/plugin` 面板添加市场并安装；会话内命令为 `/plugin marketplace add …`、`/plugin install …`。Claude 桌面端的插件入口随产品模式而异，以上命令用于 Claude Code。
@@ -38,7 +40,7 @@ claude plugin install reference-image-studio@joycai-agent-skill
 ## 使用
 
 - **Codex**：在技能选择器中选择目标技能，或明确说“使用 llm-api-integration 检查这个 API 接入”“使用 dev-workflow 实现这个需求”。选择器展示的完整名称以实际加载结果为准。
-- **Claude Code**：使用 `/插件名:技能名`，例如 `/ai-agent-architecture:llm-api-integration`、`/dev-workflow:dev-workflow`、`/reference-image-studio:reference-image-workspace`。
+- **Claude Code**：使用 `/插件名:技能名`，例如 `/ai-agent-architecture:llm-api-integration`、`/dev-workflow:dev-workflow`、`/reference-image-studio:reference-image-workspace`、`/sakura-translator:sakura-jp-zh`。
 - 两端都可以用自然语言描述任务，让宿主按 skill 描述选择。插件需要先安装、启用并在当前会话中加载。
 
 `dev-workflow` 的新任务文件使用 `.agent-tasks/<slug>/`，旧的 `.claude/tasks/<slug>/` 任务继续原位恢复。Claude 的 sonnet / opus 建议不用于 Codex，Codex 默认继承当前模型。没有子代理时分阶段自行 review；没有设计工具时产出 UI 规格或本地原型。图片创作需宿主提供实际可用的图片生成 / 编辑工具，安装 skills 不会自动配置这些服务。
@@ -77,6 +79,7 @@ claude plugin update ai-agent-architecture@joycai-agent-skill
 | `reference-image-studio` | `reference-image-render` | 选择内置工具或 MCP 生图代理，按目标模型优化提示词并出图 |
 | `reference-image-studio` | `reference-image-cosplay` | 审查角色参考并确认结构与材质，生成真实服装人台三视图、特写及可选内层展示 |
 | `reference-image-studio` | `reference-image-cosplay-photo` | 按服装设计图或角色原画生成真人 cosplay 照片，可选模特面部参考、场景与天气材质 |
+| `sakura-translator` | `sakura-jp-zh` | 调用本地或远程 SakuraLLM（OpenAI 兼容接口）进行日文到简体中文翻译，支持术语表（GPT 字典）、按 `n_ctx` 分块、上下文衔接与退化重试 |
 
 参考图插件的调用方式与工作区初始化说明见 [reference-image-studio](plugins/reference-image-studio/README.md)。
 
@@ -95,7 +98,7 @@ scripts/sync-plugin-manifests.ps1    同步与检查双平台清单
 
 新增 skill 放进对应插件的 `skills/<skill>/`。新增独立插件时，先添加 Claude 插件清单与市场条目，再生成 Codex 清单。Codex 市场的 `source.path` 相对仓库根目录，而非 `.agents/plugins/` 目录。不要手改生成的 JSON。
 
-插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.1.0、参考图 1.9.1。
+插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.1.0、参考图 1.9.1、Sakura 翻译 1.0.0。
 
 需要 PowerShell 7（Windows / macOS / Linux 均可安装）：
 
@@ -106,6 +109,7 @@ claude plugin validate .
 claude plugin validate plugins/ai-agent-architecture
 claude plugin validate plugins/dev-workflow
 claude plugin validate plugins/reference-image-studio
+claude plugin validate plugins/sakura-translator
 ```
 
 架构资料的内部链接与结构检查：`python3 plugins/ai-agent-architecture/scripts/validate_structure.py`。清单检查不等于两端实际模型行为测试；安装后应在新会话中分别调用目标 skill 验证。

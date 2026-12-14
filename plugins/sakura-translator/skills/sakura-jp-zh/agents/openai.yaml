@@ -1,0 +1,4 @@
+interface:
+  display_name: "SakuraLLM 日中翻译"
+  short_description: "调用本地或远程 SakuraLLM（OpenAI 兼容接口）进行日文到简体中文翻译，支持术语表与退化重试"
+  default_prompt: "使用 $sakura-jp-zh 调用本地 SakuraLLM 服务（默认 http://127.0.0.1:8080）将日文翻译为简体中文，如有专有名词先整理或应用术语表。"

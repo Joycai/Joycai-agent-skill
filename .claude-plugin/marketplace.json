@@ -1,6 +1,6 @@
 {
   "name": "joycai-agent-skill",
-  "description": "Joycai 的 Codex / Claude 插件市场：LLM 与 agent 架构、开发工作流、可信参考驱动的图片创作",
+  "description": "Joycai 的 Codex / Claude 插件市场：LLM 与 agent 架构、开发工作流、可信参考驱动的图片创作、SakuraLLM 日中翻译",
   "owner": {
     "name": "Joycai"
   },
@@ -64,6 +64,23 @@
         "visual-consistency",
         "cosplay",
         "dashboard"
+      ]
+    },
+    {
+      "name": "sakura-translator",
+      "source": "./plugins/sakura-translator",
+      "description": "调用本地或远程 SakuraLLM（OpenAI 兼容接口）进行日文到简体中文翻译，支持术语表（GPT 字典）、上下文衔接、分块预算与退化重试",
+      "version": "1.0.0",
+      "category": "productivity",
+      "keywords": [
+        "translation",
+        "japanese",
+        "chinese",
+        "sakurallm",
+        "light-novel",
+        "acgn",
+        "glossary",
+        "local-llm"
       ]
     }
   ]

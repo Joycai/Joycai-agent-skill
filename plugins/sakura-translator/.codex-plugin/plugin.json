@@ -1,0 +1,19 @@
+{
+    "name":  "sakura-translator",
+    "version":  "1.0.0",
+    "description":  "调用本地或远程 SakuraLLM（OpenAI 兼容接口）进行日文到简体中文翻译，支持术语表（GPT 字典）、上下文衔接、分块预算与退化重试",
+    "author":  {
+                   "name":  "Joycai"
+               },
+    "keywords":  [
+                     "translation",
+                     "japanese",
+                     "chinese",
+                     "sakurallm",
+                     "light-novel",
+                     "acgn",
+                     "glossary",
+                     "local-llm"
+                 ],
+    "skills":  "./skills"
+}
