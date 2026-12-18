@@ -3,8 +3,8 @@ name: ai-media-api-integration
 description: >-
   Integrate or debug image, video, and speech-transcription APIs: request formats, uploads, async jobs, polling, cancellation, downloads, and timestamps. Use for API engineering, not media creation with existing tools.
 metadata:
-  version: "1.1.10"
-  updated: "2026-12-09"
+  version: "1.1.11"
+  updated: "2026-12-18"
 ---
 
 # 媒体模型 API 接入

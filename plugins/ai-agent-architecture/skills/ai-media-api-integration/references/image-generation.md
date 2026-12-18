@@ -508,10 +508,11 @@ data: [DONE]
 
 **FACT-GPT-IMAGE26-001** · OpenAI 官方直连 · Images API · 📄【文档 2026-11-06】；无 API 实测，样本量 0。不外推到兼容网关或 Responses 工具的参数支持。
 
-- 显式使用 `gpt-image-2.6-flare`（快速迭代）或 `gpt-image-2.6-sunburst`（精细构图／编辑）；不将系列名 `gpt-image-2.6` 当作已确认的 API ID，也不自行拼接日期快照。
+- 显式使用 `gpt-image-2.6-flare`（快速迭代，官方称 `low` 质量下可低至约 6s）或 `gpt-image-2.6-sunburst`（精细构图／多轮编辑一致性）；不将系列名 `gpt-image-2.6` 当作已确认的 API ID，也不自行拼接日期快照。
 - 文生图走 `POST /v1/images/generations`，编辑走 `POST /v1/images/edits`。编辑接口缺省模型仍列为 2.5 Sunburst，应显式传 model。
-- `complexity: low/medium/high` 调整规划计算，和 `quality` 独立；省略使用模型默认，不能推断默认为 medium。普通编辑可从 low complexity 开始，再按所需细节选 quality。
+- `complexity: low/medium/high` 调整规划计算，和 `quality` 独立；📄【补充 2026-12-18】官方文档说明省略时默认 `high`（仍建议按任务显式传值，不与 `quality` 混用）。普通编辑可从 low complexity 开始，再按所需细节选 quality。
 - 基础请求示例（未执行）：`{"model":"gpt-image-2.6-flare","prompt":"A blue ceramic cup on a plain background","size":"1024x1024","quality":"medium","complexity":"low","output_format":"png"}`。解析 `data[].b64_json`，保留原始 usage；不能把 base64 当作 URL。
+- **计费基准**（📄【补充 2026-12-18】；非账单实测）：沿用 GPT Image 2.5 系列 token 单价体系（标准文本输入 `$5/M`、图像输入 `$8/M`、图像输出 `$30/M`，详见 [FACT-OPENAI-IMAGE-BILLING-001](#gpt-image-token-accounting)）；`complexity` 档位调节与 `markup` 标注编辑不收额外附加费。
 
 **FACT-GPT-IMAGE26-002** · 新输出／编辑模式 · 📄【文档 2026-11-06】；无实测。
 
@@ -535,12 +536,13 @@ GIF 使用 `size: "auto"` 可避免臆造逐型号像素上限；显式尺寸还
 
 - **模型 ID**：`gemini-nano-banana-3`。
 - **接口与版本**：推荐通过 `client.interactions.create` 调用；透明背景等新特性需 `v1beta` API 版本，旧 `generateContent` 集成保留向后兼容。
-- **参考图与多模态输入**：单次请求最多 **14 张参考图**（官方建议高保真场景最多 10 张物体参考图 + 最多 4 张角色参考图），支持多轮会话一致性与编辑；支持二值硬遮罩（`image/png` 或坐标边界）进行局部重绘（inpainting）。输入支持 `image/png`、`image/jpeg`、`image/webp`、`image/heic`、`image/heif`。
+- **参考图与多模态输入**：单次请求最多 **14 张参考图**（官方建议高保真场景最多 10 张物体参考图 + 最多 4 张角色参考图），支持多轮会话一致性与编辑；支持二值硬遮罩（`base_image` + `mask` 引用，确保非遮罩像素严格锁定，`image/png` 或坐标边界）进行局部重绘（inpainting）。输入支持 `image/png`、`image/jpeg`、`image/webp`、`image/heic`、`image/heif`。
 - **纵横比（`response_format.aspect_ratio`）**：支持 **14 种预设纵横比**，覆盖 **`1:8` 至 `8:1`**（含 `1:1`、`16:9`、`9:16`、`4:3`、`3:4`、`4:5`、`5:4`、`21:9`、`1:4`、`4:1`、`1:8`、`8:1` 等）。文生图省略时按提示词自动推断（未说明时回退 `16:9`）；局部编辑省略时保留原参考图比例。
-- **分辨率（`response_format.image_size` / `resolution`）**：支持预设档位 **`"1K"`**（默认）、**`"2K"`**、**`"4K"`**、**`"8K"`**（最高约 67 MP，如 `8192×8192`；4K/8K 放大耗时可达 300s，需相应放宽客户端超时）；另支持自定义 `WxH` 约束（原生像素范围约 `512×512`–`2048×2048`）。
-- **格式与背景透明度（`response_format.mime_type` / `background`）**：输出支持 `image/png`、`image/jpeg`、`image/webp`；生成原生 RGBA 透明背景须在 `v1beta` 下成对设置 `background: "transparent"`（或文档大写枚举 `TRANSPARENT`，按具体 SDK/REST 契约核对）与 `mime_type: "image/png"`。另支持图层拆解（3–6 层对齐光栅层）与可编辑 SVG 输出。
+- **分辨率与默认差异（`response_format.image_size` / `resolution`）**：支持预设档位 **`"1K"`**（API 默认）、**`"2K"`**（AI Studio UI 默认）、**`"4K"`**、**`"8K"`**（最高约 67 MP，如 `8192×8192`；4K/8K 放大耗时可达 300s，需相应放宽客户端超时）；另支持自定义 `WxH` 约束（原生像素范围约 `512×512`–`2048×2048`）。
+- **格式、背景枚举与任务模式（`response_format.mime_type` / `background` / `task`）**：输出支持 `image/png`、`image/jpeg`、`image/webp`。`response_format.background` / `imageConfig.background` 完整枚举为 **`"auto"`** / **`"opaque"`** / **`"transparent"`**（或对应 SDK 大写枚举）；生成原生 RGBA 透明背景须在 `v1beta` 下成对设置 `"transparent"` 与 `mime_type: "image/png"`。📄【补充 2026-12-18】`generation_config.image_config.task`（或 `imageConfig.task`）支持 **`"upscale"`**（直接 2K/4K/8K 放大并保持原比例）与 **`"svg_layering"`**（返回含可编辑 `<text>` 与 `<g>` 分组的 `image/svg+xml` 以及扁平化 PNG 预览）；光栅图层拆解支持单次 3–6 层全画布对齐输出。
 - **思考深度（`generation_config.thinking_level`）**：可选 `"minimal"`、`"medium"`（默认）、`"high"`（适用于密集场景、多物体分割或复杂空间推理）。
 - **禁用参数（会 400）**：不支持 `temperature`、`topP`、`topK`、`seed`、`logprobs`、`responseLogprobs`，传入将返回 `400 INVALID_ARGUMENT`。
+- **计费与分辨率单张估算**（📄【补充 2026-12-18】；非账单实测，与 Nano Banana 2.1 同价）：输入 **`$1.50/M`**、文本与思考输出 **`$7.50/M`**、图像输出 **`$30.00/M`**，Batch API 享 5 折。按默认输出规格的单张参考成本：API 默认 **1K**（`1024×1024` / `1344×756`，约 `$0.034`；Batch 约 `$0.017`）、AI Studio UI 默认 **2K**（`2048×2048` / `2720×1530`，约 `$0.050`；Batch 约 `$0.025`）、**4K**（`4096×4096` / `5440×3060`，约 `$0.113`；Batch 约 `$0.057`）、**8K**（`8192×8192` / `10880×6120`，约 `$0.340`；Batch 约 `$0.170`）。
 
 不这样会怎样：沿用通用生图/对话模型的采样参数（如 `seed`、`temperature`）会直接 400；透明背景漏配 `mime_type: "image/png"` 或未切 `v1beta` 会无法获得真实 Alpha 通道；4K/8K 放大若按普通短超时处理会中途断开。对策：按目标模型校验并剔除采样/`seed` 字段，透明出图强制校验成对配置与 `v1beta`，高分辨率档位放宽超时至 ≥300s。
 

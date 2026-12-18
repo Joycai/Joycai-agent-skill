@@ -387,7 +387,7 @@ response.created → response.in_progress
 
 📄【官方文档；核对 2026-10-27，补充 2026-12-09；无 API 实测】本节描述 Google Developer API 的 Gemini 4 系列；本篇四族表中的③仍指 GenerateContent。Interactions 是另一协议面，不能套用③的消息、事件或结束字段。
 
-**FACT-GEMINI4-PROTOCOL-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】`gemini-4-carbon`、`gemini-4-neon` 与 `gemini-4-hydrogen` 共用下述 Interactions API 与 GenerateContent 兼容契约；`gemini-4-argon` 自 2026-12-15 起在 Google AI Studio 下线并自动路由至 `gemini-4-carbon`。全系对 ≥4,096 token 的共享前缀自动应用隐式上下文缓存（命中后输入按文档享 95% 折扣）。
+**FACT-GEMINI4-PROTOCOL-001** — 📄【官方文档；核对 2026-12-09，补充 2026-12-18；无 API 实测】`gemini-4-carbon`、`gemini-4-neon` 与 `gemini-4-hydrogen` 共用下述 Interactions API 与 GenerateContent 兼容契约；`gemini-4-argon` 已于 2026-12-15 起在 Google AI Studio 下线并自动路由至 `gemini-4-carbon`。全系对 ≥4,096 token 的共享前缀自动应用隐式上下文缓存（命中后输入按文档享 95% 折扣）。
 
 **FACT-ARGON-PROTOCOL-001** — 当前主指南使用 `POST https://generativelanguage.googleapis.com/v1beta/interactions`，鉴权 `x-goog-api-key`。请求为 `model` + `input`，参数放 `generation_config`，如 `thinking_level`、`max_output_tokens`。多轮及函数调用使用 `previous_interaction_id` 保存服务端上下文；不能把 OpenAI 的 `previous_response_id` 或 GenerateContent 的 `contents` 直接替换进来。
 
@@ -404,3 +404,14 @@ response.created → response.in_progress
 - 迁移指南建议 HTTP 每次调用超时至少 20 分钟。此值与 Interactions 主指南的 15 分钟分别记录，不写成统一平台常量。
 
 来源：[GenerateContent Argon 指南](https://ai.google.dev/gemini-api/docs/generate-content/latest-model)，Quickstart、Larger output and long decode、Migration checklist。Google Cloud 的 API 版本限制见 [平台正文](platform-matrix.md#gemini-4-argon)。
+
+<a id="gpt-63-astra"></a>
+## GPT 6.3 Astra：Responses 原生音视频与后台长时执行
+
+**FACT-GPT63-PROTOCOL-001** — 📄【官方文档；核对 2026-12-18；无 API 实测】`gpt-6.3-astra` 在 Responses API（`POST /v1/responses`）及 Agents API 原生支持音频与视频时间轴输入及长时后台执行：
+
+- **原生音频输入**：直接接收原始音频流/文件作为原生输入 token，可直接感知说话人语调变化、背景声与重叠语音，无需前置 ASR 转写。
+- **原生视频输入**：先通过 Files API（`purpose: "user_data"`）上传视频或引用托管视频，在 `input[].content[]` 中以 `{"type": "input_video_reference", "execution": "server", "file_id": "..."}` 传入，并配合服务端 `video_read` 工具由模型按需抽帧与定位时间段（工具契约见 [工具正文](tools-and-server-tools.md#gpt-63-astra)）。
+- **长时后台执行**：Persistent Reasoning 依赖 `background: true` + `reasoning.experimental.persistent.deadline` + `clock` 工具，且须省略 `reasoning.effort`（详见 [思考正文](reasoning.md#gpt-63-astra)）。
+
+来源：OpenAI 开发者文档（`developers.openai.com` GPT-6.3 Astra Responses API 音频/视频与 Persistent Reasoning 指南，2026-12-18 核对）。

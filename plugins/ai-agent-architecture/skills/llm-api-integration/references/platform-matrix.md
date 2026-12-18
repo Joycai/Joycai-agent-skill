@@ -442,7 +442,8 @@ Kimi／Moonshot（本表 Kimi 行仅一条 `json_object` 事实）；智谱 GLM 
 正文所在：[思考参数与文档差异](reasoning.md#kimi-k31-ark)、[函数工具与 tool_choice 静默失效](tools-and-server-tools.md#kimi-k31-ark)、[结构化](structured-output.md#kimi-k31-ark)、[图片/PDF/SSE/存储](protocol-differences.md#kimi-k31-ark)、[用量与错误](errors-probing-observability.md#kimi-k31-ark)。汇总与可复现请求见 [首轮 67 次验证记录](volcengine-kimi-k31-verification.md) 和 [追加 24 次流式验证](volcengine-kimi-k31-stream-verification.md)。这些差异仅属于本次模型×套餐×协议，不归因为所有火山模型共有行为。
 
 <a id="gemini-4-argon"></a>
-## Gemini 4 Argon：官方渠道补充
+<a id="gemini-4-family"></a>
+## Gemini 4 系列（Argon / Carbon / Neon / Hydrogen）：官方渠道与隐式缓存
 
 **FACT-ARGON-PLATFORM-001** — 📄【官方文档；核对 2026-10-27；无 API 实测】主键必须区分 Google Developer API 与 Google Cloud。Developer API 的 Interactions / GenerateContent 地址与鉴权见 [协议正文](protocol-differences.md#gemini-4-argon)，Cloud 不使用该 host 作为默认地址。
 
@@ -451,3 +452,5 @@ Cloud 模型页声明 GenerateContent、Interactions（Preview）、OpenAI Chat 
 **FACT-ARGON-CACHE-001** — Argon 仅支持隐式缓存，最低 4,096 token，不能创建或引用显式 `cachedContents` / `cached_content`；Developer API GenerateContent 指南称显式缓存会报错，未在本轮材料指定状态码。迁移时移除显式缓存调用及配置，否则原先正常的缓存流程会失败。Cloud 还注明 durable caching 默认启用，不扩展为所有渠道的缓存保存承诺。
 
 来源：[Cloud 模型页](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-argon)，页首差异与 APIs 表；[Developer API 迁移清单](https://ai.google.dev/gemini-api/docs/generate-content/latest-model)。能力、统一窗口、长输出与参数的正文分别见 [版本](model-versions.md#gemini-4-argon)、[协议](protocol-differences.md#gemini-4-argon)、[思考](reasoning.md#gemini-4-argon)。
+
+**FACT-GEMINI4-PLATFORM-001** — 📄【官方文档；核对 2026-12-18；无 API 实测】`gemini-4-carbon`、`gemini-4-neon` 与 `gemini-4-hydrogen` 同样必须区分 **Google Developer API（AI Studio）** 与 **Google Cloud Vertex AI** 两条官方渠道：`gemini-4-argon` 已于 2026-12-15 起在 AI Studio 下线并自动转路由至 `gemini-4-carbon`。全系沿用仅隐式缓存契约（≥4,096 token 共享前缀自动命中，约 95% 读折扣，不支持创建或引用显式 `cachedContents` / `cached_content`）。Vertex AI 非 global 区域端点可能存在约 +10% 区域差价，且 AI Studio 的 Free Tier（仅 `gemini-4-hydrogen` 提供）与 Developer API 报价不可直接套用至 Cloud 渠道。

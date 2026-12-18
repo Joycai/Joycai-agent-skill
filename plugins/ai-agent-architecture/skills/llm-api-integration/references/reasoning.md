@@ -2,7 +2,7 @@
 
 Qwen4-Max 的开关、强度映射、摘要与加密使用[独立契约](qwen4-max.md)，不要套用下文旧款 switch 方言的停发 effort 或空签名规则。
 
-> Gemini 4 Argon 的档位、预算参数与渠道差异见 [专节](#gemini-4-argon)；旧 Flash 的实测不能外推。
+> Gemini 4 全系的档位、预算参数与渠道差异见 [专节](#gemini-4-argon)；GPT 6.3 Astra 的标准档位、Persistent Reasoning 与迁移变更见 [专节](#gpt-63-astra)；旧型号实测不能外推。
 
 ## 当前结果（2026-10-25，OrcaRouter）
 
@@ -558,7 +558,7 @@ ThinkingDialect = `adaptive | extended | switch | none`，各族发出的 body �
 
 **FACT-GEMINI4-REASONING-001** — 📄【官方文档；核对 2026-12-09；无 API 实测】Gemini 4 全系使用 `thinking_level` 控制思考深度，不设关闭档：
 
-- **分型号可选值与默认**：`gemini-4-carbon` 与 `gemini-4-argon`（2026-12-15 起转路由至 Carbon）支持 `low`、`medium`、`high`（无 `xhigh`；Argon 默认 `medium`，Carbon 按任务在 `medium`/`high` 间取默认）；`gemini-4-neon` 与 `gemini-4-hydrogen` 支持 `low`、`medium`、`high`（默认）、`xhigh`。
+- **分型号可选值与默认**：`gemini-4-carbon` 与 `gemini-4-argon`（2026-12-15 起已自动路由至 Carbon）支持 `low`、`medium`（默认）、`high`（不支持 `xhigh`）；`gemini-4-neon` 与 `gemini-4-hydrogen` 支持 `low`、`medium`、`high`（默认）、`xhigh`。
 - **采样参数全面废弃**：`temperature`、`top_p`、`top_k` 在 Gemini 4 全系废弃；传入合法范围内的自定义值会被服务端静默忽略，超出范围返回 `400 Validation Error`。适配层应省略这些字段。
 - **预算与截断控制**：思考与正文共享 `max_output_tokens`。不要通过压低 `max_output_tokens` 来控费或控延迟（否则会截断思考与正文），应改降 `thinking_level`；运行 `carbon` 或 `xhigh` 档时建议将 `max_output_tokens` 设为 ≥32,768 或 65,536+。
 
@@ -580,3 +580,14 @@ ThinkingDialect = `adaptive | extended | switch | none`，各族发出的 body �
 - **强制开启**：`thinking.type` 仅支持 `"enabled"`，传入 `"disabled"` 会报错（与 5.3 一致）。
 - **思考强度**：`reasoning_effort` 仅支持三档 **`"low"`、`high`、`"max"`**，省略时默认 **`"max"`**（不显式降档会按最高深度与延迟运行）。
 - **保留式思考 (`thinking.clear_thinking`)**：自 `glm-5.4` 起标准 API 端点默认 `clear_thinking: false`（与旧代默认 `true` 相反）；官方仍建议在多轮对话与工具调用中显式设置 `thinking: {"type": "enabled", "clear_thinking": false}` 以保留历史 `reasoning_content` 并提升缓存命中率。
+
+<a id="gpt-63-astra"></a>
+## GPT 6.3 Astra：标准档位、Persistent Reasoning 与迁移变更
+
+**FACT-GPT63-REASONING-001** — 📄【官方文档；核对 2026-12-18；无 API 实测】`gpt-6.3-astra` 在常规单次交互与长时自主任务中采用两套互斥控制路径：
+
+- **常规思考档位**：支持 `low` / `medium` / `high` / `xhigh` / `max`（Responses API 用 `reasoning.effort`，Chat Completions 用 `reasoning_effort`）。
+- **Persistent Reasoning（Beta，仅 Responses API `/v1/responses`）**：面向最长 24 小时的复杂自主任务（多轮自我校验、试错迭代与长程工具链）。请求需同时设置 `background: true`、挂载托管时钟工具 `tools: [{"type": "clock"}]`，并配置 `reasoning: {"experimental": {"persistent": {"deadline": "24h"}}}`（目前 `deadline` 主支持 `"24h"`）。**启用 Persistent Reasoning 时必须省略 `reasoning.effort`**，不能与固定 effort 混发。
+- **从 GPT-6.2 Astra 迁移的破坏性变更**：`gpt-6.3-astra` **不再支持**旧版 `reasoning.mode: "pro"` 与 `service_tier: "ultrafast"`。迁移时须移除 `reasoning.mode`（默认回落标准模式），需要加速时改用 Fast 模式（`gpt-6.3-astra-fast` / `fast` tier）。
+
+来源：OpenAI 开发者文档（`developers.openai.com` GPT-6.3 Astra 指南与迁移文档，2026-12-18 核对）。

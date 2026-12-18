@@ -58,6 +58,8 @@
 ## 3 GPT
 
 > 【官方文档 2026-10-25】新增 `gpt-6.1-sol`：[版本与规格](model-versions.md#gpt-sol)、[思考档位](reasoning.md#official-model-updates)、[工具协议限制](tools-and-server-tools.md#official-model-updates)。不是下表 GPT-6 网关记录的同义项。
+>
+> 【官方文档 2026-12-18】新增 `gpt-6.3-astra`（及 Fast 档 `gpt-6.3-astra-fast`）：272K 标准 / 1.05M 长上下文、128K 输出、原生音频与原生视频（`video_read`）、Responses Persistent Reasoning（24h + `clock`，须省 `effort`）、废弃旧版 `pro` / `ultrafast` mode；详见 [版本](model-versions.md#gpt-63-astra)、[思考](reasoning.md#gpt-63-astra)、[协议](protocol-differences.md#gpt-63-astra)、[工具](tools-and-server-tools.md#gpt-63-astra)、[价格](errors-probing-observability.md#gpt-63-astra)。不继承下表旧 `gpt-6-astra` 网关实测。
 
 ### 家族固有特性（跨平台一致）
 
@@ -194,18 +196,18 @@
 
 ### Gemini 4 系列（官方文档，未实测）
 
-📄【核对 2026-12-09】`gemini-4-argon` 已标记弃用（2026-12-15 起在 AI Studio 下线并自动转路由至 `gemini-4-carbon`）。不加入 OrcaRouter 已验证目标，不继承旧 Flash 的 ✅。全系共享 1,048,576 token 统一上下文、常规同步 65,536 输出上限及 Interactions `background:true` Long Decode；全系废弃 `temperature`/`top_p`/`top_k`（合法范围静默忽略、越界 400）。
+📄【核对 2026-12-09，补充 2026-12-18】`gemini-4-argon` 已标记弃用（2026-12-15 起已在 AI Studio 下线并自动转路由至 `gemini-4-carbon`）。不加入 OrcaRouter 已验证目标，不继承旧 Flash 的 ✅。全系共享 1,048,576 token 统一上下文、常规同步 65,536 输出上限及 Interactions `background:true` Long Decode；全系废弃 `temperature`/`top_p`/`top_k`（合法范围静默忽略、越界 400）。
 
 | 型号 | 平台·渠道 | 协议面 | 文档摘要 | 正文与稳定事实 ID |
 | --- | --- | --- | --- | --- |
-| `gemini-4-carbon` | Google Developer API | Interactions / ③ GenerateContent | 📄 旗舰深度推理；`thinking_level` 为 `low/medium/high`（无 `xhigh`）；支持原生工具、结构化输出与隐式缓存（≥4K token 95% 折扣） | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
-| `gemini-4-neon` | Google Developer API | Interactions / ③ GenerateContent | 📄 中高阶均衡（3.1 Pro 替代）；`thinking_level` 为 `low/medium/high/xhigh`（默认 `high`）；Long Decode 需充裕 `max_output_tokens` | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
-| `gemini-4-hydrogen` | Google Developer API | Interactions / ③ GenerateContent | 📄 高速主力（Flash 后继）；`thinking_level` 为 `low/medium/high/xhigh`（默认 `high`）；废弃采样参数应省略 | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
-| `gemini-4-argon`（弃用） | Google Developer API | Interactions | 📄 2026-12-15 起转路由至 Carbon；`low/medium/high` 默认 `medium`；后台 long decode、服务端会话 | [FACT-ARGON-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-ARGON-MODEL-001](model-versions.md#gemini-4-argon) |
-| `gemini-4-argon`（弃用） | Google Developer API | ③ GenerateContent | 📄 continuation；budget 映射并警告；采样忽略 | [FACT-ARGON-PROTOCOL-002](protocol-differences.md#gemini-4-argon)、[FACT-ARGON-REASONING-001](reasoning.md#gemini-4-argon) |
-| `gemini-4-argon`（弃用） | Google Cloud | GenerateContent / Interactions / ① 兼容面 | 📄 渠道声明分别保留，不能推断跨面功能等价；预算参数 400 | [FACT-ARGON-PLATFORM-001](platform-matrix.md#gemini-4-argon)、[FACT-ARGON-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-carbon` | Google Developer API / Vertex AI | Interactions / ③ GenerateContent | 📄 旗舰深度推理；`thinking_level` 为 `low/medium（默认）/high`（无 `xhigh`）；支持原生工具、结构化输出与隐式缓存（≥4K token 95% 折扣） | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-neon` | Google Developer API / Vertex AI | Interactions / ③ GenerateContent | 📄 中高阶均衡（3.1 Pro 替代）；`thinking_level` 为 `low/medium/high/xhigh`（默认 `high`）；Long Decode 需充裕 `max_output_tokens` | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-hydrogen` | Google Developer API / Vertex AI | Interactions / ③ GenerateContent | 📄 高速主力（Flash 后继）；`thinking_level` 为 `low/medium/high/xhigh`（默认 `high`）；废弃采样参数应省略；仅此款提供 Free Tier | [FACT-GEMINI4-MODEL-001](model-versions.md#gemini-4-family)、[FACT-GEMINI4-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-GEMINI4-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-argon`（已弃用） | Google Developer API | Interactions | 📄 2026-12-15 起已转路由至 Carbon；`low/medium/high` 默认 `medium`；后台 long decode、服务端会话 | [FACT-ARGON-PROTOCOL-001](protocol-differences.md#gemini-4-argon)、[FACT-ARGON-MODEL-001](model-versions.md#gemini-4-argon) |
+| `gemini-4-argon`（已弃用） | Google Developer API | ③ GenerateContent | 📄 continuation；budget 映射并警告；采样忽略 | [FACT-ARGON-PROTOCOL-002](protocol-differences.md#gemini-4-argon)、[FACT-ARGON-REASONING-001](reasoning.md#gemini-4-argon) |
+| `gemini-4-argon`（已弃用） | Google Cloud | GenerateContent / Interactions / ① 兼容面 | 📄 渠道声明分别保留，不能推断跨面功能等价；预算参数 400 | [FACT-ARGON-PLATFORM-001](platform-matrix.md#gemini-4-argon)、[FACT-ARGON-REASONING-001](reasoning.md#gemini-4-argon) |
 
-缓存见 [FACT-ARGON-CACHE-001](platform-matrix.md#gemini-4-argon)，空正文与阶段价格见 [错误与计费](errors-probing-observability.md#gemini-4-argon)。
+全系渠道与隐式缓存见 [FACT-GEMINI4-PLATFORM-001](platform-matrix.md#gemini-4-family)，空正文与全系价格见 [FACT-GEMINI4-PRICE-001](errors-probing-observability.md#gemini-4-family)。
 
 ## 6 Grok
 

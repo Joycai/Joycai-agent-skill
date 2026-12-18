@@ -525,3 +525,13 @@ Gemini 2.x 在 AI Studio 上与函数工具同发的问题（review 提过、未
 ①相同冲突对照中 required 1/1 产生调用、none 1/1 无调用；具名选择在 `reasoning_effort:low` 下 400 `InvalidParameter`，文案称思考模式不支持 required 或 object，但本轮 required 已多次成功，因此错误文案的 required 部分与观测不符。追加流式也复现上述差异：① required/none 冲突各 1/1 遵从、具名 1/1 建流前 400；② required/none/具名冲突各 1/1 均未遵从。①新增 1 个两轮流式闭环，按 index 合并工具参数，完整 assistant（保留 reasoning_content 和调用 id）回传后得到 CEDAR-4826。累计①工具闭环覆盖非流式与流式各 1 个；见 [流式补测](volcengine-kimi-k31-stream-verification.md)。此处不推广到并行工具或关闭思考后的具名选择。
 
 服务端 web_search/code_interpreter/MCP 未测，不能由 function calling 成功推断支持。存储续接见 [协议条目](protocol-differences.md#kimi-k31-ark)。官方参考：[Kimi K3.1 Pro 工具示例](https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart#custom-tools-and-tool-choice)、[火山 Responses 工具调用](https://docs.volcengine.com/docs/ark/responses-api-tool-calling?lang=zh)（核对 2026-10-26）。完整证据见 [验证记录](volcengine-kimi-k31-verification.md#tools)。
+
+<a id="gpt-63-astra"></a>
+## GPT 6.3 Astra：原生服务端工具（video_read / clock）
+
+**FACT-GPT63-TOOL-001** — 📄【官方文档；核对 2026-12-18；无 API 实测】在 Responses API（`POST /v1/responses`）中，`gpt-6.3-astra` 引入两项原生服务端工具配置：
+
+- **`video_read`**：`{"type": "video_read", "execution": "server"}`，配合 `input[].content[]` 中的 `{"type": "input_video_reference", "execution": "server", "file_id": "..."}` 使用；模型可代理式按需变帧率抽帧、定位特定时间段并将画面动作与音轨对齐（协议结构见 [协议正文](protocol-differences.md#gpt-63-astra)）。
+- **`clock`**：`{"type": "clock"}`，启用 Persistent Reasoning（最长 24 小时自主迭代）时的必需托管工具，用于管理任务截止时间线（思考参数约束见 [思考正文](reasoning.md#gpt-63-astra)）。
+
+来源：OpenAI 开发者文档（`developers.openai.com` GPT-6.3 Astra 视频理解与 Persistent Reasoning 文档，2026-12-18 核对）。

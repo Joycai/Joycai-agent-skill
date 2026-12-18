@@ -24,6 +24,14 @@
 
 入口只加载当前任务所需资料。参考实现与带日期的证据需区分，历史记录不代表当前所有端点的保证。单纯使用已有工具生成图片不触发 API 工程 skill；图片创作使用独立的 reference-image-studio 插件。
 
+## 4.0.12 更新
+
+依据 2026-12-18 核对的官方文档，补充 [GPT 6.3 Astra](skills/llm-api-integration/references/model-versions.md#gpt-63-astra)（及 Fast 档、272K/1.05M 分段上下文、Responses [Persistent Reasoning](skills/llm-api-integration/references/reasoning.md#gpt-63-astra) 与 `clock` 工具、原生音视频与 [`video_read`](skills/llm-api-integration/references/tools-and-server-tools.md#gpt-63-astra)、废弃 `pro`/`ultrafast` mode 及[分档价格](skills/llm-api-integration/references/errors-probing-observability.md#gpt-63-astra)），补齐 Gemini 4 全系（Carbon / Neon / Hydrogen / 已下线转路由的 Argon）在[平台渠道与隐式缓存](skills/llm-api-integration/references/platform-matrix.md#gemini-4-family)及[官方价格](skills/llm-api-integration/references/errors-probing-observability.md#gemini-4-family)中的对应说明，并在媒体 skill 补全 [Nano Banana 3](skills/ai-media-api-integration/references/image-generation.md#gemini-nano-banana-3)（`task`、`background` 枚举及分辨率/token 定价）与 [GPT Image 2.6](skills/ai-media-api-integration/references/image-generation.md#gpt-image-26)（沿用 2.5 计费与无附加费、默认 `complexity`）细节。LLM skill 内容版本为 2.2.13，媒体 skill 内容版本为 1.1.11；无 API 实测。
+
+## 4.0.11 更新
+
+依据 2026-12-09 核对的官方文档，补齐 [Gemini 4 系列](skills/llm-api-integration/references/model-versions.md#gemini-4-family)（Argon 弃用转路由至 Carbon + Carbon / Neon / Hydrogen）、MiniMax M4、GLM 5.4、[Gemini Nano Banana 3](skills/ai-media-api-integration/references/image-generation.md#gemini-nano-banana-3) 与 [Google Omni 1.2 Flash](skills/ai-media-api-integration/references/video-generation.md#gemini-omni-12-flash)。LLM skill 内容版本为 2.2.12，媒体 skill 内容版本为 1.1.10；无 API 实测。
+
 ## 4.0.10 更新
 
 加入 [Qwen4-Max](skills/llm-api-integration/references/qwen4-max.md) 的百炼四协议接入知识，涵盖思考强度、摘要与密文回传、结构化输出、工具约束及显式缓存，修正旧款规则的适用范围。LLM skill 内容版本为 2.2.11。

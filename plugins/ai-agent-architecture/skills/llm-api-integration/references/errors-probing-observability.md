@@ -511,7 +511,8 @@ Step 3  deep(opt-in) 从声明值开始的二分搜索找真实接受上限（�
 **FACT-KIMI-OBS-002 — Chat SSE usage 是快照。**【追加实测 2026-10-26】17 条带 `stream_options:{include_usage:true}` 的有效 SSE，各在 finish 块和随后 `choices:[]` 的 usage 块重复同一份统计；省略选项的 1 条 finish 块仍含 usage。按最后非空快照取值，不逐块相加，支持空 choices。追加 24 次请求输入 14,140 / 输出 1,950 token；两轮累计输入 55,184 / 输出 7,319，无金额字段、未对账。2 个 HTTP 200 的 length/incomplete 是预期截断，不算完整生成成功；详见 [流式补测](volcengine-kimi-k31-stream-verification.md)。
 
 <a id="gemini-4-argon"></a>
-## Gemini 4 Argon：空正文、续接与价格边界
+<a id="gemini-4-family"></a>
+## Gemini 4 系列（Argon / Carbon / Neon / Hydrogen）：空正文、续接与价格边界
 
 **FACT-ARGON-ERROR-001** — Google Developer API · GenerateContent · `gemini-4-argon`，📄【官方文档；核对 2026-10-27；无 API 实测】一跳可以全部用于思考，正文为空但带 `continuation_token`；这是待续接状态，不能只凭空 text 判为失败或完成。总预算耗尽的 `MAX_TOKENS` 也不能当作完整答案。续接时提高预算的要求见 [FACT-ARGON-PROTOCOL-002](protocol-differences.md#gemini-4-argon)。
 
@@ -527,3 +528,27 @@ Step 3  deep(opt-in) 从声明值开始的二分搜索找真实接受上限（�
 grounding 使用的内部工具 system instructions、函数声明也计入处理与计费；Google Search 还按查询计费。不能把旧网关美元字段或 Cloud 报价混成此价，也不能把缓存命中当免费。使用前复核当前价与实际渠道；历史记录保留当时价格快照，归一化规则由 [用量核算](../../ai-usage-accounting/SKILL.md) 维护。
 
 来源：[Argon 主指南](https://ai.google.dev/gemini-api/docs/latest-model?hl=en)，Pricing / Migration checklist。缓存限制正文见 [FACT-ARGON-CACHE-001](platform-matrix.md#gemini-4-argon)。
+
+**FACT-GEMINI4-PRICE-001** — Google Developer API · Gemini 4 全系（Carbon / Neon / Hydrogen），📄【官方文档；核对 2026-12-18；非账单实测】标准官方价格（USD / 百万 token）：
+
+| 型号 | 输入 | 隐式缓存命中输入（约 95% 折扣） | 输出（含思考 token） | Free Tier |
+| --- | --- | --- | --- | --- |
+| `gemini-4-carbon` | 4.00 | 0.20 | 20.00 | 无 |
+| `gemini-4-neon` | 3.00 | 0.15 | 15.00 | 无 |
+| `gemini-4-hydrogen` | 1.50 | 0.075 | 7.50 | 有 |
+
+全系思考 token 均按输出 token 计费；`gemini-4-argon` 自 2026-12-15 起已转路由至 `gemini-4-carbon` 并按 Carbon 单价计费。Google Cloud Vertex AI 非全球（regional）端点可能存在约 +10% 区域差价，核算前以实际渠道报价页为准。
+
+<a id="gpt-63-astra"></a>
+## GPT 6.3 Astra：短/长上下文与 Fast 分档价格
+
+**FACT-GPT63-PRICE-001** — OpenAI 官方 · `gpt-6.3-astra` / `gpt-6.3-astra-fast`，📄【官方文档；核对 2026-12-18；非账单实测】官方参考价格（USD / 百万 token）；请求上下文超过 **272K token** 后，按长上下文阶梯对**整条请求**计费：
+
+| 执行档位 | 上下文区间 | 输入 | 缓存命中输入 | 输出 |
+| --- | --- | --- | --- | --- |
+| Standard | 短上下文（≤272K） | 8.00 | 0.40 | 40.00 |
+| Standard | 长上下文（>272K） | 16.00 | 0.80 | 60.00 |
+| Fast Mode（2×） | 短上下文（≤272K） | 16.00 | 0.80 | 80.00 |
+| Fast Mode（2×） | 长上下文（>272K） | 32.00 | 1.60 | 120.00 |
+
+Batch API / Flex 异步处理按 Standard 费率的 5 折计费；Prompt cache-write 按缓存保留时长（如 30 分钟或 12 小时）另计；原生音频输入按专用音频 token 费率折算。实际结算以 OpenAI 定价页与账单对账为准。

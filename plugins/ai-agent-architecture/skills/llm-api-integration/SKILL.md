@@ -3,8 +3,8 @@ name: llm-api-integration
 description: >-
   Design, implement, audit, or debug conversational LLM API integrations and check platform × protocol × model compatibility. Use for request/response formats, streaming, reasoning, structured output, tools, and endpoint failures. Media generation and transcription APIs use ai-media-api-integration; merely mentioning a vendor or using an existing generation tool does not trigger this skill.
 metadata:
-  version: "2.2.12"
-  updated: "2026-12-09"
+  version: "2.2.13"
+  updated: "2026-12-18"
 ---
 
 # LLM API 接入
@@ -21,7 +21,8 @@ metadata:
 | --- | --- |
 | 接入百炼 Qwen4-Max | [模型、四协议、思考密文、结构化输出与缓存](references/qwen4-max.md) |
 | 核实型号、别名、弃用与版本归属 | [模型版本](references/model-versions.md) |
-| 接入 Gemini 4 系列（Argon / Carbon / Neon / Hydrogen） | [型号、弃用与能力](references/model-versions.md#gemini-4-family)、[接口与长输出](references/protocol-differences.md#gemini-4-argon)、[档位与废弃采样](references/reasoning.md#gemini-4-argon)（官方文档，未实测） |
+| 接入 Gemini 4 系列（Argon / Carbon / Neon / Hydrogen） | [型号、弃用与能力](references/model-versions.md#gemini-4-family)、[接口与长输出](references/protocol-differences.md#gemini-4-argon)、[档位与废弃采样](references/reasoning.md#gemini-4-argon)、[渠道与缓存](references/platform-matrix.md#gemini-4-family)、[空正文与价格](references/errors-probing-observability.md#gemini-4-family)（官方文档，未实测） |
+| 接入 GPT 6.3 Astra（原生音视频 / Persistent Reasoning） | [型号与规格](references/model-versions.md#gpt-63-astra)、[思考与迁移变更](references/reasoning.md#gpt-63-astra)、[原生音视频与工具](references/tools-and-server-tools.md#gpt-63-astra)、[协议差异](references/protocol-differences.md#gpt-63-astra)、[分档价格](references/errors-probing-observability.md#gpt-63-astra)（官方文档，未实测） |
 | 接入 MiniMax M4 | [型号与端点](references/model-versions.md#minimax-m4)、[强制思考与固定采样](references/reasoning.md#minimax-m4)（官方文档，未实测） |
 | 接入智谱 GLM 5.4 | [型号与推荐参数](references/model-versions.md#glm-54)、[强制思考与保留式思考](references/reasoning.md#glm-54)（官方文档，未实测） |
 | 查看本轮 OrcaRouter 目标模型支持情况 | [实测汇总](references/model-support-status.md) |

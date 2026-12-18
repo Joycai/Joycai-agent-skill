@@ -4,6 +4,7 @@
 
 | 日期 | 入口 | 文件 | 一句话 |
 | --- | --- | --- | --- |
+| 2026-12-18 | C | LLM skill、型号版本、能力矩阵、支持汇总、协议差异、思考、工具、平台矩阵、错误与价格；媒体 skill、图片正文、媒体矩阵；插件 README 与清单 | 依据官方文档新增 GPT 6.3 Astra（规格、Persistent Reasoning、原生音视频/video_read、废弃 pro/ultrafast、分档价格），补齐 Gemini 4 全系价格/渠道/缓存及 Argon 已下线状态，并补充 Nano Banana 3（task/background 枚举与单张/token 定价）及 GPT Image 2.6（沿用 2.5 单价与无附加费、默认 complexity）；llm-api-integration 2.2.13，ai-media-api-integration 1.1.11，插件 4.0.12，无 API 实测 |
 | 2026-12-09 | C | LLM skill、型号版本、协议差异、思考、能力矩阵；媒体 skill、图片正文、视频正文、媒体矩阵；插件版本 | 依据官方文档补齐 Gemini 4 系列（Argon 弃用转 Carbon + Carbon/Neon/Hydrogen）、Gemini Nano Banana 3、Google Omni 1.2 Flash、MiniMax M4 与 GLM 5.4；llm-api-integration 2.2.12，ai-media-api-integration 1.1.10，插件 4.0.11，无 API 实测 |
 | 2026-11-17 | C | LLM skill、Qwen4 专篇、型号与能力矩阵、思考、结构化输出及主题入口 | 加入百炼 Qwen4-Max 四协议接入、思考密文、工具与显式缓存；修正 Responses 无密文及无 text 字段的旧说明；skill 2.2.11 |
 | 2026-11-06 | C | 媒体 skill、图片正文、媒体矩阵、待核实项、插件版本 | 增加 GPT Image 2.6 Flare / Sunburst 与 complexity、markup、SVG／GIF 契约及文档差异；skill 1.1.9，无 API 实测 |

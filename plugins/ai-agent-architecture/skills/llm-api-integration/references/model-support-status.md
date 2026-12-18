@@ -1,6 +1,6 @@
 # 当前模型支持情况（OrcaRouter，2026-10-25）
 
-> Gemini 4 Argon 尚无本库 API 实测；官方文档知识见 [能力矩阵](model-capability-matrix.md#5-gemini)，不属于下表已验证路由。
+> Gemini 4 系列（Carbon / Neon / Hydrogen / 已弃用 Argon）与 GPT 6.3 Astra 均尚无本库 API 实测；官方文档知识分别见 [Gemini 4 能力矩阵](model-capability-matrix.md#5-gemini) 与 [GPT 能力矩阵](model-capability-matrix.md#3-gpt)，不属于下表已验证路由。
 
 本表汇总本次会话中的网关实测；不是厂商官方支持表，也不是实际权重认证。✅ 表示所测样例通过，不能扩大为所有输入/提示均成功。图片为 300×160 几何图，PDF 为单页文本文件。effort 每档一个问题、1,024 输出上限，成功表示请求被接受、正确回答并正常结束；不能由此证明档位没有被改写或高档质量更好。
 
