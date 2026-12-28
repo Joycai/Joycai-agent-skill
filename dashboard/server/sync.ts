@@ -52,10 +52,36 @@ type Row = {
 export type ImageImport = {
   run: string
   engine: 'agy' | 'codex'
+  mode?: 'generate' | 'edit'
   source?: string
+  sources?: string[]
   prompt: string
   png: string
   sha256: string
+  category?: string
+  subcategory?: string
+}
+export type FileImport = {
+  directory: string
+  filename: string
+  bytes: string
+  sha256: string
+  title?: string
+  category?: string
+  subcategory?: string
+  decision?: 'pending' | 'accepted' | 'rejected'
+  note?: string
+}
+export type FileReplacement = {
+  path: string
+  expected_target_sha256: string
+  bytes: string
+  sha256: string
+  reason: string
+  category?: string
+  subcategory?: string
+  decision?: 'pending' | 'accepted' | 'rejected'
+  note?: string
 }
 export type { CategoryOp }
 type Mutation = {
@@ -64,6 +90,7 @@ type Mutation = {
   fingerprint: string
   changes: Change[]
   categories: string[]
+  subcategories?: Record<string, string[]>
   category_op?: CategoryOp
 }
 const skill = resolve(
@@ -286,6 +313,8 @@ async function cli(
     undo?: boolean
     expected?: string
     artwork?: ImageImport
+    file_import?: FileImport
+    replacement?: FileReplacement
   } = {},
 ): Promise<Snapshot> {
   await verify(root)
@@ -312,6 +341,8 @@ async function cli(
       mutation,
       undo: options.undo,
       artwork: options.artwork,
+      file_import: options.file_import,
+      replacement: options.replacement,
     }),
   )
   const result = JSON.parse(output)
@@ -609,8 +640,14 @@ function present(
 ) {
   if (query) {
     ensureCatalog(db, row.id, state)
-    const { schema_version, project_id, revision, categories, samples } =
-      state.meta
+    const {
+      schema_version,
+      project_id,
+      revision,
+      categories,
+      subcategories,
+      samples,
+    } = state.meta
     return {
       id: row.id,
       title: state.title,
@@ -623,7 +660,13 @@ function present(
       warningCount: state.warnings?.length ?? 0,
       warnings: state.warnings?.slice(0, 50),
       recordCount: samples.length,
-      meta: { schema_version, project_id, revision, categories },
+      meta: {
+        schema_version,
+        project_id,
+        revision,
+        categories,
+        ...(subcategories !== undefined && { subcategories }),
+      },
       ...firstPage(
         db,
         row.id,
@@ -671,12 +714,14 @@ export type Action =
 export async function synchronize(
   db: DatabaseSync,
   id: string,
-  action: Action | 'artwork',
+  action: Action | 'artwork' | 'import_file' | 'replace_file',
   mutation?: Mutation,
   known?: string,
   query?: CatalogQuery,
   undo?: string,
   artwork?: ImageImport,
+  fileImport?: FileImport,
+  replacement?: FileReplacement,
 ) {
   // The Python lock and fingerprint protect cross-process writers. This queue
   // serializes foreground changes only. Rendering never holds this queue.
@@ -729,6 +774,26 @@ export async function synchronize(
         })
         state = loaded.state
       }
+      if (action === 'import_file') {
+        if (!fileImport || !state.initialized || state.fingerprint !== known)
+          throw new SyncError('项目已变化，请重新核对导入文件。', 409)
+        loaded = await cli(root, 'meta-init', stats, {
+          prior: loaded,
+          expected: known,
+          file_import: fileImport,
+        })
+        state = loaded.state
+      }
+      if (action === 'replace_file') {
+        if (!replacement || !state.initialized || state.fingerprint !== known)
+          throw new SyncError('项目已变化，请重新核对替换文件。', 409)
+        loaded = await cli(root, 'meta-init', stats, {
+          prior: loaded,
+          expected: known,
+          replacement,
+        })
+        state = loaded.state
+      }
       if (action === 'initialize') {
         if (known !== state.fingerprint)
           throw new SyncError('预览已过期，请载入最新项目。', 409)
@@ -758,7 +823,24 @@ export async function synchronize(
             typeof op.to === 'string'
           const validDelete =
             op && op.type === 'delete' && typeof op.name === 'string'
-          if ((!validRename && !validDelete) || mutation.changes.length > 0)
+          const validRenameSub =
+            op &&
+            op.type === 'rename_sub' &&
+            typeof op.category === 'string' &&
+            typeof op.from === 'string' &&
+            typeof op.to === 'string'
+          const validDeleteSub =
+            op &&
+            op.type === 'delete_sub' &&
+            typeof op.category === 'string' &&
+            typeof op.name === 'string'
+          if (
+            (!validRename &&
+              !validDelete &&
+              !validRenameSub &&
+              !validDeleteSub) ||
+            mutation.changes.length > 0
+          )
             throw new SyncError('无效的分类操作命令。', 400)
         }
         const data = JSON.stringify(mutation)
@@ -1438,6 +1520,24 @@ export async function inspectScope(
       targets.set(key, { path: s.path, sha: s.content_sha256 })
     return s
   })
+  const activeSamples: Sample[] = state.meta.samples
+    .filter((s) => active.has(s.path))
+    .map((s) =>
+      active.get(s.path) ? s : { ...s, content_sha256: undefined },
+    )
+  let scanRoots = ['references', 'inputs', 'tasks', 'retained']
+  try {
+    const manifest = JSON.parse(
+      await readFile(join(row.root, '.studio/project.json'), 'utf8'),
+    )
+    if (
+      Array.isArray(manifest?.scan_roots) &&
+      manifest.scan_roots.every((r: unknown) => typeof r === 'string')
+    )
+      scanRoots = manifest.scan_roots
+  } catch {
+    // Keep default scan roots if manifest cannot be parsed.
+  }
   inspected.set(db, {
     project: id,
     root: row.root,
@@ -1447,5 +1547,5 @@ export async function inspectScope(
     markers,
     targets,
   })
-  return { meta: state.meta, scope, scan: stats }
+  return { meta: state.meta, scope, active: activeSamples, scanRoots, scan: stats }
 }

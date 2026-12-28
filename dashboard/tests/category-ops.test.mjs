@@ -8,6 +8,9 @@ import { defaultQuery } from '../app/catalog.ts'
 import {
   renameCategory,
   deleteCategory,
+  addSubcategory,
+  renameSubcategory,
+  deleteSubcategory,
   uncategorized,
 } from '../app/library.ts'
 
@@ -151,4 +154,186 @@ test('synced category_op rename and delete update catalog and support undo', asy
   assert.deepEqual(undoneDelete.meta.categories, ['角色'])
   assert.equal(undoneDelete.page.samples[0].category, '角色')
   assert.equal(new Map(undoneDelete.counts.byCategory).get('角色'), 1)
+})
+
+test('library subcategory ops and parent rename/delete cascade', () => {
+  const base = {
+    schema_version: 1,
+    project_id: 'p1',
+    revision: 0,
+    categories: ['角色', '场景'],
+    samples: [
+      {
+        path: 'a.png',
+        title: 'A',
+        category: '角色',
+        decision: 'pending',
+        note: '',
+      },
+      {
+        path: 'b.png',
+        title: 'B',
+        category: '场景',
+        decision: 'accepted',
+        note: '',
+      },
+    ],
+  }
+
+  const added = addSubcategory(base, '角色', ' 主角 ')
+  assert.deepEqual(added.subcategories, { 角色: ['主角'] })
+  assert.equal(added.revision, 1)
+  assert.throws(() => addSubcategory(added, '角色', '主角'))
+  assert.throws(() => addSubcategory(added, '角色', uncategorized))
+  assert.throws(() => addSubcategory(added, '不存在', '主角'))
+
+  const withSubSample = {
+    ...added,
+    samples: [
+      { ...added.samples[0], subcategory: '主角' },
+      added.samples[1],
+    ],
+  }
+  const renamedSub = renameSubcategory(withSubSample, '角色', '主角', ' 英雄 ')
+  assert.deepEqual(renamedSub.subcategories, { 角色: ['英雄'] })
+  assert.equal(renamedSub.samples[0].subcategory, '英雄')
+  assert.throws(() => renameSubcategory(renamedSub, '角色', '英雄', '英雄'))
+  assert.throws(() => renameSubcategory(renamedSub, '角色', '英雄', uncategorized))
+  assert.throws(() => renameSubcategory(renamedSub, '角色', '不存在', '新名'))
+
+  // Parent rename moves subcategories[from] -> subcategories[to]
+  const renamedParent = renameCategory(renamedSub, '角色', '人物')
+  assert.deepEqual(renamedParent.categories, ['人物', '场景'])
+  assert.deepEqual(renamedParent.subcategories, { 人物: ['英雄'] })
+  assert.equal(renamedParent.samples[0].category, '人物')
+  assert.equal(renamedParent.samples[0].subcategory, '英雄')
+
+  // deleteSubcategory clears sample.subcategory and removes empty key
+  const deletedSub = deleteSubcategory(renamedParent, '人物', '英雄')
+  assert.deepEqual(deletedSub.subcategories, {})
+  assert.equal(deletedSub.samples[0].category, '人物')
+  assert.equal(deletedSub.samples[0].subcategory, '')
+  assert.throws(() => deleteSubcategory(deletedSub, '人物', '英雄'))
+
+  // Parent delete removes subcategories[name] and clears sample.subcategory
+  const reAdded = addSubcategory(renamedParent, '人物', '配角')
+  const deletedParent = deleteCategory(reAdded, '人物')
+  assert.deepEqual(deletedParent.categories, ['场景'])
+  assert.deepEqual(deletedParent.subcategories, {})
+  assert.equal(deletedParent.samples[0].category, '')
+  assert.equal(deletedParent.samples[0].subcategory, '')
+})
+
+test('synced category_op rename_sub and delete_sub update catalog and support undo', async (t) => {
+  const { db, id, sync } = await setup(t)
+  const opened = await sync('initialize')
+
+  const seeded = await synchronize(
+    db,
+    id,
+    'apply',
+    {
+      operation_id: randomUUID(),
+      base_revision: opened.meta.revision,
+      fingerprint: opened.fingerprint,
+      categories: ['角色'],
+      subcategories: { 角色: ['主角'] },
+      changes: [
+        {
+          path: 'inputs/a.png',
+          patch: { category: '角色', subcategory: '主角' },
+        },
+      ],
+    },
+    opened.fingerprint,
+    defaultQuery,
+  )
+  assert.deepEqual(seeded.meta.subcategories, { 角色: ['主角'] })
+  assert.equal(seeded.page.samples[0].subcategory, '主角')
+
+  const renamed = await synchronize(
+    db,
+    id,
+    'apply',
+    {
+      operation_id: randomUUID(),
+      base_revision: seeded.meta.revision,
+      fingerprint: seeded.fingerprint,
+      categories: seeded.meta.categories,
+      subcategories: seeded.meta.subcategories,
+      changes: [],
+      category_op: {
+        type: 'rename_sub',
+        category: '角色',
+        from: '主角',
+        to: '英雄',
+      },
+    },
+    seeded.fingerprint,
+    defaultQuery,
+  )
+  assert.deepEqual(renamed.meta.subcategories, { 角色: ['英雄'] })
+  assert.equal(renamed.page.samples[0].subcategory, '英雄')
+  assert.ok(renamed.undoId)
+
+  const renameInverse = undoMutation(
+    db,
+    id,
+    renamed.fingerprint,
+    renamed.undoId,
+  )
+  const undoneRename = await synchronize(
+    db,
+    id,
+    'apply',
+    renameInverse,
+    renamed.fingerprint,
+    defaultQuery,
+    renamed.undoId,
+  )
+  assert.deepEqual(undoneRename.meta.subcategories, { 角色: ['主角'] })
+  assert.equal(undoneRename.page.samples[0].subcategory, '主角')
+
+  const deleted = await synchronize(
+    db,
+    id,
+    'apply',
+    {
+      operation_id: randomUUID(),
+      base_revision: undoneRename.meta.revision,
+      fingerprint: undoneRename.fingerprint,
+      categories: undoneRename.meta.categories,
+      subcategories: undoneRename.meta.subcategories,
+      changes: [],
+      category_op: {
+        type: 'delete_sub',
+        category: '角色',
+        name: '主角',
+      },
+    },
+    undoneRename.fingerprint,
+    defaultQuery,
+  )
+  assert.deepEqual(deleted.meta.subcategories ?? {}, {})
+  assert.equal(deleted.page.samples[0].category, '角色')
+  assert.equal(deleted.page.samples[0].subcategory ?? '', '')
+  assert.ok(deleted.undoId)
+
+  const deleteInverse = undoMutation(
+    db,
+    id,
+    deleted.fingerprint,
+    deleted.undoId,
+  )
+  const undoneDelete = await synchronize(
+    db,
+    id,
+    'apply',
+    deleteInverse,
+    deleted.fingerprint,
+    defaultQuery,
+    deleted.undoId,
+  )
+  assert.deepEqual(undoneDelete.meta.subcategories, { 角色: ['主角'] })
+  assert.equal(undoneDelete.page.samples[0].subcategory, '主角')
 })

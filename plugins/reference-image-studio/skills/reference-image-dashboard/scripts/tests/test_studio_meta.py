@@ -318,6 +318,112 @@ with studio_meta.locked(Path(sys.argv[1])):
             {self.photo.name: '', 'archived.png': ''},
         )
 
+    def test_subcategories_validation_and_ops(self):
+        (self.root / 'other.png').write_bytes(b'other')
+        self.items.append({'path': 'other.png', 'exists': True, 'title': '其他'})
+        state = self.sync()
+        seeded = self.sync({
+            'operation_id': 'sub-seed',
+            'base_revision': state['meta']['revision'],
+            'fingerprint': state['fingerprint'],
+            'categories': ['角色', '场景'],
+            'subcategories': {'角色': ['服装', '表情']},
+            'changes': [
+                {'path': self.photo.name, 'patch': {'category': '角色', 'subcategory': '服装'}},
+                {'path': 'other.png', 'patch': {'category': '角色', 'subcategory': '表情'}},
+            ],
+        })
+        self.assertEqual(seeded['meta']['subcategories'], {'角色': ['服装', '表情']})
+        by_path = {s['path']: s for s in seeded['meta']['samples']}
+        self.assertEqual(by_path[self.photo.name]['subcategory'], '服装')
+        self.assertEqual(by_path['other.png']['subcategory'], '表情')
+
+        # Invalid subcategories validation
+        original = deepcopy(seeded['meta'])
+        for bad_meta in [
+            dict(original, subcategories={'未知': ['a']}),
+            dict(original, subcategories={'角色': ['服装', '服装']}),
+            dict(original, subcategories={'角色': ['未分类']}),
+            dict(original, subcategories={'角色': ['']}),
+            dict(original, subcategories=['not-a-dict']),
+        ]:
+            self.path.write_text(json.dumps(bad_meta, ensure_ascii=False), encoding='utf-8')
+            with self.subTest(bad_meta=bad_meta), self.assertRaises(ValueError):
+                self.sync()
+        # Orphan sample subcategory
+        orphan = deepcopy(original)
+        orphan['samples'][0]['subcategory'] = '不存在'
+        self.path.write_text(json.dumps(orphan, ensure_ascii=False), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Unknown sample subcategory'):
+            self.sync()
+        # Restore valid meta
+        self.path.write_text(json.dumps(original, ensure_ascii=False), encoding='utf-8')
+        seeded = self.inspect()
+
+        # rename_sub
+        renamed_sub = self.sync({
+            'operation_id': 'sub-rename',
+            'base_revision': seeded['meta']['revision'],
+            'fingerprint': seeded['fingerprint'],
+            'changes': [],
+            'category_op': {'type': 'rename_sub', 'category': '角色', 'from': '服装', 'to': '常服'},
+        })
+        self.assertEqual(renamed_sub['meta']['subcategories'], {'角色': ['常服', '表情']})
+        self.assertEqual(
+            {s['path']: s.get('subcategory') for s in renamed_sub['meta']['samples']},
+            {self.photo.name: '常服', 'other.png': '表情'},
+        )
+
+        # delete_sub
+        deleted_sub = self.sync({
+            'operation_id': 'sub-delete',
+            'base_revision': renamed_sub['meta']['revision'],
+            'fingerprint': renamed_sub['fingerprint'],
+            'changes': [],
+            'category_op': {'type': 'delete_sub', 'category': '角色', 'name': '常服'},
+        })
+        self.assertEqual(deleted_sub['meta']['subcategories'], {'角色': ['表情']})
+        by_path = {s['path']: s for s in deleted_sub['meta']['samples']}
+        self.assertNotIn('subcategory', by_path[self.photo.name])
+        self.assertEqual(by_path['other.png']['subcategory'], '表情')
+
+        # parent rename cascades to subcategories key
+        parent_renamed = self.sync({
+            'operation_id': 'parent-rename',
+            'base_revision': deleted_sub['meta']['revision'],
+            'fingerprint': deleted_sub['fingerprint'],
+            'changes': [],
+            'category_op': {'type': 'rename', 'from': '角色', 'to': '主角'},
+        })
+        self.assertEqual(parent_renamed['meta']['subcategories'], {'主角': ['表情']})
+        by_path = {s['path']: s for s in parent_renamed['meta']['samples']}
+        self.assertEqual(by_path['other.png']['category'], '主角')
+        self.assertEqual(by_path['other.png']['subcategory'], '表情')
+
+        # changing sample category clears subcategory when not provided
+        changed_cat = self.sync({
+            'operation_id': 'change-cat',
+            'base_revision': parent_renamed['meta']['revision'],
+            'fingerprint': parent_renamed['fingerprint'],
+            'changes': [{'path': 'other.png', 'patch': {'category': '场景'}}],
+        })
+        by_path = {s['path']: s for s in changed_cat['meta']['samples']}
+        self.assertEqual(by_path['other.png']['category'], '场景')
+        self.assertNotIn('subcategory', by_path['other.png'])
+
+        # parent delete cascades to subcategories dict and sample subcategory
+        parent_deleted = self.sync({
+            'operation_id': 'parent-delete',
+            'base_revision': changed_cat['meta']['revision'],
+            'fingerprint': changed_cat['fingerprint'],
+            'changes': [],
+            'category_op': {'type': 'delete', 'name': '主角'},
+        })
+        self.assertEqual(parent_deleted['meta']['subcategories'], {})
+        by_path = {s['path']: s for s in parent_deleted['meta']['samples']}
+        self.assertEqual(by_path[self.photo.name]['category'], '')
+        self.assertNotIn('subcategory', by_path[self.photo.name])
+
 
 if __name__ == '__main__':
     unittest.main()

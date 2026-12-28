@@ -381,6 +381,106 @@ header {
   width: 9px;
   height: 9px;
 }
+.catgroup {
+  margin-bottom: 2px;
+}
+.subcat-list {
+  list-style: none;
+  margin: 2px 0 6px 18px;
+  padding: 0 0 0 8px;
+  border-left: 1px solid #e4e4ef;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.subcat-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+}
+.subcat-item .navitem {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+}
+.subcat-item.active .navitem {
+  background: #ece8ff;
+  color: var(--violet);
+  font-weight: 600;
+}
+.subcat-actions {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-left: 4px;
+  border-radius: 6px;
+  background: #efeff6;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.subcat-item.active .subcat-actions {
+  background: #ece8ff;
+}
+.subcat-item:hover .subcat-actions,
+.subcat-item:focus-within .subcat-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+.subcat-item:hover .navitem small,
+.subcat-item:focus-within .navitem small {
+  opacity: 0;
+}
+.subcat-actions .icon {
+  width: 22px;
+  height: 22px;
+  color: #6b6e7d;
+}
+.subcat-actions .icon:hover {
+  background: #e1e0ee;
+  color: var(--ink);
+}
+.subcat-actions .icon.catdel:hover {
+  background: #fde8e8;
+  color: #c53030;
+}
+.subcat-add button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 3px 8px;
+  border: 0;
+  background: transparent;
+  color: #7c7f8e;
+  font-size: 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.subcat-add button:hover {
+  background: #efeff6;
+  color: var(--violet);
+}
+@media (hover: none), (pointer: coarse) {
+  .subcat-actions {
+    position: static;
+    transform: none;
+    background: transparent;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .subcat-item:hover .navitem small {
+    opacity: 1;
+  }
+}
 .recent .navitem span {
   flex: 1;
   text-align: left;

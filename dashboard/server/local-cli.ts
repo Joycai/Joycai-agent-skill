@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import {
   access,
+  mkdir,
   mkdtemp,
   open,
   readdir,
@@ -138,13 +139,14 @@ function run(
   cwd: string,
   input: string,
   signal: AbortSignal,
+  extraEnv?: Record<string, string>,
 ) {
   signal.throwIfAborted()
   return new Promise<string>((resolve, reject) => {
     const group = process.platform !== 'win32'
     const child = spawn(file, args, {
       cwd,
-      env: environment(),
+      env: extraEnv ? { ...environment(), ...extraEnv } : environment(),
       detached: group,
       windowsHide: true,
       stdio: 'pipe',
@@ -307,6 +309,11 @@ export async function invokeLocal(
   prompt: string,
   images: Buffer[],
   signal: AbortSignal,
+  options?: {
+    attachmentImages?: Buffer[]
+    inspectImages?: Buffer[]
+    mcp?: { url: string; token: string; onWorkDir?: (dir: string) => void }
+  },
 ) {
   const { engine, mode, model, effort } = route
   if (
@@ -326,31 +333,95 @@ export async function invokeLocal(
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'framebase-run-'))
   try {
     const identity = await stat(dir)
-    const files = images.map((_, i) =>
-      mode === 'edit' ? 'source.png' : 'sample-' + (i + 1) + '.jpg',
-    )
-    for (const [i, name] of files.entries())
-      await writeFile(join(dir, name), images[i], { flag: 'wx', mode: 0o600 })
+    const mcp = !media ? options?.mcp : undefined
+    mcp?.onWorkDir?.(dir)
+    const files: string[] = []
+    if (mode === 'organize') {
+      for (const [i, data] of images.entries()) {
+        const name = 'sample-' + (i + 1) + '.jpg'
+        await writeFile(join(dir, name), data, { flag: 'wx', mode: 0o600 })
+        files.push(name)
+      }
+      for (const [i, data] of (options?.attachmentImages ?? []).entries()) {
+        const name = 'attachment-' + (i + 1) + '.jpg'
+        await writeFile(join(dir, name), data, { flag: 'wx', mode: 0o600 })
+        files.push(name)
+      }
+      for (const [i, data] of (options?.inspectImages ?? []).entries()) {
+        const name = 'inspect-' + (i + 1) + '.jpg'
+        await writeFile(join(dir, name), data, { flag: 'wx', mode: 0o600 })
+        files.push(name)
+      }
+    } else if (mode === 'generate') {
+      for (const [i, data] of images.entries()) {
+        const name = 'ref-' + (i + 1) + '.png'
+        await writeFile(join(dir, name), data, { flag: 'wx', mode: 0o600 })
+        files.push(name)
+      }
+    } else {
+      for (const [i, data] of images.entries()) {
+        const name = i === 0 ? 'source.png' : 'ref-' + i + '.png'
+        await writeFile(join(dir, name), data, { flag: 'wx', mode: 0o600 })
+        files.push(name)
+      }
+    }
     const codex = engine === 'codex'
     // Keep user content out of both the shell and process argument list.
-    const input =
-      mode === 'edit'
-        ? 'For the image tool use the absolute reference image path ' +
-          JSON.stringify(join(dir, files[0])) +
-          '.\n' +
-          prompt
-        : prompt
-    if (!codex)
+    let prefix = ''
+    if (mode === 'generate' && files.length > 0) {
+      prefix =
+        'For the image tool use these absolute reference image paths: ' +
+        JSON.stringify(files.map((name) => join(dir, name))) +
+        '.\n'
+    } else if (mode === 'edit' && files.length > 0) {
+      prefix =
+        'For the image tool use the absolute reference image path ' +
+        JSON.stringify(join(dir, files[0])) +
+        '.\n'
+      if (files.length > 1) {
+        prefix +=
+          'Additional style/detail reference image paths: ' +
+          JSON.stringify(files.slice(1).map((name) => join(dir, name))) +
+          '.\n'
+      }
+    }
+    const input = prefix + prompt
+    if (!codex) {
       await writeFile(join(dir, 'request.txt'), input, {
         flag: 'wx',
         mode: 0o600,
       })
+      if (mcp) {
+        const pluginDir = join(dir, '.agents', 'plugins', 'framebase')
+        await mkdir(pluginDir, { recursive: true, mode: 0o700 })
+        await writeFile(
+          join(pluginDir, 'plugin.json'),
+          JSON.stringify({ name: 'framebase' }),
+          { flag: 'wx', mode: 0o600 },
+        )
+        await writeFile(
+          join(pluginDir, 'mcp_config.json'),
+          JSON.stringify({
+            mcpServers: {
+              framebase: {
+                url: mcp.url,
+                serverUrl: mcp.url,
+                headers: {
+                  Authorization: 'Bearer ' + mcp.token,
+                },
+              },
+            },
+          }),
+          { flag: 'wx', mode: 0o600 },
+        )
+      }
+    }
     const args = codex
       ? [
           'exec',
           '--ephemeral',
           '--skip-git-repo-check',
-          '--ignore-user-config',
+          ...(!media ? ['--ignore-user-config'] : []),
           '--no-subagents',
           '--web-search',
           'disabled',
@@ -358,6 +429,14 @@ export async function invokeLocal(
           media ? 'workspace-write' : 'read-only',
           media ? '--enable' : '--disable',
           'image_generation',
+          ...(mcp
+            ? [
+                '-c',
+                'mcp_servers.framebase.url=' + JSON.stringify(mcp.url),
+                '-c',
+                'mcp_servers.framebase.bearer_token_env_var="FRAMEBASE_MCP_TOKEN"',
+              ]
+            : []),
           ...(model ? ['--model', model] : []),
           ...(effort ? ['--effort', effort] : []),
           ...files.flatMap((name) => ['--image', join(dir, name)]),
@@ -377,7 +456,16 @@ export async function invokeLocal(
           'Read request.txt in the current working directory and complete only that Framebase request. Return only the requested final response.',
         ]
     const started = Date.now()
-    const text = await run(cli.file, args, dir, codex ? input : '', signal)
+    const extraEnv =
+      codex && mcp ? { FRAMEBASE_MCP_TOKEN: mcp.token } : undefined
+    const text = await run(
+      cli.file,
+      args,
+      dir,
+      codex ? input : '',
+      signal,
+      extraEnv,
+    )
     signal.throwIfAborted()
     if (!media) return { text }
     // A cancelled agy task may have written an intermediate result.png.

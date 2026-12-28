@@ -4,12 +4,14 @@ export const pageSize = 64
 export type CatalogQuery = {
   search: string
   category: string | null
+  subcategory: string | null
   decision: Status | null
   sort: 'default' | 'reverse' | 'name' | 'category'
 }
 export const defaultQuery: CatalogQuery = {
   search: '',
   category: null,
+  subcategory: null,
   decision: null,
   sort: 'default',
 }
@@ -23,6 +25,7 @@ export type CatalogRow = {
 export type CatalogCounts = {
   total: number
   byCategory: [string, number][]
+  bySubcategory?: Record<string, [string, number][]>
   byDecision: Record<Status, number>
 }
 export type CatalogScope = {

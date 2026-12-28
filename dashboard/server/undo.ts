@@ -11,6 +11,7 @@ type Edit = {
 }
 type Inverse = {
   categories: string[]
+  subcategories?: Record<string, string[]>
   changes: Change[]
   category_op?: CategoryOp
 }
@@ -58,7 +59,13 @@ export function undoMutation(
 }
 
 export function checkpoint(before: Meta, edit: Edit, undo?: string) {
-  const delta: Inverse = { categories: before.categories, changes: [] }
+  const delta: Inverse = {
+    categories: before.categories,
+    ...(before.subcategories !== undefined && {
+      subcategories: before.subcategories,
+    }),
+    changes: [],
+  }
   if (!undo && edit.category_op) {
     if (edit.category_op.type === 'rename') {
       delta.category_op = {
@@ -71,7 +78,29 @@ export function checkpoint(before: Meta, edit: Edit, undo?: string) {
         if (s.category === edit.category_op.name) {
           delta.changes.push({
             path: s.path,
-            patch: { category: edit.category_op.name },
+            patch: {
+              category: edit.category_op.name,
+              ...(s.subcategory ? { subcategory: s.subcategory } : {}),
+            },
+          })
+        }
+      }
+    } else if (edit.category_op.type === 'rename_sub') {
+      delta.category_op = {
+        type: 'rename_sub',
+        category: edit.category_op.category,
+        from: edit.category_op.to,
+        to: edit.category_op.from,
+      }
+    } else if (edit.category_op.type === 'delete_sub') {
+      for (const s of before.samples) {
+        if (
+          s.category === edit.category_op.category &&
+          s.subcategory === edit.category_op.name
+        ) {
+          delta.changes.push({
+            path: s.path,
+            patch: { subcategory: edit.category_op.name },
           })
         }
       }
@@ -93,6 +122,18 @@ export function checkpoint(before: Meta, edit: Edit, undo?: string) {
       }
       if (patch.category !== undefined && old.category !== patch.category)
         inverse.category = old.category
+      if (
+        patch.subcategory !== undefined &&
+        (old.subcategory ?? '') !== patch.subcategory
+      ) {
+        inverse.subcategory = old.subcategory ?? ''
+      } else if (
+        patch.category !== undefined &&
+        old.category !== patch.category &&
+        old.subcategory
+      ) {
+        inverse.subcategory = old.subcategory
+      }
       if (Object.keys(inverse).length)
         delta.changes.push({ path, patch: inverse })
     }

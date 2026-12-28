@@ -27,6 +27,7 @@ export function mediaId(state: { initialized: boolean }, sample: Sample) {
 
 const additions = [
   ['title', "TEXT NOT NULL DEFAULT ''"],
+  ['subcategory', "TEXT NOT NULL DEFAULT ''"],
   ['content_sha256', 'TEXT'],
   ['review_required', 'INTEGER NOT NULL DEFAULT 0'],
 ] as const
@@ -193,10 +194,10 @@ export function updateSampleIndex(
     title_rank=excluded.title_rank,category_rank=excluded.category_rank`)
 
   const insert = db.prepare(`INSERT INTO samples
-    (path,title,category,decision,note,available,content_sha256,review_required,project,sample_id)
-    VALUES(?,?,?,?,?,?,?,?,?,?)`)
+    (path,title,category,subcategory,decision,note,available,content_sha256,review_required,project,sample_id)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
   const update = db.prepare(`UPDATE samples
-    SET path=?,title=?,category=?,decision=?,note=?,available=?,content_sha256=?,review_required=?
+    SET path=?,title=?,category=?,subcategory=?,decision=?,note=?,available=?,content_sha256=?,review_required=?
     WHERE project=? AND sample_id=?`)
   let position = 0
   for (const [key, sample] of incoming) {
@@ -205,12 +206,14 @@ export function updateSampleIndex(
     // Missing samples retain their historical digest in meta only.
     const digest = item?.exists ? (sample.content_sha256 ?? null) : null
     const review = Number(sample.review_required ?? false)
+    const subcategory = sample.subcategory ?? ''
     const old = kept.get(key)
     const sameText =
       old &&
       old.path === sample.path &&
       old.title === sample.title &&
       old.category === sample.category &&
+      old.subcategory === subcategory &&
       old.note === sample.note
     if (!(
       sameText &&
@@ -223,6 +226,7 @@ export function updateSampleIndex(
         sample.path,
         sample.title,
         sample.category,
+        subcategory,
         sample.decision,
         sample.note,
         available,
@@ -258,6 +262,7 @@ export function updateSampleIndex(
       sample.title,
       sample.path,
       sample.category,
+      subcategory,
       sample.note,
     ]
       .join(' ')

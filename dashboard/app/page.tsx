@@ -40,8 +40,11 @@ import {
   CategoryOp,
   Patch,
   applyChanges,
+  addSubcategory,
   renameCategory,
   deleteCategory,
+  renameSubcategory,
+  deleteSubcategory,
   demo,
   readFolder,
   labels,
@@ -75,6 +78,9 @@ type Modal =
   | 'category'
   | 'rename-category'
   | 'delete-category'
+  | 'add-subcategory'
+  | 'rename-subcategory'
+  | 'delete-subcategory'
   | 'edit'
   | 'export'
   | 'delete'
@@ -113,13 +119,20 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<Status | null>(null)
   const [category, setCategory] = useState<string | null>(null)
+  const [subcategory, setSubcategory] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<CatalogQuery['sort']>('default')
   const [selected, setSelected] = useState<string[]>([])
   const [editing, setEditing] = useState<string[]>([])
+  const [editCategory, setEditCategory] = useState('-1')
+  const [editSubcategory, setEditSubcategory] = useState('')
   const [detail, setDetail] = useState<CatalogPage>()
   const [modal, setModal] = useState<Modal>(null)
   const [categoryTarget, setCategoryTarget] = useState('')
+  const [subCategoryTarget, setSubCategoryTarget] = useState<{
+    category: string
+    name?: string
+  }>({ category: '' })
   const [deleteReason, setDeleteReason] = useState('用户从工作台删除')
   const [repairTarget, setRepairTarget] = useState<{
     repairToken?: string
@@ -152,8 +165,8 @@ export default function Dashboard() {
   const input = useRef<HTMLInputElement>(null)
   const meta = project.meta
   const query = useMemo<CatalogQuery>(
-    () => ({ search, category, decision: status, sort }),
-    [search, category, status, sort],
+    () => ({ search, category, subcategory, decision: status, sort }),
+    [search, category, subcategory, status, sort],
   )
   const catalog = useCatalog(snapshot, query)
   const media = snapshot ? catalog.media : draftMedia
@@ -185,26 +198,45 @@ export default function Dashboard() {
           ? '已保存 · ' + buildLabel
           : '已同步 · v' + snapshot.meta.revision
         : '只读预览'
-  const { all, byCategory, byDecision } = useMemo(() => {
-    if (snapshot?.counts)
+  const { all, byCategory, bySubcategory, byDecision } = useMemo(() => {
+    if (snapshot?.counts) {
+      const bySubcategory = new Map<string, Map<string, number>>()
+      if (snapshot.counts.bySubcategory) {
+        for (const [cat, entries] of Object.entries(
+          snapshot.counts.bySubcategory,
+        )) {
+          bySubcategory.set(cat, new Map(entries))
+        }
+      }
       return {
         all: [] as Sample[],
         byCategory: new Map(snapshot.counts.byCategory),
+        bySubcategory,
         byDecision: snapshot.counts.byDecision,
       }
+    }
     const all = meta.samples.filter(
       (s) => isDemo || disconnected || media.has(s.path),
     )
     const byCategory = new Map<string, number>()
+    const bySubcategory = new Map<string, Map<string, number>>()
     const byDecision = { accepted: 0, rejected: 0, pending: 0 }
     for (const sample of all) {
       byCategory.set(
         sample.category,
         (byCategory.get(sample.category) ?? 0) + 1,
       )
+      if (sample.category && sample.subcategory) {
+        let map = bySubcategory.get(sample.category)
+        if (!map) {
+          map = new Map()
+          bySubcategory.set(sample.category, map)
+        }
+        map.set(sample.subcategory, (map.get(sample.subcategory) ?? 0) + 1)
+      }
       byDecision[sample.decision]++
     }
-    return { all, byCategory, byDecision }
+    return { all, byCategory, bySubcategory, byDecision }
   }, [meta.samples, isDemo, disconnected, media, snapshot?.counts])
   const localItems = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -212,8 +244,9 @@ export default function Dashboard() {
       (s) =>
         (status === null || s.decision === status) &&
         (category === null || s.category === category) &&
+        (subcategory === null || (s.subcategory ?? '') === subcategory) &&
         (!query ||
-          [s.title, s.path, s.category, s.note]
+          [s.title, s.path, s.category, s.subcategory ?? '', s.note]
             .join(' ')
             .toLowerCase()
             .includes(query)),
@@ -225,7 +258,7 @@ export default function Dashboard() {
     }
     if (sort === 'reverse') filtered.reverse()
     return filtered
-  }, [all, search, sort, status, category])
+  }, [all, search, sort, status, category, subcategory])
   const items = snapshot ? catalog.items : localItems
   const remoteScope = useMemo(
     () =>
@@ -281,6 +314,7 @@ export default function Dashboard() {
   const heading =
     [
       category === null ? '' : category || uncategorized,
+      category && subcategory ? subcategory : '',
       status ? labels[status] : '',
     ]
       .filter(Boolean)
@@ -297,6 +331,7 @@ export default function Dashboard() {
     setSelected([])
     setSearch('')
     setCategory(null)
+    setSubcategory(null)
     setStatus(null)
     setNavigation(false)
   }
@@ -390,7 +425,16 @@ export default function Dashboard() {
       setRepairReport(null)
       remember(next)
     }
-    if (category && !meta.categories.includes(category)) setCategory(null)
+    if (category && !meta.categories.includes(category)) {
+      setCategory(null)
+      setSubcategory(null)
+    } else if (
+      category &&
+      subcategory &&
+      !meta.subcategories?.[category]?.includes(subcategory)
+    ) {
+      setSubcategory(null)
+    }
   }
   async function deleteSelection(reason: string) {
     if (busy || !snapshot || readOnly || !selected.length) return
@@ -633,6 +677,12 @@ export default function Dashboard() {
         if (addCategory) categories.add(addCategory)
         for (const { patch } of changes)
           if (patch.category) categories.add(patch.category)
+        const subcategories =
+          meta.subcategories !== undefined
+            ? Object.fromEntries(
+                Object.entries(meta.subcategories).map(([k, v]) => [k, [...v]]),
+              )
+            : undefined
         const id = project.id
         const known = snapshot.fingerprint
         const saved = undo
@@ -648,6 +698,7 @@ export default function Dashboard() {
                   fingerprint: known,
                   changes,
                   categories: [...categories],
+                  ...(subcategories !== undefined && { subcategories }),
                 },
               })
         if (saved.fingerprint === known) {
@@ -673,7 +724,16 @@ export default function Dashboard() {
         remember(project)
         setProject({ ...project, meta: next })
         setPast(undo ? past.slice(0, -1) : [...past.slice(-19), meta])
-        if (category && !next.categories.includes(category)) setCategory(null)
+        if (category && !next.categories.includes(category)) {
+          setCategory(null)
+          setSubcategory(null)
+        } else if (
+          category &&
+          subcategory &&
+          !next.subcategories?.[category]?.includes(subcategory)
+        ) {
+          setSubcategory(null)
+        }
         tell(undo ? '已撤销上次修改' : '已更新本机草稿')
       }
       setSelected([])
@@ -690,6 +750,61 @@ export default function Dashboard() {
   function save(changes: Change[]) {
     return commit(changes)
   }
+  async function createSubcategory(parentCategory: string, name: string) {
+    if (busy || readOnly) {
+      if (readOnly) tell('项目为只读，请先启用同步或重新载入。')
+      return false
+    }
+    setBusy(true)
+    try {
+      if (snapshot) {
+        const known = snapshot.fingerprint
+        const subcategories: Record<string, string[]> = {}
+        if (meta.subcategories) {
+          for (const [k, v] of Object.entries(meta.subcategories))
+            subcategories[k] = [...v]
+        }
+        const list = (subcategories[parentCategory] ??= [])
+        if (!list.includes(name)) list.push(name)
+        const saved = await live('apply', {
+          id: project.id,
+          query,
+          mutation: {
+            operation_id: crypto.randomUUID(),
+            base_revision: meta.revision,
+            fingerprint: known,
+            changes: [],
+            categories: meta.categories,
+            subcategories,
+          },
+        })
+        if (saved.fingerprint === known) {
+          setModal(null)
+          tell('未发生修改')
+          return false
+        }
+        adopt(saved)
+        setPast(saved.undoId ? [...past.slice(-19), saved.undoId] : [])
+        tell('已新建二级分类')
+      } else {
+        const next = addSubcategory(meta, parentCategory, name)
+        const result = await api('save', { ...project, meta: next, version })
+        setVersion(result.version)
+        remember(project)
+        setProject({ ...project, meta: next })
+        setPast([...past.slice(-19), meta])
+        tell('已新建二级分类')
+      }
+      setModal(null)
+      return true
+    } catch (e) {
+      if (e instanceof SyncConflict) setConflict(true)
+      report(e)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
   async function mutateCategory(op: CategoryOp) {
     if (busy || readOnly) {
       if (readOnly) tell('项目为只读，请先启用同步或重新载入。')
@@ -701,8 +816,24 @@ export default function Dashboard() {
         op.type === 'rename' && category === op.from
           ? { ...query, category: op.to, offset: 0 }
           : op.type === 'delete' && category === op.name
-            ? { ...query, category: null, offset: 0 }
-            : query
+            ? { ...query, category: null, subcategory: null, offset: 0 }
+            : op.type === 'rename_sub' &&
+                category === op.category &&
+                subcategory === op.from
+              ? { ...query, subcategory: op.to, offset: 0 }
+              : op.type === 'delete_sub' &&
+                  category === op.category &&
+                  subcategory === op.name
+                ? { ...query, subcategory: null, offset: 0 }
+                : query
+      const toastText =
+        op.type === 'rename'
+          ? '已重命名分类'
+          : op.type === 'delete'
+            ? '已删除分类'
+            : op.type === 'rename_sub'
+              ? '已重命名二级分类'
+              : '已删除二级分类'
       if (snapshot) {
         const known = snapshot.fingerprint
         const saved = await live('apply', {
@@ -714,6 +845,9 @@ export default function Dashboard() {
             fingerprint: known,
             changes: [],
             categories: meta.categories,
+            ...(meta.subcategories !== undefined && {
+              subcategories: meta.subcategories,
+            }),
             category_op: op,
           },
         })
@@ -724,23 +858,56 @@ export default function Dashboard() {
         }
         adopt(saved)
         if (op.type === 'rename' && category === op.from) setCategory(op.to)
-        setPast(
-          saved.undoId ? [...past.slice(-19), saved.undoId] : [],
+        if (op.type === 'delete' && category === op.name) {
+          setCategory(null)
+          setSubcategory(null)
+        }
+        if (
+          op.type === 'rename_sub' &&
+          category === op.category &&
+          subcategory === op.from
         )
-        tell(op.type === 'rename' ? '已重命名分类' : '已删除分类')
+          setSubcategory(op.to)
+        if (
+          op.type === 'delete_sub' &&
+          category === op.category &&
+          subcategory === op.name
+        )
+          setSubcategory(null)
+        setPast(saved.undoId ? [...past.slice(-19), saved.undoId] : [])
+        tell(toastText)
       } else {
         const next =
           op.type === 'rename'
             ? renameCategory(meta, op.from, op.to)
-            : deleteCategory(meta, op.name)
+            : op.type === 'delete'
+              ? deleteCategory(meta, op.name)
+              : op.type === 'rename_sub'
+                ? renameSubcategory(meta, op.category, op.from, op.to)
+                : deleteSubcategory(meta, op.category, op.name)
         const result = await api('save', { ...project, meta: next, version })
         setVersion(result.version)
         remember(project)
         setProject({ ...project, meta: next })
         setPast([...past.slice(-19), meta])
         if (op.type === 'rename' && category === op.from) setCategory(op.to)
-        if (op.type === 'delete' && category === op.name) setCategory(null)
-        tell(op.type === 'rename' ? '已重命名分类' : '已删除分类')
+        if (op.type === 'delete' && category === op.name) {
+          setCategory(null)
+          setSubcategory(null)
+        }
+        if (
+          op.type === 'rename_sub' &&
+          category === op.category &&
+          subcategory === op.from
+        )
+          setSubcategory(op.to)
+        if (
+          op.type === 'delete_sub' &&
+          category === op.category &&
+          subcategory === op.name
+        )
+          setSubcategory(null)
+        tell(toastText)
       }
       setSelected([])
       setModal(null)
@@ -761,6 +928,8 @@ export default function Dashboard() {
       inventory: [{ path: sample.path, source: '', ...media.get(sample.path) }],
     })
     setEditing([sample.path])
+    setEditCategory(sample.category)
+    setEditSubcategory(sample.subcategory ?? '')
     setModal('edit')
   }
   async function editSelection() {
@@ -771,21 +940,27 @@ export default function Dashboard() {
       if (!snapshot) return
       setBusy(true)
       try {
-        setDetail(
-          await live<CatalogPage>('rows', {
-            id: project.id,
-            known: snapshot.fingerprint,
-            paths: selected,
-            offline: !!snapshot.offline,
-          }),
-        )
+        const fetched = await live<CatalogPage>('rows', {
+          id: project.id,
+          known: snapshot.fingerprint,
+          paths: selected,
+          offline: !!snapshot.offline,
+        })
+        setDetail(fetched)
+        const sample = fetched.samples[0]
+        setEditCategory(sample ? sample.category : '-1')
+        setEditSubcategory(sample?.subcategory ?? '')
       } catch (err) {
         report(err)
         return
       } finally {
         setBusy(false)
       }
-    } else setDetail(undefined)
+    } else {
+      setDetail(undefined)
+      setEditCategory('-1')
+      setEditSubcategory('')
+    }
     setEditing(selected)
     setModal('edit')
   }
@@ -1036,71 +1211,183 @@ export default function Dashboard() {
               <Plus size={16} />
             </button>
           </h3>
-          {[...meta.categories, ''].map((c, i) =>
-            c ? (
-              <div
-                key={c}
-                className={'catitem' + (category === c ? ' active' : '')}
-              >
+          {[...meta.categories, ''].map((c, i) => {
+            if (!c) {
+              return (
                 <button
+                  key={c}
                   className={'navitem ' + (category === c ? 'active' : '')}
                   onClick={() => {
                     setSelected([])
                     setNavigation(false)
                     setCategory(c === category ? null : c)
+                    setSubcategory(null)
                   }}
                 >
-                  <Dot index={i} />
-                  <span>{c}</span>
+                  <Dot index={-1} />
+                  <span>{uncategorized}</span>
                   <small>{byCategory.get(c) ?? 0}</small>
                 </button>
-                {!readOnly && (
-                  <div className="catacts">
-                    <button
-                      type="button"
-                      className="icon"
-                      aria-label={'重命名分类 ' + c}
-                      title="重命名分类"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setCategoryTarget(c)
-                        setModal('rename-category')
-                      }}
-                    >
-                      <PencilLine size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon catdel"
-                      aria-label={'删除分类 ' + c}
-                      title="删除分类"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setCategoryTarget(c)
-                        setModal('delete-category')
-                      }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
+              )
+            }
+            const subs = meta.subcategories?.[c] ?? []
+            const subCounts = bySubcategory.get(c)
+            const showSubs = subs.length > 0 || category === c
+            return (
+              <div key={c} className="catgroup">
+                <div
+                  className={
+                    'catitem' +
+                    (category === c && subcategory === null ? ' active' : '')
+                  }
+                >
+                  <button
+                    className={
+                      'navitem ' +
+                      (category === c && subcategory === null ? 'active' : '')
+                    }
+                    onClick={() => {
+                      setSelected([])
+                      setNavigation(false)
+                      setCategory(
+                        c === category && subcategory === null ? null : c,
+                      )
+                      setSubcategory(null)
+                    }}
+                  >
+                    <Dot index={i} />
+                    <span>{c}</span>
+                    <small>{byCategory.get(c) ?? 0}</small>
+                  </button>
+                  {!readOnly && (
+                    <div className="catacts">
+                      <button
+                        type="button"
+                        className="icon"
+                        aria-label={'新建二级分类 ' + c}
+                        title="新建二级分类"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSubCategoryTarget({ category: c })
+                          setModal('add-subcategory')
+                        }}
+                      >
+                        <Plus size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon"
+                        aria-label={'重命名分类 ' + c}
+                        title="重命名分类"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setCategoryTarget(c)
+                          setModal('rename-category')
+                        }}
+                      >
+                        <PencilLine size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon catdel"
+                        aria-label={'删除分类 ' + c}
+                        title="删除分类"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setCategoryTarget(c)
+                          setModal('delete-category')
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {showSubs && (
+                  <ul className="subcat-list">
+                    {subs.map((sub) => {
+                      const active = category === c && subcategory === sub
+                      return (
+                        <li
+                          key={sub}
+                          className={'subcat-item' + (active ? ' active' : '')}
+                        >
+                          <button
+                            type="button"
+                            className={'navitem' + (active ? ' active' : '')}
+                            onClick={() => {
+                              setSelected([])
+                              setNavigation(false)
+                              if (active) {
+                                setCategory(c)
+                                setSubcategory(null)
+                              } else {
+                                setCategory(c)
+                                setSubcategory(sub)
+                              }
+                            }}
+                          >
+                            <span>{sub}</span>
+                            <small>{subCounts?.get(sub) ?? 0}</small>
+                          </button>
+                          {!readOnly && (
+                            <div className="subcat-actions">
+                              <button
+                                type="button"
+                                className="icon"
+                                aria-label={'重命名二级分类 ' + c + ' / ' + sub}
+                                title="重命名二级分类"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setSubCategoryTarget({
+                                    category: c,
+                                    name: sub,
+                                  })
+                                  setModal('rename-subcategory')
+                                }}
+                              >
+                                <PencilLine size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon catdel"
+                                aria-label={'删除二级分类 ' + c + ' / ' + sub}
+                                title="删除二级分类"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setSubCategoryTarget({
+                                    category: c,
+                                    name: sub,
+                                  })
+                                  setModal('delete-subcategory')
+                                }}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      )
+                    })}
+                    {!readOnly && category === c && (
+                      <li className="subcat-add">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubCategoryTarget({ category: c })
+                            setModal('add-subcategory')
+                          }}
+                        >
+                          <Plus size={12} />
+                          <span>二级分类</span>
+                        </button>
+                      </li>
+                    )}
+                  </ul>
                 )}
               </div>
-            ) : (
-              <button
-                key={c}
-                className={'navitem ' + (category === c ? 'active' : '')}
-                onClick={() => {
-                  setSelected([])
-                  setNavigation(false)
-                  setCategory(c === category ? null : c)
-                }}
-              >
-                <Dot index={-1} />
-                <span>{uncategorized}</span>
-                <small>{byCategory.get(c) ?? 0}</small>
-              </button>
-            ),
-          )}
+            )
+          })}
         </section>
         <section className="recent">
           <h3>
@@ -1398,6 +1685,9 @@ export default function Dashboard() {
                     category: '新建分类',
                     'rename-category': '重命名分类',
                     'delete-category': '删除分类',
+                    'add-subcategory': '新建二级分类',
+                    'rename-subcategory': '重命名二级分类',
+                    'delete-subcategory': '删除二级分类',
                     edit: one
                       ? '样本详情'
                       : '编辑 ' + editing.length + ' 张样本',
@@ -1671,15 +1961,149 @@ export default function Dashboard() {
                 </div>
               </form>
             )}
+            {modal === 'add-subcategory' && (
+              <form
+                key={subCategoryTarget.category}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const name = String(
+                    new FormData(e.currentTarget).get('name'),
+                  ).trim()
+                  const existing =
+                    meta.subcategories?.[subCategoryTarget.category] ?? []
+                  if (
+                    !name ||
+                    name === uncategorized ||
+                    existing.includes(name)
+                  )
+                    return tell('请填写不重复的二级分类名')
+                  void createSubcategory(subCategoryTarget.category, name)
+                }}
+              >
+                <p>
+                  所属分类：<strong>{subCategoryTarget.category}</strong>
+                </p>
+                <label>
+                  二级分类名称
+                  <input
+                    required
+                    name="name"
+                    maxLength={28}
+                    placeholder="例如：正面站姿"
+                    autoFocus
+                  />
+                </label>
+                <button className="btn primary wide" disabled={busy}>
+                  创建二级分类
+                </button>
+              </form>
+            )}
+            {modal === 'rename-subcategory' && (
+              <form
+                key={subCategoryTarget.category + '/' + subCategoryTarget.name}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const name = String(
+                    new FormData(e.currentTarget).get('name'),
+                  ).trim()
+                  const existing =
+                    meta.subcategories?.[subCategoryTarget.category] ?? []
+                  if (
+                    !name ||
+                    name === uncategorized ||
+                    name === subCategoryTarget.name ||
+                    existing.includes(name)
+                  )
+                    return tell('请填写不重复且不同于原名的二级分类名')
+                  void mutateCategory({
+                    type: 'rename_sub',
+                    category: subCategoryTarget.category,
+                    from: subCategoryTarget.name ?? '',
+                    to: name,
+                  })
+                }}
+              >
+                <p>
+                  所属分类：<strong>{subCategoryTarget.category}</strong>
+                </p>
+                <label>
+                  二级分类名称
+                  <input
+                    required
+                    name="name"
+                    maxLength={28}
+                    defaultValue={subCategoryTarget.name}
+                    autoFocus
+                  />
+                </label>
+                <div className="actions">
+                  <span className="grow" />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setModal(null)}
+                  >
+                    取消
+                  </button>
+                  <button className="btn primary" disabled={busy}>
+                    保存名称
+                  </button>
+                </div>
+              </form>
+            )}
+            {modal === 'delete-subcategory' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void mutateCategory({
+                    type: 'delete_sub',
+                    category: subCategoryTarget.category,
+                    name: subCategoryTarget.name ?? '',
+                  })
+                }}
+              >
+                <p>
+                  确定删除二级分类{' '}
+                  <strong>
+                    「{subCategoryTarget.category} / {subCategoryTarget.name}」
+                  </strong>{' '}
+                  吗？该二级分类下共{' '}
+                  <strong>
+                    {bySubcategory
+                      .get(subCategoryTarget.category)
+                      ?.get(subCategoryTarget.name ?? '') ?? 0}
+                  </strong>{' '}
+                  张样本将保留在「{subCategoryTarget.category}」下并清空二级分类，操作支持撤销。
+                </p>
+                <div className="actions">
+                  <span className="grow" />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setModal(null)}
+                  >
+                    取消
+                  </button>
+                  <button className="btn danger-solid" disabled={busy}>
+                    <Trash2 size={15} />
+                    确认删除二级分类
+                  </button>
+                </div>
+              </form>
+            )}
             {modal === 'edit' && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
                   const data = new FormData(e.currentTarget)
                   const patch: Patch = {}
-                  if (data.get('category') !== '-1')
-                    patch.category =
-                      meta.categories[Number(data.get('category'))] ?? ''
+                  if (editCategory !== '-1') patch.category = editCategory
+                  const nextSub =
+                    editCategory && editCategory !== '-1'
+                      ? editSubcategory.trim()
+                      : ''
                   if (data.get('decision'))
                     patch.decision = data.get('decision') as Status
                   if (one) {
@@ -1687,6 +2111,10 @@ export default function Dashboard() {
                     if (note !== one.note) patch.note = note
                     if (patch.category === one.category) delete patch.category
                     if (patch.decision === one.decision) delete patch.decision
+                    if (nextSub !== (one.subcategory ?? ''))
+                      patch.subcategory = nextSub
+                  } else if (editCategory && editCategory !== '-1' && nextSub) {
+                    patch.subcategory = nextSub
                   }
                   if (!Object.keys(patch).length) {
                     if (one) setModal(null)
@@ -1730,15 +2158,22 @@ export default function Dashboard() {
                     样本分类
                     <select
                       name="category"
-                      defaultValue={
-                        one
-                          ? [...meta.categories, ''].indexOf(one.category)
-                          : -1
-                      }
+                      value={editCategory}
+                      onChange={(e) => {
+                        const next = e.target.value
+                        setEditCategory(next)
+                        if (!next || next === '-1') setEditSubcategory('')
+                        else if (
+                          one &&
+                          next !== one.category &&
+                          editSubcategory === (one.subcategory ?? '')
+                        )
+                          setEditSubcategory('')
+                      }}
                     >
                       {!one && <option value="-1">保持不变</option>}
-                      {[...meta.categories, ''].map((c, i) => (
-                        <option value={i} key={c}>
+                      {[...meta.categories, ''].map((c) => (
+                        <option value={c} key={c}>
                           {c || uncategorized}
                         </option>
                       ))}
@@ -1756,6 +2191,29 @@ export default function Dashboard() {
                     </select>
                   </label>
                 </div>
+                <label>
+                  二级分类（可选）
+                  <input
+                    name="subcategory"
+                    list="edit-subcat-list"
+                    maxLength={28}
+                    disabled={!editCategory || editCategory === '-1'}
+                    value={editSubcategory}
+                    onChange={(e) => setEditSubcategory(e.target.value)}
+                    placeholder={
+                      !editCategory || editCategory === '-1'
+                        ? '请先选择一级分类'
+                        : '输入或选择二级分类…'
+                    }
+                  />
+                  <datalist id="edit-subcat-list">
+                    {editCategory &&
+                      editCategory !== '-1' &&
+                      (meta.subcategories?.[editCategory] ?? []).map((sub) => (
+                        <option key={sub} value={sub} />
+                      ))}
+                  </datalist>
+                </label>
                 {one && (
                   <label>
                     备注

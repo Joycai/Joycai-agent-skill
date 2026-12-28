@@ -82,7 +82,7 @@ function validate(req: BatchStart): Config {
     !Number.isInteger(batchSize) ||
     batchSize < 1 ||
     batchSize > visionLimit ||
-    !['category', 'decision', 'note', 'filter', 'describe'].includes(mode) ||
+    !['category', 'subcategory', 'decision', 'note', 'filter', 'describe'].includes(mode) ||
     typeof req.query !== 'string' ||
     !req.query.trim() ||
     req.query.length > 2000 ||
@@ -97,6 +97,11 @@ function validate(req: BatchStart): Config {
     mode,
     batchSize,
     query: req.query.trim(),
+    ...(req.parentCategory ? { parentCategory: req.parentCategory } : {}),
+    ...(req.knownCategories ? { knownCategories: req.knownCategories } : {}),
+    ...(req.knownSubcategories
+      ? { knownSubcategories: req.knownSubcategories }
+      : {}),
   }
 }
 async function recipient(db: DatabaseSync, config: Config) {
@@ -138,6 +143,9 @@ async function recipient(db: DatabaseSync, config: Config) {
         model,
         mode,
         query,
+        ...(config.parentCategory ? ['parent', config.parentCategory] : []),
+        ...(config.knownCategories?.length ? ['cats', config.knownCategories] : []),
+        ...(config.knownSubcategories ? ['subs', config.knownSubcategories] : []),
       ]),
     )
     .digest('hex')
@@ -240,12 +248,21 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
         ).run(job.job, owner)
         return
       }
+      const hints =
+        job.knownCategories || job.knownSubcategories || job.parentCategory
+          ? {
+              categories: job.knownCategories,
+              subcategories: job.knownSubcategories,
+              parentCategory: job.parentCategory,
+            }
+          : undefined
       const { results, usage } = await analyzeBatch(
         next.route,
         mode,
         query,
         images,
         signal,
+        hints,
       )
       const done = batch.reduce((sum, g) => sum + g.count, 0)
       const tokens =
@@ -408,20 +425,27 @@ function report(db: DatabaseSync, current: Job): BatchReport {
     return { rows, changes: [], changedIds: [], ...batchProposal(db, job, id) }
   const byId = new Map(meta.samples.map((s) => [s.sample_id, s]))
   const scope = rows.map((row) => row.sampleId)
-  const tools = toolRegistry(
-    scope.map((key) => {
-      const sample = byId.get(key)
-      if (!sample) throw conflict()
-      return sample
-    }),
-    false,
-  )
+  const scopeSamples = scope.map((key) => {
+    const sample = byId.get(key)
+    if (!sample) throw conflict()
+    return sample
+  })
+  const tools = toolRegistry(scopeSamples, false)
   if (mode === 'category' || mode === 'note' || mode === 'decision')
     rows.forEach((row, i) => {
       const value = row[mode]
       if (value !== undefined)
         tools.execute(
           'propose_' + mode,
+          JSON.stringify({ ids: [i + 1], value }),
+        )
+    })
+  else if (mode === 'subcategory')
+    rows.forEach((row, i) => {
+      const value = row.subcategory
+      if (value !== undefined && scopeSamples[i].category)
+        tools.execute(
+          'propose_subcategory',
           JSON.stringify({ ids: [i + 1], value }),
         )
     })

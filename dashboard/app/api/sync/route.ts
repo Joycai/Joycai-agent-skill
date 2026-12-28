@@ -26,9 +26,17 @@ import {
   runAgent,
   approve,
   cancelRun,
+  executePlan,
   probe,
   safeFailure,
 } from '../../../server/agent'
+import {
+  storeUpload,
+  getUpload,
+  discardUpload,
+  MAX_UPLOAD_BYTES,
+} from '../../../server/uploads'
+import { validateUploadBuffer } from '../../../server/vision-images'
 import type { AgentEvent, RunInput } from '../../agent'
 
 export const runtime = 'nodejs'
@@ -100,10 +108,63 @@ function stream(input: RunInput, client: AbortSignal) {
 
 export async function POST(req: NextRequest) {
   const origin = host(req)
+  const contentType = req.headers.get('content-type') || ''
+  if (contentType.startsWith('multipart/form-data')) {
+    if (
+      !origin ||
+      req.headers.get('origin') !== origin ||
+      req.headers.get('x-framebase') !== '1'
+    )
+      return new Response(null, { status: 403 })
+    if (req.cookies.get(cookie)?.value !== session)
+      return NextResponse.json(
+        { message: '本机会话已过期，请刷新页面。' },
+        { status: 403 },
+      )
+    try {
+      const form = await req.formData()
+      const project = form.get('project')
+      const thread = form.get('thread')
+      const file = form.get('file')
+      if (
+        typeof project !== 'string' ||
+        !project ||
+        typeof thread !== 'string' ||
+        !/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(thread) ||
+        !(file instanceof File)
+      )
+        throw new SyncError('无效的上传参数。', 400)
+      if (file.size < 1 || file.size > MAX_UPLOAD_BYTES)
+        throw new SyncError('上传图片大小须在 1 字节至 32 MiB 之间。', 413)
+      const buffer = Buffer.from(await file.arrayBuffer())
+      const info = await validateUploadBuffer(buffer, req.signal)
+      const meta = storeUpload({
+        project,
+        thread,
+        name: file.name,
+        buffer,
+        mime: info.mime,
+        width: info.width,
+        height: info.height,
+        sha256: info.sha256,
+      })
+      const url =
+        '/api/sync?' +
+        new URLSearchParams({
+          project,
+          thread,
+          upload: meta.uploadId,
+          sha: meta.sha256,
+        }).toString()
+      return NextResponse.json({ ...meta, url }, { headers: noStore })
+    } catch (e) {
+      return failure(e)
+    }
+  }
   if (
     !origin ||
     req.headers.get('origin') !== origin ||
-    req.headers.get('content-type') !== 'application/json' ||
+    contentType !== 'application/json' ||
     req.headers.get('x-framebase') !== '1'
   )
     return new Response(null, { status: 403 })
@@ -167,6 +228,31 @@ export async function POST(req: NextRequest) {
     }
     if (action === 'cancelRun')
       return NextResponse.json(cancelRun(db, params.key), { headers: noStore })
+    if (action === 'executePlan')
+      return NextResponse.json(
+        await executePlan(db, params.key, params.local, req.signal),
+        { headers: noStore },
+      )
+    if (action === 'discardUpload') {
+      if (
+        typeof params.uploadId !== 'string' ||
+        !params.uploadId ||
+        typeof params.project !== 'string' ||
+        !params.project ||
+        typeof params.thread !== 'string' ||
+        !params.thread
+      )
+        throw new SyncError('无效的附件编号。', 400)
+      return NextResponse.json(
+        {
+          discarded: discardUpload(params.uploadId, {
+            project: params.project,
+            thread: params.thread,
+          }),
+        },
+        { headers: noStore },
+      )
+    }
     if (
       [
         'page',
@@ -283,6 +369,25 @@ export async function GET(req: NextRequest) {
   )
     return new Response(null, { status: 403 })
   const q = req.nextUrl.searchParams
+  if (q.has('upload')) {
+    try {
+      const upload = getUpload(
+        q.get('project') || '',
+        q.get('thread') || '',
+        q.get('upload') || '',
+        q.get('sha') || '',
+      )
+      return new Response(new Uint8Array(upload.buffer), {
+        headers: {
+          ...noStore,
+          'Content-Type': upload.mime,
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        },
+      })
+    } catch (e) {
+      return failure(e)
+    }
+  }
   const db = connect()
   try {
     if (q.has('artwork')) {
