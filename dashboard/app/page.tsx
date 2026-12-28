@@ -1438,7 +1438,7 @@ export default function Dashboard() {
         </div>
       </main>
       <div
-        className={'chat-slot' + (assistant ? ' open' : '')}
+        className={'chat-slot' + (assistant ? ' is-open' : '')}
         aria-hidden={!assistant}
         inert={!assistant || undefined}
       >

@@ -3,6 +3,7 @@
 .app {
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
   transition: grid-template-columns 300ms var(--spring);
@@ -281,7 +282,7 @@
 .recent .navitem {
   font-size: 0.78125rem;
 }
-.open {
+.rail .open {
   margin-top: 10px;
   width: 100%;
   height: 34px;
@@ -789,7 +790,7 @@ article:hover .tick,
   position: relative;
 }
 @media (min-width: 1150px) {
-  .chat-slot:not(.open) {
+  .chat-slot:not(.is-open) {
     display: none;
   }
 }
@@ -1829,7 +1830,7 @@ dialog .toast {
       transform 320ms var(--ease-drawer),
       visibility 0s linear 320ms;
   }
-  .chat-slot.open {
+  .chat-slot.is-open {
     transform: translateX(0);
     visibility: visible;
     pointer-events: auto;
@@ -1837,7 +1838,7 @@ dialog .toast {
       transform 320ms var(--ease-drawer),
       visibility 0s;
   }
-  .chat-slot.open .assistant {
+  .chat-slot.is-open .assistant {
     padding-bottom: max(10px, env(safe-area-inset-bottom));
   }
 }

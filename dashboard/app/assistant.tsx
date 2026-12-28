@@ -206,6 +206,7 @@ export default function Assistant({
   const active = useRef<{ key?: RunKey; controller: AbortController } | null>(
     null,
   )
+  const conversationRef = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
   const available = providers?.models.filter((m) => m.verifiedAt) ?? []
@@ -319,7 +320,9 @@ export default function Assistant({
   }, [disclosure, open, batch])
   useEffect(() => setAuthorization(''), [permission, open, batch])
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' })
+    if (turns.length && conversationRef.current) {
+      conversationRef.current.scrollTop = conversationRef.current.scrollHeight
+    }
   }, [turns, previewed, open, batch])
   function stop() {
     const a = active.current
@@ -809,7 +812,12 @@ export default function Assistant({
           onSelect={onSelect}
         />
       )}
-      <div className="conversation" hidden={batch} aria-live="polite">
+      <div
+        ref={conversationRef}
+        className="conversation"
+        hidden={batch}
+        aria-live="polite"
+      >
         {!turns.length ? (
           <div className="welcome">
             <Ribbon />
@@ -915,7 +923,7 @@ export default function Assistant({
                 running={running}
                 onRetry={(query) => setDraft(query)}
               />
-              {turn.matches && (
+              {turn.matches && !(running && i === turns.length - 1) && (
                 <Matches
                   turn={turn}
                   snapshot={snapshot}
