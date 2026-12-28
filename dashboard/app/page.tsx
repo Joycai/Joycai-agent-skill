@@ -4,31 +4,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownUp,
   Check,
-  ChevronDown,
-  CircleCheck,
   CircleAlert,
-  CircleDashed,
-  CircleMinus,
   Clock3,
-  HardDrive,
-  RefreshCw,
   Download,
   Folder,
   FolderOpen,
-  History,
-  Images,
-  Menu,
-  PencilLine,
-  Plus,
-  Search,
-  Sparkles,
-  Settings2,
+  HardDrive,
+  ImageOff,
+  RefreshCw,
   SquareCheck,
-  Undo2,
-  X,
   Tags,
   Trash2,
-  ImageOff,
+  X,
 } from 'lucide-react'
 import { Meta, Project, MediaMap, Sample, Status, Change, CategoryOp, Patch, applyChanges, addSubcategory, renameCategory, deleteCategory, renameSubcategory, deleteSubcategory, labels, states, uncategorized, validateMeta } from '../shared/library'
 import { demo, readFolder } from './browser-library'
@@ -40,7 +27,14 @@ import Settings from './settings'
 import type { ProviderState } from '../shared/providers'
 import type { Proposal } from '../shared/agent'
 import Assistant from './assistant'
-import Picker from './picker'
+import {
+  ComboInput,
+  Disclosure,
+  SearchField,
+  SelectMenu,
+  useConfirm,
+  useSafeDialogDismiss,
+} from './components/ui'
 import { useCatalog } from './use-catalog'
 import { defaultQuery, type CatalogQuery, type CatalogPage } from '../shared/catalog'
 import {
@@ -125,24 +119,41 @@ export default function Dashboard() {
   } | null>(null)
   const [repairReport, setRepairReport] = useState<RepairReport | null>(null)
   const [providers, setProviders] = useState<ProviderState | null>(null)
+  const [providersLoading, setProvidersLoading] = useState(false)
   const [settings, setSettings] = useState(false)
-  async function loadProviders(show = false) {
+  const [settingsTab, setSettingsTab] = useState<'appearance' | 'providers'>(
+    'appearance',
+  )
+  const { confirm, confirmSheet } = useConfirm()
+  async function loadProviders(
+    show = false,
+    tab: 'appearance' | 'providers' = 'providers',
+  ) {
+    if (show) {
+      setSettingsTab(tab)
+      setSettings(true)
+    }
+    setProvidersLoading(true)
     try {
       setProviders(
         await live<ProviderState>('providers', { request: { op: 'list' } }),
       )
-      if (show) setSettings(true)
     } catch (e) {
-      report(e)
+      if (!show) report(e)
+    } finally {
+      setProvidersLoading(false)
     }
   }
   const [assistant, setAssistant] = useState(true)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [navigation, setNavigation] = useState(false)
+  const [editDecision, setEditDecision] = useState('')
   const [view, setView] = useState(0)
   const [mount, remount] = useState(0)
   const [message, tell] = useState('')
   const [session, setSession] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const reconnect = useRef(false)
   const input = useRef<HTMLInputElement>(null)
@@ -353,14 +364,21 @@ export default function Dashboard() {
         if (active) setBusy(false)
       })
     function key(e: KeyboardEvent) {
+      const el = e.target as HTMLElement
       if (
-        (e.target as HTMLElement).matches('input,textarea,select') ||
+        el.matches('input,textarea,select') ||
+        el.isContentEditable ||
         document.querySelector('dialog[open]')
       )
         return
       if (e.key === '/') {
         e.preventDefault()
         input.current?.focus()
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === '1') changeView(0)
+        else if (e.key === '2') changeView(1)
+        else if (e.key === '3') changeView(2)
       }
       if (e.key === 'Escape') {
         setNavigation(false)
@@ -375,9 +393,26 @@ export default function Dashboard() {
     }
   }, [])
   useEffect(() => {
-    if (modal) dialog.current?.showModal()
-    else dialog.current?.close()
+    const el = dialog.current
+    if (!el) return
+    if (modal) {
+      if (!el.open) el.showModal()
+    } else if (el.open) {
+      el.close()
+    }
   }, [modal])
+  useEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0
+  }, [view, mount, session, status, category, subcategory, search, sort])
+  useSafeDialogDismiss(
+    dialog,
+    () => {
+      setModal(null)
+      setRepairTarget(null)
+      setRepairReport(null)
+    },
+    Boolean(modal),
+  )
   useEffect(() => {
     if (message) {
       const timer = setTimeout(() => tell(''), 4200)
@@ -603,9 +638,12 @@ export default function Dashboard() {
         if (files) {
           if (
             next.meta.revision !== old.revision &&
-            !window.confirm(
-              '本机草稿与目录版本不同。确定继续使用本机草稿？取消将中止打开。',
-            )
+            !(await confirm({
+              title: '草稿版本不一致',
+              message:
+                '本机草稿与目录版本不同。确定继续使用本机草稿？取消将中止打开。',
+              confirmLabel: '继续使用草稿',
+            }))
           ) {
             release(nextMedia)
             return
@@ -913,6 +951,7 @@ export default function Dashboard() {
     setEditing([sample.path])
     setEditCategory(sample.category)
     setEditSubcategory(sample.subcategory ?? '')
+    setEditDecision(sample.decision)
     setModal('edit')
   }
   async function editSelection() {
@@ -933,6 +972,7 @@ export default function Dashboard() {
         const sample = fetched.samples[0]
         setEditCategory(sample ? sample.category : '-1')
         setEditSubcategory(sample?.subcategory ?? '')
+        setEditDecision(sample?.decision ?? '')
       } catch (err) {
         report(err)
         return
@@ -943,6 +983,7 @@ export default function Dashboard() {
       setDetail(undefined)
       setEditCategory('-1')
       setEditSubcategory('')
+      setEditDecision('')
     }
     setEditing(selected)
     setModal('edit')
@@ -1045,31 +1086,12 @@ export default function Dashboard() {
   return (
     <div
       className={
-        'app ' +
-        (assistant ? 'with-chat ' : '') +
-        (navigation ? 'nav-open' : '')
+        'app' +
+        (assistant ? ' with-chat' : '') +
+        (!sidebarOpen ? ' rail-collapsed' : '') +
+        (navigation ? ' nav-open' : '')
       }
     >
-      <WorkspaceHeader
-        navigation={navigation}
-        onToggleNavigation={() => setNavigation(!navigation)}
-        projectTitle={project.title}
-        onOpenProjects={() => setModal('projects')}
-        syncTitle={syncTitle}
-        syncLabel={syncLabel}
-        SyncIcon={SyncIcon}
-        busy={busy}
-        snapshot={snapshot}
-        version={version}
-        isDemo={isDemo}
-        onRefresh={(mode) => loadLive(mode)}
-        canUndo={!!past.length && !busy && !readOnly}
-        onUndo={() => commit([], undefined, undefined, true)}
-        onExport={() => setModal('export')}
-        onOpenSettings={() => loadProviders(true)}
-        assistantOpen={assistant}
-        onToggleAssistant={() => setAssistant(!assistant)}
-      />
       <input
         hidden
         type="file"
@@ -1090,6 +1112,7 @@ export default function Dashboard() {
         />
       )}
       <CategorySidebar
+        projectTitle={project.title}
         status={status}
         category={category}
         subcategory={subcategory}
@@ -1144,223 +1167,251 @@ export default function Dashboard() {
         onOpenRecent={(r) => open(r)}
       />
       <main>
-        <div className="tools">
-          <div className="actions heading">
-            <h1 title={heading}>{heading}</h1>
-            <span className="count">{items.length}</span>
-            <span className="grow" />
-            {snapshot && !readOnly && (
-              <span className="mobile-sync" role="status">
-                {snapshot.needs_build
-                  ? buildLabel
-                  : '已同步 · v' + meta.revision}
-              </span>
-            )}
-            <button
-              className="textbtn"
-              disabled={!items.length || busy}
-              onClick={() =>
-                selected.length ? setSelected([]) : void selectRange()
-              }
-            >
-              <SquareCheck size={16} />
-              {selected.length ? '取消选择' : '全选'}
-            </button>
-          </div>
-          <div className="actions filters">
-            <label className="search">
-              <Search size={16} />
-              <input
+        <WorkspaceHeader
+          sidebarOpen={sidebarOpen}
+          onToggleSidebar={() => setSidebarOpen((v) => !v)}
+          onToggleNavigation={() => setNavigation(!navigation)}
+          heading={heading}
+          itemCount={items.length}
+          view={view}
+          onChangeView={changeView}
+          syncTitle={syncTitle}
+          syncLabel={syncLabel}
+          SyncIcon={SyncIcon}
+          busy={busy}
+          snapshot={snapshot}
+          version={version}
+          isDemo={isDemo}
+          onRefresh={(mode) => loadLive(mode)}
+          canUndo={!!past.length && !busy && !readOnly}
+          onUndo={() => commit([], undefined, undefined, true)}
+          onExport={() => setModal('export')}
+          onOpenSettings={() => void loadProviders(true, 'appearance')}
+          assistantOpen={assistant}
+          onToggleAssistant={() => setAssistant(!assistant)}
+        />
+        <div className="content" ref={contentRef}>
+          <div className="tools">
+            <div className="actions filters">
+              <SearchField
+                className="search"
+                inputRef={input}
                 placeholder="搜索名称、路径、分类或备注"
+                ariaLabel="搜索样本"
                 maxLength={2048}
-                aria-label="搜索样本"
-                ref={input}
+                shortcut="/"
                 value={search}
-                onChange={(e) => {
+                onChange={(val) => {
                   setSelected([])
-                  setSearch(e.target.value)
+                  setSearch(val)
                 }}
               />
-              {search ? (
-                <button
-                  aria-label="清除搜索"
-                  onClick={() => {
-                    setSearch('')
-                    setSelected([])
-                  }}
-                >
-                  <X size={16} />
-                </button>
-              ) : (
-                <kbd>/</kbd>
+              <span className="grow" />
+              {snapshot && !readOnly && (
+                <span className="mobile-sync" role="status">
+                  {snapshot.needs_build
+                    ? buildLabel
+                    : '已同步 · v' + meta.revision}
+                </span>
               )}
-            </label>
-            <span className="grow" />
-            <label className="sort">
-              <ArrowDownUp size={15} />
-              <select
-                aria-label="排序"
-                value={sort}
-                onChange={(e) =>
-                  setSort(e.target.value as CatalogQuery['sort'])
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={!items.length || busy}
+                onClick={() =>
+                  selected.length ? setSelected([]) : void selectRange()
                 }
               >
-                <option value="default">默认排序</option>
-                <option value="name">按名称</option>
-                <option value="category">按分类</option>
-                <option value="reverse">逆序排列</option>
-              </select>
-              <ChevronDown size={14} />
-            </label>
-          </div>
-          {snapshot &&
-            (conflict ||
-              syncError ||
-              snapshot.offline ||
-              !snapshot.initialized ||
-              failed) && (
-              <div className="notice live-notice" role="status">
-                {conflict || syncError || snapshot.offline ? (
-                  <>
-                    <span>
-                      {conflict
-                        ? '项目版本发生变化，请载入最新记录。'
-                        : (syncError || snapshot.offline) + ' · 当前只读'}
-                    </span>
-                    <button disabled={busy} onClick={() => loadLive('refresh')}>
-                      重新载入
-                    </button>
-                  </>
-                ) : !snapshot.initialized ? (
-                  <>
-                    <span>
-                      旧项目只读预览。启用后创建 .studio/meta.json
-                      并在后台生成静态页。
-                    </span>
-                    <button
-                      disabled={busy}
-                      onClick={() => loadLive('initialize')}
-                    >
-                      启用同步
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <div className="build-failure">
-                      修改已保存，静态页更新失败。
-                      {!!build?.retryAt && (
-                        <span>
-                          计划于 {new Date(build.retryAt).toLocaleTimeString()}{' '}
-                          自动重试。
-                        </span>
-                      )}
-                      {(snapshot.buildError || build?.error) && (
-                        <details>
-                          <summary>查看原因</summary>
-                          <p>{snapshot.buildError || build?.error}</p>
-                        </details>
-                      )}
-                    </div>
-                    <button
-                      disabled={busy || retrying}
-                      onClick={() => void retry().catch(report)}
-                    >
-                      {retrying ? '提交中…' : '立即重试'}
-                    </button>
-                  </>
-                )}
+                <SquareCheck size={14} />
+                {selected.length ? '取消选择' : '全选'}
+              </button>
+              <SelectMenu
+                className="sort-menu"
+                size="sm"
+                ariaLabel="排序"
+                leadingIcon={<ArrowDownUp size={13} />}
+                value={sort}
+                options={[
+                  { value: 'default', label: '默认排序' },
+                  { value: 'name', label: '按名称' },
+                  { value: 'category', label: '按分类' },
+                  { value: 'reverse', label: '逆序排列' },
+                ]}
+                onChange={(next) => setSort(next as CatalogQuery['sort'])}
+              />
+            </div>
+            {snapshot &&
+              (conflict ||
+                syncError ||
+                snapshot.offline ||
+                !snapshot.initialized ||
+                failed) && (
+                <div className="notice live-notice" role="status">
+                  {conflict || syncError || snapshot.offline ? (
+                    <>
+                      <span>
+                        {conflict
+                          ? '项目版本发生变化，请载入最新记录。'
+                          : (syncError || snapshot.offline) + ' · 当前只读'}
+                      </span>
+                      <button disabled={busy} onClick={() => loadLive('refresh')}>
+                        重新载入
+                      </button>
+                    </>
+                  ) : !snapshot.initialized ? (
+                    <>
+                      <span>
+                        旧项目只读预览。启用后创建 .studio/meta.json
+                        并在后台生成静态页。
+                      </span>
+                      <button
+                        disabled={busy}
+                        onClick={() => loadLive('initialize')}
+                      >
+                        启用同步
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="build-failure">
+                        修改已保存，静态页更新失败。
+                        {!!build?.retryAt && (
+                          <span>
+                            计划于 {new Date(build.retryAt).toLocaleTimeString()}{' '}
+                            自动重试。
+                          </span>
+                        )}
+                        {(snapshot.buildError || build?.error) && (
+                          <Disclosure summary="查看原因">
+                            <p>{snapshot.buildError || build?.error}</p>
+                          </Disclosure>
+                        )}
+                      </div>
+                      <button
+                        disabled={busy || retrying}
+                        onClick={() => void retry().catch(report)}
+                      >
+                        {retrying ? '提交中…' : '立即重试'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            {!!snapshot?.warnings?.length && (
+              <ProjectWarnings
+                key={snapshot.id + snapshot.fingerprint}
+                snapshot={snapshot}
+              />
+            )}
+            {disconnected && (
+              <div className="notice">
+                当前为离线草稿{' '}
+                <button
+                  onClick={() => {
+                    reconnect.current = true
+                    picker.current?.click()
+                  }}
+                >
+                  重新连接原图
+                </button>
               </div>
             )}
-          {!!snapshot?.warnings?.length && (
-            <ProjectWarnings
-              key={snapshot.id + snapshot.fingerprint}
-              snapshot={snapshot}
-            />
-          )}
-          {disconnected && (
-            <div className="notice">
-              当前为离线草稿{' '}
-              <button
-                onClick={() => {
-                  reconnect.current = true
-                  picker.current?.click()
-                }}
-              >
-                重新连接原图
-              </button>
-            </div>
-          )}
-          {snapshot && catalog.error && (
-            <div className="notice live-notice" role="alert">
-              {catalog.error}
-              <button onClick={catalog.retry}>重试</button>
-            </div>
-          )}
-          {!!selected.length && (
-            <div className="actions selection">
-              <b>已选 {selected.length} 张</b>
-              <span className="grow" />
-              <button disabled={busy} onClick={editSelection}>
-                <Tags size={15} />
-                批量编辑
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  save(
-                    selected.map((path) => ({
-                      path,
-                      patch: { decision: 'accepted' },
-                    })),
-                  )
-                }
-              >
-                <Check size={15} />
-                采用
-              </button>
-              {snapshot && (
-                <button
-                  className="danger"
-                  disabled={busy || readOnly}
-                  onClick={() => {
-                    setDeleteReason('用户从工作台删除')
-                    setModal('delete')
-                  }}
-                >
-                  <Trash2 size={15} />
-                  删除
+            {snapshot && catalog.error && (
+              <div className="notice live-notice" role="alert">
+                {catalog.error}
+                <button onClick={catalog.retry}>重试</button>
+              </div>
+            )}
+          </div>
+          <div
+            key={JSON.stringify([
+              view,
+              mount,
+              session,
+              status,
+              category,
+              subcategory,
+              search,
+              sort,
+            ])}
+          >
+            {catalog.loading ? (
+              <div className="empty" role="status">
+                正在读取样本…
+              </div>
+            ) : items.length ? (
+              <Current {...props} />
+            ) : catalog.error ? null : (
+              <div className="empty">
+                <ImageOff />
+                <p>没有匹配的样本</p>
+                <button className="btn" onClick={reset}>
+                  查看全部样本
                 </button>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
+        {/* Floating Multi-Select Action Island (zero layout shift) */}
         <div
-          className="content"
-          key={JSON.stringify([
-            view,
-            mount,
-            session,
-            status,
-            category,
-            search,
-            sort,
-          ])}
+          className={'selection-island' + (selected.length ? ' visible' : '')}
+          role="toolbar"
+          aria-label="批量操作"
+          aria-hidden={!selected.length}
         >
-          {catalog.loading ? (
-            <div className="empty" role="status">
-              正在读取样本…
-            </div>
-          ) : items.length ? (
-            <Current {...props} />
-          ) : catalog.error ? null : (
-            <div className="empty">
-              <ImageOff />
-              <p>没有匹配的样本</p>
-              <button className="btn" onClick={reset}>
-                查看全部样本
-              </button>
-            </div>
+          <b>已选 {selected.length} 张</b>
+          <span className="island-div" aria-hidden="true" />
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy || !selected.length}
+            onClick={editSelection}
+          >
+            <Tags size={13} />
+            批量编辑
+          </button>
+          <button
+            type="button"
+            className="btn sm primary"
+            disabled={busy || !selected.length}
+            onClick={() =>
+              save(
+                selected.map((path) => ({
+                  path,
+                  patch: { decision: 'accepted' },
+                })),
+              )
+            }
+          >
+            <Check size={13} />
+            采用
+          </button>
+          {snapshot && (
+            <button
+              type="button"
+              className="btn sm ghost danger"
+              disabled={busy || readOnly || !selected.length}
+              onClick={() => {
+                setDeleteReason('用户从工作台删除')
+                setModal('delete')
+              }}
+            >
+              <Trash2 size={13} />
+              删除
+            </button>
           )}
+          <span className="island-div" aria-hidden="true" />
+          <button
+            type="button"
+            className="icon"
+            style={{ width: 24, height: 24 }}
+            aria-label="取消选择"
+            title="取消选择"
+            disabled={!selected.length}
+            onClick={() => setSelected([])}
+          >
+            <X size={13} />
+          </button>
         </div>
       </main>
       <div className="chat-slot" hidden={!assistant}>
@@ -1371,7 +1422,7 @@ export default function Dashboard() {
           catalog={remoteScope}
           snapshot={snapshot}
           providers={providers}
-          settings={() => loadProviders(true)}
+          settings={() => void loadProviders(true, 'providers')}
           approve={(key, changes) => commit(changes, undefined, key)}
           meta={meta}
           scope={scope}
@@ -1381,28 +1432,24 @@ export default function Dashboard() {
           close={() => setAssistant(false)}
         />
       </div>
-      {settings && providers && (
+      {settings && (
         <Settings
           state={providers}
+          loading={providersLoading}
+          initialTab={settingsTab}
+          onReloadProviders={() => void loadProviders(false)}
           onChange={setProviders}
           close={() => setSettings(false)}
         />
       )}
-      <Picker value={view} change={changeView} />
       {!modal && toast}
+      {confirmSheet}
       <dialog
         ref={dialog}
         onCancel={() => {
           setModal(null)
           setRepairTarget(null)
           setRepairReport(null)
-        }}
-        onClick={(e) => {
-          if (e.target === dialog.current) {
-            setModal(null)
-            setRepairTarget(null)
-            setRepairReport(null)
-          }
         }}
       >
         {modal && (
@@ -1873,24 +1920,32 @@ export default function Dashboard() {
                       />
                       {one.path}
                     </small>
-                    <details>
-                      <summary>来源与提示词</summary>
+                    <Disclosure summary="来源与提示词">
                       <p>
                         {info?.source || (isDemo ? '示例项目' : '未连接原图')} ·{' '}
                         {info?.model || '模型未记录'}
                       </p>
                       <p>{info?.prompt || '未记录提示词'}</p>
-                    </details>
+                    </Disclosure>
                   </>
                 )}
                 <div className="fields">
-                  <label>
-                    样本分类
-                    <select
+                  <div className="form-field">
+                    <label>样本分类</label>
+                    <SelectMenu
                       name="category"
+                      ariaLabel="样本分类"
+                      fullWidth
+                      align="left"
                       value={editCategory}
-                      onChange={(e) => {
-                        const next = e.target.value
+                      options={[
+                        ...(!one ? [{ value: '-1', label: '保持不变' }] : []),
+                        ...[...meta.categories, ''].map((c) => ({
+                          value: c,
+                          label: c || uncategorized,
+                        })),
+                      ]}
+                      onChange={(next) => {
                         setEditCategory(next)
                         if (!next || next === '-1') setEditSubcategory('')
                         else if (
@@ -1900,54 +1955,53 @@ export default function Dashboard() {
                         )
                           setEditSubcategory('')
                       }}
-                    >
-                      {!one && <option value="-1">保持不变</option>}
-                      {[...meta.categories, ''].map((c) => (
-                        <option value={c} key={c}>
-                          {c || uncategorized}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    采用状态
-                    <select name="decision" defaultValue={one?.decision || ''}>
-                      {!one && <option value="">保持不变</option>}
-                      {states.map((s) => (
-                        <option key={s} value={s}>
-                          {labels[s]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label>采用状态</label>
+                    <SelectMenu
+                      name="decision"
+                      ariaLabel="采用状态"
+                      fullWidth
+                      align="right"
+                      value={editDecision}
+                      options={[
+                        ...(!one ? [{ value: '', label: '保持不变' }] : []),
+                        ...states.map((s) => ({
+                          value: s,
+                          label: labels[s],
+                        })),
+                      ]}
+                      onChange={setEditDecision}
+                    />
+                  </div>
                 </div>
-                <label>
-                  二级分类（可选）
-                  <input
+                <div className="form-field">
+                  <label>二级分类（可选）</label>
+                  <ComboInput
                     name="subcategory"
-                    list="edit-subcat-list"
+                    ariaLabel="二级分类"
                     maxLength={28}
                     disabled={!editCategory || editCategory === '-1'}
                     value={editSubcategory}
-                    onChange={(e) => setEditSubcategory(e.target.value)}
+                    onChange={setEditSubcategory}
+                    suggestions={
+                      editCategory && editCategory !== '-1'
+                        ? (meta.subcategories?.[editCategory] ?? [])
+                        : []
+                    }
                     placeholder={
                       !editCategory || editCategory === '-1'
                         ? '请先选择一级分类'
                         : '输入或选择二级分类…'
                     }
                   />
-                  <datalist id="edit-subcat-list">
-                    {editCategory &&
-                      editCategory !== '-1' &&
-                      (meta.subcategories?.[editCategory] ?? []).map((sub) => (
-                        <option key={sub} value={sub} />
-                      ))}
-                  </datalist>
-                </label>
+                </div>
                 {one && (
                   <label>
                     备注
                     <textarea
+                      className="ui-textarea"
                       name="note"
                       defaultValue={one.note}
                       placeholder="记录筛选理由…"

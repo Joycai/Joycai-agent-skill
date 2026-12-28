@@ -35,6 +35,7 @@ import { AttachmentStrip } from './components/assistant/AttachmentStrip'
 import { ModelMenu } from './components/assistant/ModelPicker'
 import { ProposalCardRenderer } from './components/assistant/proposals/ProposalCardRenderer'
 import { Matches, Ribbon, TurnHeader } from './components/assistant/TurnTimeline'
+import { SegmentedControl, SelectMenu } from './components/ui'
 import {
   ALLOWED_IMAGE_TYPES,
   CUSTOM_MODEL_VALUE,
@@ -749,14 +750,6 @@ export default function Assistant({
                 : '本地规则'}
         </span>
         <span className="grow" />
-        <button
-          className="icon"
-          aria-label="配置供应商与模型"
-          title="供应商与模型"
-          onClick={settings}
-        >
-          <Settings2 size={16} />
-        </button>
         {!batch && turns.length > 0 && (
           <button
             className="icon"
@@ -773,17 +766,32 @@ export default function Assistant({
         </button>
       </div>
       {snapshot?.initialized && (
-        <div className="assistant-modes" role="group" aria-label="助手模式">
-          <button aria-pressed={!batch} onClick={() => setBatch(false)}>
-            <MessagesSquare size={15} /> 对话
-          </button>
-          <button
-            disabled={running}
-            aria-pressed={batch}
-            onClick={() => setBatch(true)}
-          >
-            <Layers size={15} /> 批量视觉
-          </button>
+        <div className="assistant-modes-wrap">
+          <SegmentedControl
+            ariaLabel="助手模式"
+            fullWidth
+            value={batch ? 'batch' : 'chat'}
+            options={[
+              {
+                value: 'chat',
+                label: (
+                  <>
+                    <MessagesSquare size={14} /> 对话
+                  </>
+                ),
+              },
+              {
+                value: 'batch',
+                label: (
+                  <>
+                    <Layers size={14} /> 批量视觉
+                  </>
+                ),
+                disabled: running,
+              },
+            ]}
+            onChange={(next) => setBatch(next === 'batch')}
+          />
         </div>
       )}
       {snapshot?.initialized && batch && (
@@ -1010,22 +1018,110 @@ export default function Assistant({
       <div className="assistant-dock" hidden={batch || reviewingImage}>
         {local && (
           <div className="dock-strip">
-            <div className="local-modes" role="group" aria-label="本机代理任务">
-              {(['organize', 'generate', 'edit'] as const).map((m, i) => (
-                <button
-                  key={m}
-                  aria-pressed={localMode === m}
-                  disabled={busy || running}
-                  onClick={() => {
-                    if (m !== localMode) {
-                      clear()
-                      setLocalMode(m)
+            <div className="dock-local-head">
+              <SegmentedControl
+                ariaLabel="本机代理任务"
+                size="sm"
+                disabled={busy || running}
+                value={localMode}
+                options={[
+                  { value: 'organize', label: '整理' },
+                  { value: 'generate', label: '生图' },
+                  { value: 'edit', label: '改图' },
+                ]}
+                onChange={(m) => {
+                  if (m !== localMode) {
+                    clear()
+                    setLocalMode(m)
+                  }
+                }}
+              />
+              {!media &&
+                stamp &&
+                count <= 100 && (
+                <div className="dock-chips">
+                  <label
+                    className={notes ? 'consent-chip active' : 'consent-chip'}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={running}
+                      checked={notes}
+                      onChange={(e) =>
+                        setConsent(e.target.checked ? disclosure : '')
+                      }
+                    />
+                    <StickyNote size={11} /> 备注
+                  </label>
+                  {((count > 0 && count <= 100) || hasAttachments) && (
+                    <label
+                      className={
+                        vision ? 'consent-chip active' : 'consent-chip'
+                      }
+                      title={
+                        count > visionLimit
+                          ? `将允许代理按需分批查看缩略图（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成`
+                          : '本次允许发送缩略图'
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={running}
+                        checked={vision}
+                        onChange={(e) =>
+                          setVisionConsent(e.target.checked ? disclosure : '')
+                        }
+                      />
+                      <ImagePlus size={11} />{' '}
+                      {count === 0
+                        ? `附件 ${attachments.length}`
+                        : count <= visionLimit
+                          ? `图片 ${count + attachments.length}`
+                          : `分批 ${count}`}
+                    </label>
+                  )}
+                  <label
+                    className={
+                      authorization === permission
+                        ? 'consent-chip active'
+                        : 'consent-chip'
                     }
-                  }}
-                >
-                  {['整理', '生图', '改图'][i]}
-                </button>
-              ))}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={disabled}
+                      checked={authorization === permission}
+                      onChange={(e) =>
+                        setAuthorization(e.target.checked ? permission : '')
+                      }
+                    />
+                    允许
+                  </label>
+                </div>
+              )}
+              {media &&
+                stamp &&
+                (editImage ? selected && count >= 1 && count <= visionLimit : count <= visionLimit) && (
+                <div className="dock-chips">
+                  <label
+                    className={
+                      authorization === permission
+                        ? 'consent-chip active'
+                        : 'consent-chip'
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={disabled}
+                      checked={authorization === permission}
+                      onChange={(e) =>
+                        setAuthorization(e.target.checked ? permission : '')
+                      }
+                    />
+                    允许执行
+                  </label>
+                </div>
+              )}
             </div>
             {media &&
               count > 0 &&
@@ -1054,13 +1150,23 @@ export default function Assistant({
             {stamp && (
               <div className="local-controls">
                 <div className="local-control-field">
-                  <select
-                    className="local-select"
-                    aria-label={engines[local] + ' 模型'}
+                  <SelectMenu
+                    size="sm"
+                    fullWidth
+                    align="left"
+                    placement="up"
+                    ariaLabel={engines[local] + ' 模型'}
                     disabled={busy || running}
                     value={selectModelValue}
-                    onChange={(e) => {
-                      const val = e.target.value
+                    options={[
+                      { value: '', label: 'CLI 默认模型' },
+                      ...engineModels.map((m) => ({
+                        value: m.id,
+                        label: m.label,
+                      })),
+                      { value: CUSTOM_MODEL_VALUE, label: '自定义模型…' },
+                    ]}
+                    onChange={(val) => {
                       if (val === CUSTOM_MODEL_VALUE) {
                         setCustomModelOpen((p) => ({ ...p, [local]: true }))
                       } else {
@@ -1071,15 +1177,7 @@ export default function Assistant({
                         }))
                       }
                     }}
-                  >
-                    <option value="">CLI 默认模型</option>
-                    {engineModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                    <option value={CUSTOM_MODEL_VALUE}>自定义模型…</option>
-                  </select>
+                  />
                   {local === 'agy' && (
                     <button
                       type="button"
@@ -1101,34 +1199,37 @@ export default function Assistant({
                     </button>
                   )}
                 </div>
-                <select
-                  className="local-select local-effort"
-                  aria-label="思考强度"
+                <SelectMenu
+                  className="local-effort"
+                  size="sm"
+                  align="right"
+                  placement="up"
+                  ariaLabel="思考强度"
                   disabled={busy || running}
                   value={localEffort}
-                  onChange={(e) =>
+                  options={[
+                    { value: '', label: '强度：默认' },
+                    ...engineEfforts[local].map((level) => ({
+                      value: level,
+                      label: '强度：' + localEffortLabels[level],
+                    })),
+                  ]}
+                  onChange={(val) =>
                     setLocalPrefs((p) => ({
                       ...p,
                       efforts: {
                         ...p.efforts,
-                        [local]: e.target.value as LocalEffort | '',
+                        [local]: val as LocalEffort | '',
                       },
                     }))
                   }
-                >
-                  <option value="">强度：默认</option>
-                  {engineEfforts[local].map((level) => (
-                    <option key={level} value={level}>
-                      强度：{localEffortLabels[level]}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
             )}
             {stamp && showCustomModel && (
               <input
                 type="text"
-                className="local-input"
+                className="ui-input sm"
                 aria-label="自定义模型 ID"
                 placeholder="输入模型 ID（如 gpt-5.4）"
                 disabled={busy || running}
@@ -1167,73 +1268,7 @@ export default function Assistant({
               <small>参考图最多选择 {visionLimit} 张。</small>
             ) : !media && count > 100 ? (
               <small>请将整理范围缩小至 100 张以内。</small>
-            ) : (
-              <div className="dock-chips">
-                {!media && (
-                  <>
-                    <label
-                      className={
-                        notes ? 'consent-chip active' : 'consent-chip'
-                      }
-                    >
-                      <input
-                        type="checkbox"
-                        disabled={running}
-                        checked={notes}
-                        onChange={(e) =>
-                          setConsent(e.target.checked ? disclosure : '')
-                        }
-                      />
-                      <StickyNote size={12} /> 备注
-                    </label>
-                    {((count > 0 && count <= 100) || hasAttachments) && (
-                      <label
-                        className={
-                          vision ? 'consent-chip active' : 'consent-chip'
-                        }
-                        title={
-                          count > visionLimit
-                            ? `将允许代理按需分批查看缩略图（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成`
-                            : '本次允许发送缩略图'
-                        }
-                      >
-                        <input
-                          type="checkbox"
-                          disabled={running}
-                          checked={vision}
-                          onChange={(e) =>
-                            setVisionConsent(e.target.checked ? disclosure : '')
-                          }
-                        />
-                        <ImagePlus size={12} />{' '}
-                        {count === 0
-                          ? `附件 ${attachments.length}`
-                          : count <= visionLimit
-                            ? `图片 ${count + attachments.length}`
-                            : `分批看图 ${count}`}
-                      </label>
-                    )}
-                  </>
-                )}
-                <label
-                  className={
-                    authorization === permission
-                      ? 'consent-chip active'
-                      : 'consent-chip'
-                  }
-                >
-                  <input
-                    type="checkbox"
-                    disabled={disabled}
-                    checked={authorization === permission}
-                    onChange={(e) =>
-                      setAuthorization(e.target.checked ? permission : '')
-                    }
-                  />
-                  允许执行
-                </label>
-              </div>
-            )}
+            ) : null}
             {(editImage || vision) && targets.error && (
               <small role="alert">
                 {targets.error}{' '}

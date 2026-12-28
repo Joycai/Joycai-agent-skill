@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Pause, Play } from 'lucide-react'
 import type { BatchSummary } from '../../../shared/batch'
+import { ProgressBar, useConfirm } from '../ui'
 import {
   BatchConsent,
   batchModes,
@@ -21,6 +22,7 @@ export function BatchProgress({
   submit,
 }: BatchControls & { job: BatchSummary }) {
   const [consent, setConsent] = useState(false)
+  const { confirm, confirmSheet } = useConfirm()
   const { id, done, total, state, batchSize } = job
   const [size, setSize] = useState(batchSize)
   useEffect(() => setSize(batchSize), [batchSize])
@@ -44,7 +46,7 @@ export function BatchProgress({
             {done} / {total} 张
           </span>
         </div>
-        <progress value={done} max={total} aria-label="视觉分析进度" />
+        <ProgressBar value={done} max={total} ariaLabel="视觉分析进度" />
         <small>
           缓存命中 {job.cached} 张 · 调用 {job.calls} 次
           {job.tokens ? ' · ' + job.tokens + ' tokens' : ''}
@@ -126,19 +128,21 @@ export function BatchProgress({
           <button
             className="btn"
             disabled={pending}
-            onClick={() => {
-              if (
-                window.confirm(
-                  '放弃任务后无法继续，已缓存的分析结果仍保留在本机。',
-                )
-              )
-                submit({ op: 'discard', id, job: job.job })
+            onClick={async () => {
+              const ok = await confirm({
+                title: '放弃批量任务',
+                message: '放弃任务后无法继续，已缓存的分析结果仍保留在本机。',
+                confirmLabel: '放弃任务',
+                danger: true,
+              })
+              if (ok) submit({ op: 'discard', id, job: job.job })
             }}
           >
             放弃任务
           </button>
         </>
       )}
+      {confirmSheet}
     </div>
   )
 }

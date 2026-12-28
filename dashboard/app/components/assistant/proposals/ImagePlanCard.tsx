@@ -12,6 +12,7 @@ import {
 } from '../../../../shared/agent'
 import { previewUrl } from '../../../browser-library'
 import type { Snapshot } from '../../../sync'
+import { SelectMenu } from '../../ui'
 import type { LocalCliPrefs, Turn } from '../types'
 
 export function ImagePlanCard({
@@ -121,43 +122,47 @@ export function ImagePlanCard({
       {!turn.result && !expired && (
         <>
           <div className="plan-engine-row">
-            <select
-              className="local-select"
-              aria-label="生图引擎"
+            <SelectMenu
+              size="sm"
+              fullWidth
+              align="left"
+              placement="up"
+              ariaLabel="生图引擎"
               disabled={disabled || turn.planRunning}
               value={engine}
-              onChange={(e) => {
-                const next = e.target.value as Engine
+              options={(Object.keys(engines) as Engine[]).map((k) => ({
+                value: k,
+                label:
+                  engines[k] + (localStatus && !localStatus[k] ? '（未安装）' : ''),
+              }))}
+              onChange={(val) => {
+                const next = val as Engine
                 setEngineTouched(true)
                 setEngine(next)
                 setModel(localPrefs.models[next] ?? '')
                 setEffort(localPrefs.efforts[next] ?? '')
               }}
-            >
-              {(Object.keys(engines) as Engine[]).map((k) => (
-                <option key={k} value={k}>
-                  {engines[k]}
-                  {localStatus && !localStatus[k] ? '（未安装）' : ''}
-                </option>
-              ))}
-            </select>
-            <select
-              className="local-select local-effort"
-              aria-label="生图思考强度"
+            />
+            <SelectMenu
+              size="sm"
+              fullWidth
+              align="right"
+              placement="up"
+              ariaLabel="生图思考强度"
               disabled={disabled || turn.planRunning}
               value={effort}
-              onChange={(e) => setEffort(e.target.value as LocalEffort | '')}
-            >
-              <option value="">强度：默认</option>
-              {engineEfforts[engine].map((lvl) => (
-                <option key={lvl} value={lvl}>
-                  强度：{localEffortLabels[lvl]}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: '强度：默认' },
+                ...engineEfforts[engine].map((lvl) => ({
+                  value: lvl,
+                  label: '强度：' + localEffortLabels[lvl],
+                })),
+              ]}
+              onChange={(val) => setEffort(val as LocalEffort | '')}
+            />
             <input
               type="text"
-              className="local-input"
+              className="ui-input sm plan-model-input"
               aria-label="生图模型（可选）"
               placeholder="CLI 默认模型"
               disabled={disabled || turn.planRunning}

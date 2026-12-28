@@ -1,39 +1,18 @@
-.assistant-modes {
-  display: flex;
-  flex: none;
-  padding: 3px;
-  margin-bottom: 14px;
-  gap: 2px;
-  background: #eae7f5;
-  border-radius: 11px;
-}
-.assistant-modes button {
-  flex: 1;
-  height: 32px;
-  font-size: 13px;
-  color: #66617b;
-  border-radius: 8px;
-}
-.assistant-modes button[aria-pressed='true'] {
-  color: var(--violet);
-  font-weight: 580;
-  background: white;
-  box-shadow: 0 1px 4px #463b7821;
-}
+/* Batch Vision Panel — Token-Driven Apple Design */
+
 .batch-panel {
   flex: 1;
   min-height: 160px;
-  overflow: auto;
+  overflow-y: auto;
   scrollbar-width: thin;
-  font-size: 13px;
-  padding: 3px;
-  margin: 0 -3px;
+  font-size: 0.8125rem;
+  padding: 10px 14px 16px;
   overflow-wrap: anywhere;
 }
 .batch-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 13px;
+  gap: 12px;
 }
 .batch-panel fieldset {
   min-width: 0;
@@ -43,59 +22,47 @@
 }
 .batch-panel strong {
   font-weight: 600;
+  color: var(--ink-1);
 }
 .batch-panel small {
-  color: #6d6c7e;
-  line-height: 1.65;
+  color: var(--ink-2);
+  line-height: 1.55;
 }
 .batch-panel small[role='alert'] {
-  color: #a04729;
-  background: #fff3e5;
-  border-radius: 8px;
+  color: var(--danger);
+  background: var(--danger-tint);
+  border-radius: var(--r-sm);
   padding: 8px 10px;
 }
 .batch-panel .batch-hit,
 .batch-panel .batch-new {
-  color: var(--violet);
+  color: var(--accent);
   font-weight: 560;
 }
 .batch-new {
   justify-self: start;
   min-height: 28px;
 }
+.batch-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
 .batch-panel label {
   display: block;
-  font-weight: 510;
+  font-weight: 520;
+  color: var(--ink-2);
+  font-size: 0.75rem;
 }
-.batch-panel select,
 .batch-panel textarea {
-  display: block;
-  font-weight: 400;
-  background: white;
-  border: 1px solid #dddaeb;
-  width: 100%;
-  min-width: 0;
-  padding: 8px;
-  border-radius: 9px;
   margin-top: 5px;
-}
-.batch-panel textarea {
-  resize: vertical;
-  min-height: 65px;
-  max-height: 240px;
-}
-.batch-panel input[type='checkbox'] {
-  margin: 0 4px 0 0;
-  accent-color: var(--violet);
-  vertical-align: -1px;
-}
-.batch-panel label:has(input) {
-  cursor: pointer;
+  min-height: 68px;
+  max-height: 220px;
 }
 .batch-options {
   display: grid;
   gap: 10px;
-  grid-template-columns: minmax(0, 1fr) 36%;
+  grid-template-columns: minmax(0, 1fr) 38%;
 }
 .batch-scope {
   display: flex;
@@ -103,23 +70,32 @@
   gap: 6px;
 }
 .batch-scope svg {
-  color: var(--violet);
+  color: var(--accent);
 }
 .batch-scope small {
   margin-left: auto;
 }
 .batch-panel .batch-endpoint {
-  margin-top: -8px;
-  font-size: 11px;
+  margin-top: -6px;
+  font-size: 0.6875rem;
+  color: var(--ink-3);
 }
 .batch-consent,
 .batch-approval,
 .batch-progress,
 .batch-row {
   padding: 12px;
-  background: white;
-  border: 1px solid var(--rule);
-  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+}
+.batch-consent label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-1);
+  font-size: 0.78125rem;
+  cursor: pointer;
 }
 .batch-consent small,
 .batch-approval .actions {
@@ -132,33 +108,16 @@
   flex: 1;
 }
 .batch-consent:has(:checked) {
-  background: #f4f1ff;
-  border-color: #dcd2ff;
+  background: var(--accent-tint);
+  border-color: var(--border-focus);
 }
 .batch-consent:has(:checked) label {
-  color: var(--violet);
+  color: var(--accent);
 }
 .batch-progress .actions {
   justify-content: space-between;
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
-}
-.batch-progress progress {
-  display: block;
-  width: 100%;
-  height: 8px;
-  margin: 12px 0;
-  border: 0;
-  background: #eeeaf9;
-  border-radius: 6px;
-  overflow: hidden;
-  accent-color: var(--violet);
-}
-.batch-progress progress::-webkit-progress-bar {
-  background: #eeeaf9;
-}
-.batch-progress progress::-webkit-progress-value {
-  background: var(--violet);
+  font-size: 0.84375rem;
 }
 .batch-query {
   max-height: 125px;
@@ -168,7 +127,7 @@
 }
 .batch-results {
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .batch-row .match {
   margin-bottom: 6px;
@@ -178,7 +137,7 @@
 }
 .batch-row p {
   white-space: pre-wrap;
-  line-height: 1.65;
+  line-height: 1.6;
 }
 .batch-row .delta,
 .batch-row > small {
@@ -186,11 +145,6 @@
 }
 .batch-pager {
   justify-content: center;
-}
-@media (max-height: 740px) {
-  .assistant-modes {
-    margin-bottom: 8px;
-  }
 }
 
 .assistant [hidden] {

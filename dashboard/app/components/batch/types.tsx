@@ -5,6 +5,7 @@ import type { Change, Sample } from '../../../shared/library'
 import type { ProviderState } from '../../../shared/providers'
 import { resolveProtocolEndpoint } from '../../../shared/model-presets'
 import type { Snapshot } from '../../sync'
+import { Checkbox, SelectMenu } from '../ui'
 
 export type BatchPanelProps = {
   open: boolean
@@ -91,8 +92,7 @@ export function BatchConsent({
   return (
     <div className="batch-consent">
       <label>
-        <input
-          type="checkbox"
+        <Checkbox
           aria-label={resume ? '允许继续发送缩略图' : '允许发送本次缩略图'}
           aria-describedby="batch-privacy"
           checked={checked}
@@ -117,15 +117,19 @@ export function BatchSize({
   onChange: (size: number) => void
 }) {
   return (
-    <label>
-      每批张数
-      <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
-        {Array.from({ length: visionLimit }, (_, i) => (
-          <option key={i} value={i + 1}>
-            {i + 1} 张
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="batch-field">
+      <label>每批张数</label>
+      <SelectMenu
+        ariaLabel="每批张数"
+        fullWidth
+        align="right"
+        value={String(value)}
+        options={Array.from({ length: visionLimit }, (_, i) => ({
+          value: String(i + 1),
+          label: `${i + 1} 张`,
+        }))}
+        onChange={(next) => onChange(Number(next))}
+      />
+    </div>
   )
 }

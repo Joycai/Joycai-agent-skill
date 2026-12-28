@@ -1,13 +1,20 @@
+import './styles/tokens.css'
+import './styles/ui.css'
 import './style.css'
-import './picker.css'
+import { THEME_INIT_SCRIPT } from './theme'
 
 export const metadata = {
   title: 'Framebase · 图像工作台',
   description: '本地参考图项目样本库',
 }
+
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
+    <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        <meta name="color-scheme" content="light dark" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>{children}</body>
     </html>
   )

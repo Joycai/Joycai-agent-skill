@@ -1,6 +1,7 @@
 import { CheckCheck, Sparkles } from 'lucide-react'
 import { previewUrl } from '../../browser-library'
 import type { Snapshot } from '../../sync'
+import { Disclosure } from '../ui'
 import type { Turn } from './types'
 
 export function Ribbon() {
@@ -132,8 +133,10 @@ export function TurnHeader({
         </button>
       )}
       {turn.descriptions && (
-        <details className="observations">
-          <summary>逐图观察 · {turn.descriptions.length} 张</summary>
+        <Disclosure
+          className="observations"
+          summary={`逐图观察 · ${turn.descriptions.length} 张`}
+        >
           {[...turn.previous.values()].map((s, index) => {
             const url =
               snapshot?.fingerprint === turn.fingerprint
@@ -159,7 +162,7 @@ export function TurnHeader({
               </div>
             )
           })}
-        </details>
+        </Disclosure>
       )}
     </>
   )

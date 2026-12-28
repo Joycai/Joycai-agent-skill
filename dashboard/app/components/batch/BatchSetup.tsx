@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Images, Play, Settings2 } from 'lucide-react'
 import { batchLimit, type BatchMode, type BatchTarget } from '../../../shared/batch'
 import { live } from '../../sync'
+import { SelectMenu } from '../ui'
 import {
   BatchConsent,
   batchMessage,
@@ -136,46 +137,49 @@ export function BatchSetup({
         </>
       ) : (
         <fieldset disabled={pending || resolving} className="batch-stack">
-          <label>
-            视觉模型
-            <select
+          <div className="batch-field">
+            <label>视觉模型</label>
+            <SelectMenu
+              ariaLabel="视觉模型"
+              fullWidth
+              align="left"
               value={target.modelId}
-              onChange={(e) => setChoice(e.target.value)}
-            >
-              {available.map(({ target, name }) => (
-                <option key={target.modelId} value={target.modelId}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={available.map(({ target: t, name }) => ({
+                value: t.modelId,
+                label: name,
+              }))}
+              onChange={(next) => setChoice(next)}
+            />
+          </div>
           <small className="batch-endpoint">
             发送至 <bdi>{target.endpoint}</bdi> · <bdi>{target.model}</bdi>
           </small>
           <div className="batch-options">
-            <label>
-              任务类型
-              <select
+            <div className="batch-field">
+              <label>任务类型</label>
+              <SelectMenu
+                ariaLabel="任务类型"
+                fullWidth
+                align="left"
                 value={mode}
-                onChange={(e) => {
-                  const value = e.target.value as BatchMode
+                options={Object.entries(batchModes).map(([key, [title]]) => ({
+                  value: key,
+                  label: title,
+                }))}
+                onChange={(next) => {
+                  const value = next as BatchMode
                   if (query === batchModes[mode][1] || !query.trim())
                     setQuery(batchModes[value][1])
                   setMode(value)
                 }}
-              >
-                {Object.entries(batchModes).map(([key, [title]]) => (
-                  <option key={key} value={key}>
-                    {title}
-                  </option>
-                ))}
-              </select>
-            </label>
+              />
+            </div>
             <BatchSize value={batchSize} onChange={setBatchSize} />
           </div>
           <label>
             整理要求
             <textarea
+              className="ui-textarea"
               rows={3}
               maxLength={2000}
               placeholder={batchModes[mode][1]}

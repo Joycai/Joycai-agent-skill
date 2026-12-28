@@ -14,6 +14,7 @@ import {
   SelectItem,
   ViewProps,
 } from './shared'
+import { Disclosure } from './components/ui'
 export default function Review(p: ViewProps) {
   const [index, setIndex] = useState(0)
   const count = p.items.length
@@ -55,6 +56,36 @@ export default function Review(p: ViewProps) {
   }, [from, to, i, loadRange])
   const s = p.items[i]
   const media = s && p.media.get(s.path)
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const el = e.target as HTMLElement
+      if (
+        /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ||
+        el.isContentEditable ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      if (count <= 0) return
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        setIndex((prev) => (prev + 1) % count)
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        setIndex((prev) => (prev + count - 1) % count)
+      } else if (s && !e.repeat && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        p.decide(s, 'accepted')
+      } else if (s && !e.repeat && e.key.toLowerCase() === 'x') {
+        e.preventDefault()
+        p.decide(s, 'rejected')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [count, s, p.decide])
   return (
     <div className="review">
       <div className="frame">
@@ -105,13 +136,15 @@ export default function Review(p: ViewProps) {
               采用
             </button>
           </div>
-          <p className="source">
-            {media?.source ??
-              (s.tile != null ? '示例任务 · 风之信使' : '原图未连接')}{' '}
-            · {media?.model || '模型未记录'}
-            <br />
-            {media?.prompt || '未记录提示词'}
-          </p>
+          <Disclosure summary="来源与提示词">
+            <p className="source">
+              {media?.source ??
+                (s.tile != null ? '示例任务 · 风之信使' : '原图未连接')}{' '}
+              · {media?.model || '模型未记录'}
+              <br />
+              {media?.prompt || '未记录提示词'}
+            </p>
+          </Disclosure>
         </>
       ) : (
         <div className="review-placeholder">

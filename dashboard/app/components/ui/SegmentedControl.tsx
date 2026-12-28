@@ -1,0 +1,122 @@
+'use client'
+
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+
+export type SegmentedOption<T extends string | number> = {
+  value: T
+  label: ReactNode
+  title?: string
+  disabled?: boolean
+  ariaLabel?: string
+}
+
+export function SegmentedControl<T extends string | number>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  size = 'md',
+  fullWidth = false,
+  disabled = false,
+  className = '',
+}: {
+  options: readonly SegmentedOption<T>[]
+  value: T
+  onChange: (value: T) => void
+  ariaLabel: string
+  size?: 'sm' | 'md'
+  fullWidth?: boolean
+  disabled?: boolean
+  className?: string
+}) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const pillRef = useRef<HTMLSpanElement>(null)
+
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    const pill = pillRef.current
+    if (!root || !pill) return
+
+    function move() {
+      if (!root || !pill) return
+      const active = root.querySelector<HTMLButtonElement>(
+        'button[aria-checked="true"]',
+      )
+      if (!active || active.offsetWidth === 0) return
+      pill.style.width = `${active.offsetWidth}px`
+      pill.style.transform = `translateX(${active.offsetLeft}px)`
+    }
+
+    move()
+    let raf1 = 0
+    let raf2 = 0
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => root.setAttribute('data-ready', ''))
+    })
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(move) : null
+    observer?.observe(root)
+    window.addEventListener('resize', move)
+    return () => {
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
+      observer?.disconnect()
+      window.removeEventListener('resize', move)
+    }
+  }, [value, options.length])
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (disabled) return
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    const enabled = options.filter((o) => !o.disabled)
+    if (!enabled.length) return
+    const idx = enabled.findIndex((o) => o.value === value)
+    const dir = e.key === 'ArrowRight' ? 1 : -1
+    const next = enabled[(idx + dir + enabled.length) % enabled.length]
+    if (next) {
+      e.preventDefault()
+      onChange(next.value)
+      const targetIdx = options.findIndex((o) => o.value === next.value)
+      const buttons = rootRef.current?.querySelectorAll<HTMLButtonElement>(
+        'button[role="radio"]',
+      )
+      buttons?.[targetIdx]?.focus()
+    }
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      role="radiogroup"
+      aria-label={ariaLabel}
+      onKeyDown={onKeyDown}
+      className={
+        'ui-seg' +
+        (size === 'sm' ? ' sm' : '') +
+        (fullWidth ? ' full' : '') +
+        (className ? ' ' + className : '')
+      }
+    >
+      <span ref={pillRef} className="ui-seg-pill" aria-hidden="true" />
+      {options.map((opt) => {
+        const active = opt.value === value
+        return (
+          <button
+            key={String(opt.value)}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            aria-label={opt.ariaLabel}
+            title={opt.title}
+            disabled={disabled || opt.disabled}
+            onClick={() => {
+              if (!active) onChange(opt.value)
+            }}
+          >
+            {opt.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
