@@ -9,6 +9,7 @@ import type {
 import type { Change } from '../../../../shared/library'
 import type { Snapshot } from '../../../sync'
 import type { LocalCliPrefs, Turn } from '../types'
+import { HoldConfirmButton } from '../../ui'
 import { ArtworkPreviewCard } from './ArtworkPreviewCard'
 import { ImagePlanCard } from './ImagePlanCard'
 import {
@@ -234,15 +235,25 @@ export function ProposalCardRenderer({
           <button className="btn" disabled={busy} onClick={onCancel}>
             取消
           </button>
-          <button
-            className={delCount ? 'btn danger-solid' : 'btn primary'}
-            disabled={
-              busy || (!!turn.artwork && previewed !== turn.proposal?.runId)
-            }
-            onClick={() => void onApprove(effectiveChanges)}
-          >
-            {approveLabel}
-          </button>
+          {delCount ? (
+            <HoldConfirmButton
+              disabled={busy}
+              holdingLabel="按住确认删除…"
+              onConfirm={() => void onApprove(effectiveChanges)}
+            >
+              按住{approveLabel}
+            </HoldConfirmButton>
+          ) : (
+            <button
+              className="btn primary"
+              disabled={
+                busy || (!!turn.artwork && previewed !== turn.proposal?.runId)
+              }
+              onClick={() => void onApprove(effectiveChanges)}
+            >
+              {approveLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -138,6 +138,8 @@
   --toolbar-h: 52px;
   --pad: 24px;
   --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   /* Reusable SVG mask assets */
   --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
@@ -501,11 +503,48 @@ small {
     transition-duration: 140ms !important;
   }
   button:active:not(:disabled),
+  .consent-chip:active,
   .picture:hover .art,
-  dialog {
+  dialog,
+  .proposal {
     transform: none !important;
   }
-  .selection-island {
+  .selection-island,
+  .toast {
     transform: translateX(-50%) !important;
+  }
+  dialog .toast {
+    transform: none !important;
+  }
+  details.ui-disclosure::details-content {
+    transition-property: opacity, content-visibility !important;
+    transition-duration: 140ms !important;
+  }
+  .ui-hold-btn::before {
+    display: none !important;
+  }
+  button.ui-hold-btn[data-holding='true'] {
+    transform: none !important;
+    filter: brightness(0.88);
+  }
+}
+@media (prefers-reduced-motion: reduce) and (max-width: 1149px) {
+  .chat-slot {
+    transform: none !important;
+    opacity: 0;
+    transition-property: opacity, visibility !important;
+  }
+  .chat-slot.open {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) and (max-width: 830px) {
+  .rail {
+    transform: none !important;
+    opacity: 0;
+    transition-property: opacity, visibility !important;
+  }
+  .nav-open .rail {
+    opacity: 1;
   }
 }

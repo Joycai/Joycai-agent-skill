@@ -30,6 +30,7 @@ import Assistant from './assistant'
 import {
   ComboInput,
   Disclosure,
+  HoldConfirmButton,
   SearchField,
   SelectMenu,
   useConfirm,
@@ -151,6 +152,7 @@ export default function Dashboard() {
   const [view, setView] = useState(0)
   const [mount, remount] = useState(0)
   const [message, tell] = useState('')
+  const [toastText, setToastText] = useState('')
   const [session, setSession] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
   const dialogTitleId = useId()
@@ -420,6 +422,14 @@ export default function Dashboard() {
       const timer = setTimeout(() => tell(''), 4200)
       return () => clearTimeout(timer)
     }
+  }, [message])
+  useEffect(() => {
+    if (message) {
+      setToastText(message)
+      return
+    }
+    const timer = setTimeout(() => setToastText(''), 200)
+    return () => clearTimeout(timer)
   }, [message])
   useEffect(() => () => release(draftMedia), [draftMedia])
 
@@ -1080,8 +1090,18 @@ export default function Dashboard() {
   ]
   const one = detail?.samples[0]
   const info = detail?.inventory[0]
-  const toast = message && (
-    <div className="toast" role="status">
+  const canvasToast = (
+    <div
+      className={'toast' + (message ? ' visible' : '')}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {toastText}
+    </div>
+  )
+  const modalToast = message && (
+    <div className="toast visible" role="status">
       {message}
     </div>
   )
@@ -1106,13 +1126,14 @@ export default function Dashboard() {
             void open(reconnect.current ? project : undefined, files)
         }}
       />
-      {navigation && (
-        <button
-          className="scrim"
-          onClick={() => setNavigation(false)}
-          aria-label="收起导航"
-        />
-      )}
+      <button
+        type="button"
+        className="scrim"
+        tabIndex={navigation ? 0 : -1}
+        aria-hidden={!navigation}
+        onClick={() => setNavigation(false)}
+        aria-label="收起导航"
+      />
       <CategorySidebar
         projectTitle={project.title}
         status={status}
@@ -1416,7 +1437,11 @@ export default function Dashboard() {
           </button>
         </div>
       </main>
-      <div className="chat-slot" hidden={!assistant}>
+      <div
+        className={'chat-slot' + (assistant ? ' open' : '')}
+        aria-hidden={!assistant}
+        inert={!assistant || undefined}
+      >
         <Assistant
           key={session + '-' + project.id}
           open={assistant}
@@ -1444,7 +1469,7 @@ export default function Dashboard() {
           close={() => setSettings(false)}
         />
       )}
-      {!modal && toast}
+      {!modal && canvasToast}
       {confirmSheet}
       <dialog
         ref={dialog}
@@ -2059,12 +2084,7 @@ export default function Dashboard() {
               </>
             )}
             {modal === 'delete' && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void deleteSelection(deleteReason)
-                }}
-              >
+              <form onSubmit={(e) => e.preventDefault()}>
                 <p>
                   将永久删除以下 <strong>{selected.length}</strong> 张原图文件。
                   此操作无法通过撤销恢复，删除记录将写入{' '}
@@ -2099,18 +2119,18 @@ export default function Dashboard() {
                   >
                     取消
                   </button>
-                  <button
-                    type="submit"
-                    className="btn danger-solid"
+                  <HoldConfirmButton
                     disabled={busy || !deleteReason.trim()}
+                    holdingLabel="按住确认删除…"
+                    onConfirm={() => void deleteSelection(deleteReason)}
                   >
                     <Trash2 size={15} />
-                    确认永久删除
-                  </button>
+                    按住永久删除
+                  </HoldConfirmButton>
                 </div>
               </form>
             )}
-            {toast}
+            {modalToast}
           </div>
         )}
       </dialog>

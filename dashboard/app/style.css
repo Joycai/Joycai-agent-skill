@@ -788,6 +788,11 @@ article:hover .tick,
   min-height: 0;
   position: relative;
 }
+@media (min-width: 1150px) {
+  .chat-slot:not(.open) {
+    display: none;
+  }
+}
 .assistant {
   height: 100%;
   overflow: hidden;
@@ -908,6 +913,15 @@ article:hover .tick,
   border-radius: var(--r-lg);
   margin-top: 10px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 220ms var(--spring);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
 }
 .delta {
   display: flex;
@@ -1230,9 +1244,19 @@ article:hover .tick,
   white-space: nowrap;
   flex: none;
   cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms var(--ease-out);
 }
-.consent-chip:hover {
-  color: var(--ink-1);
+@media (hover: hover) and (pointer: fine) {
+  .consent-chip:hover:not(.disabled):not(:has(input:disabled)) {
+    color: var(--ink-1);
+  }
+}
+.consent-chip:active:not(.disabled):not(:has(input:disabled)) {
+  transform: scale(0.97);
 }
 .consent-chip.active {
   background: var(--accent-tint);
@@ -1478,7 +1502,6 @@ form .tile {
   position: fixed;
   top: 64px;
   left: 50%;
-  transform: translateX(-50%);
   z-index: 90;
   background: var(--ink-1);
   color: var(--bg-canvas);
@@ -1487,11 +1510,39 @@ form .tile {
   font-size: 0.78125rem;
   font-weight: 520;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, -10px) scale(0.96);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out),
+    visibility 0s linear 180ms;
+}
+.toast.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(-50%, 0) scale(1);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 220ms var(--spring),
+    visibility 0s;
 }
 dialog .toast {
   position: static;
   transform: none;
   margin-top: 10px;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 200ms var(--spring);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
 }
 
 /* Misc Assistant Helpers */
@@ -1771,8 +1822,22 @@ dialog .toast {
     width: min(368px, 100%);
     z-index: 25;
     box-shadow: -16px 0 60px rgba(0, 0, 0, 0.2);
+    transform: translateX(100%);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform 320ms var(--ease-drawer),
+      visibility 0s linear 320ms;
   }
-  .chat-slot:not([hidden]) .assistant {
+  .chat-slot.open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      transform 320ms var(--ease-drawer),
+      visibility 0s;
+  }
+  .chat-slot.open .assistant {
     padding-bottom: max(10px, env(safe-area-inset-bottom));
   }
 }
@@ -1796,19 +1861,45 @@ dialog .toast {
     left: 0;
     width: 242px;
     z-index: 30;
-    display: none;
+    display: flex;
     box-shadow: 16px 0 50px rgba(0, 0, 0, 0.22);
+    transform: translateX(-100%);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform 320ms var(--ease-drawer),
+      visibility 0s linear 320ms;
   }
   .nav-open .rail {
-    display: flex;
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      transform 320ms var(--ease-drawer),
+      visibility 0s;
   }
-  .nav-open .scrim {
+  .scrim {
     display: block;
     position: fixed;
     inset: 0;
     z-index: 28;
     background: var(--scrim);
     backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 220ms var(--ease-out),
+      visibility 0s linear 220ms;
+  }
+  .nav-open .scrim {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      opacity 220ms var(--ease-out),
+      visibility 0s;
   }
   .desktop-rail-toggle,
   .theme-seg {
