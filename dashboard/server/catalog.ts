@@ -29,7 +29,7 @@ export function ensureCatalog(db: DatabaseSync, id: string, state: Projection) {
   }
 }
 
-const columns = `s.path,s.sample_id,s.title,s.category,s.decision,s.note,
+const columns = `s.path,s.sample_id,s.title,s.category,s.subcategory,s.decision,s.note,
     s.review_required,s.content_sha256,s.available,c.source,c.model,c.code`
 const joined = 'sample_catalog c JOIN samples s USING(project,sample_id)'
 
@@ -38,6 +38,7 @@ type Row = {
   sample_id: string
   title: string
   category: string
+  subcategory: string
   decision: Status
   note: string
   review_required: number
@@ -54,6 +55,7 @@ function sample(row: Row): Sample {
     sample_id: row.sample_id,
     title: row.title,
     category: row.category,
+    ...(row.subcategory ? { subcategory: row.subcategory } : {}),
     decision: row.decision,
     note: row.note,
     ...(row.review_required && { review_required: true }),
@@ -81,6 +83,10 @@ function filter(
   if (query.category !== null) {
     where.push('s.category=?')
     args.push(query.category)
+  }
+  if (query.subcategory !== null) {
+    where.push('s.subcategory=?')
+    args.push(query.subcategory)
   }
   if (query.decision !== null) {
     where.push('s.decision=?')
@@ -130,7 +136,9 @@ export function queryPage(
   // On ordinary scrolls and text searches, skip the samples join for both
   // the count and rows before the offset. Only hydrate the current page.
   const from =
-    query.category === null && query.decision === null
+    query.category === null &&
+    query.subcategory === null &&
+    query.decision === null
       ? 'sample_catalog c'
       : joined
   const clause = ' FROM ' + from + predicate
@@ -155,20 +163,35 @@ export function counts(db: DatabaseSync, id: string): CatalogCounts {
     byDecision: { accepted: 0, pending: 0, rejected: 0 },
   }
   const categories = new Map<string, number>()
+  const bySub = new Map<string, Map<string, number>>()
   const groups = db
     .prepare(
-      `SELECT s.category,s.decision,count(*) AS n FROM ${joined}
-    WHERE c.project=? GROUP BY s.decision,s.category`,
+      `SELECT s.category,s.subcategory,s.decision,count(*) AS n FROM ${joined}
+    WHERE c.project=? GROUP BY s.decision,s.category,s.subcategory`,
     )
     .all(id)
   for (const group of groups) {
     const n = Number(group.n)
     const category = String(group.category)
+    const subcategory = String(group.subcategory)
     result.total += n
     result.byDecision[group.decision as Status] += n
     categories.set(category, (categories.get(category) ?? 0) + n)
+    if (category && subcategory) {
+      let subMap = bySub.get(category)
+      if (!subMap) {
+        subMap = new Map()
+        bySub.set(category, subMap)
+      }
+      subMap.set(subcategory, (subMap.get(subcategory) ?? 0) + n)
+    }
   }
   result.byCategory = [...categories]
+  if (bySub.size) {
+    result.bySubcategory = Object.fromEntries(
+      [...bySub].map(([cat, subMap]) => [cat, [...subMap]]),
+    )
+  }
   return result
 }
 

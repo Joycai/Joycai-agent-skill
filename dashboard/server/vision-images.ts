@@ -42,6 +42,97 @@ export async function staticRaster(data: Buffer, signal: AbortSignal) {
   return image.autoOrient()
 }
 
+const formatMime: Record<string, string> = {
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+}
+
+export async function validateUploadBuffer(data: Buffer, signal: AbortSignal) {
+  if (data.length < 1 || data.length > maxBytes)
+    throw new SyncError('上传图片大小须在 1 字节至 32 MiB 之间。', 413)
+  const format = rasterFormat(data)
+  const image = sharp(data, { limitInputPixels: maxPixels, failOn: 'warning' })
+  const meta = await image.metadata()
+  signal.throwIfAborted()
+  if (
+    format !== meta.format ||
+    (meta.pages ?? 1) !== 1 ||
+    !meta.width ||
+    !meta.height
+  )
+    throw new SyncError('请改选有效的静态图片。')
+  return {
+    format,
+    mime: formatMime[format] ?? 'application/octet-stream',
+    width: meta.width,
+    height: meta.height,
+    bytes: data.length,
+    sha256: createHash('sha256').update(data).digest('hex'),
+  }
+}
+
+export async function thumbnailBuffer(data: Buffer, signal: AbortSignal) {
+  return thumbnail(data, signal)
+}
+
+export async function prepareReferenceImages(
+  db: DatabaseSync,
+  id: string,
+  samples: Sample[],
+  signal: AbortSignal,
+): Promise<Buffer[]> {
+  validateScope(samples, signal)
+  const buffers: Buffer[] = []
+  for (const sample of samples) {
+    buffers.push(await editSource(db, id, sample, signal))
+    signal.throwIfAborted()
+  }
+  return buffers
+}
+
+export async function encodeForTargetExtension(
+  data: Buffer,
+  targetExt: string,
+  signal: AbortSignal,
+): Promise<{ buffer: Buffer; sha256: string }> {
+  const ext = targetExt.toLowerCase()
+  const image = await staticRaster(data, signal)
+  let buffer: Buffer
+  switch (ext) {
+    case '.png':
+      buffer = await image.png().timeout({ seconds: 15 }).toBuffer()
+      break
+    case '.jpg':
+    case '.jpeg':
+      buffer = await image
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: 92 })
+        .timeout({ seconds: 15 })
+        .toBuffer()
+      break
+    case '.webp':
+      buffer = await image
+        .webp({ quality: 92 })
+        .timeout({ seconds: 15 })
+        .toBuffer()
+      break
+    case '.gif':
+      buffer = await image.gif().timeout({ seconds: 15 }).toBuffer()
+      break
+    default:
+      throw new SyncError('不支持的目标图片格式：' + targetExt)
+  }
+  signal.throwIfAborted()
+  if (buffer.length > maxBytes)
+    throw new SyncError('转换后的图片超过 32 MiB。', 413)
+  return {
+    buffer,
+    sha256: createHash('sha256').update(buffer).digest('hex'),
+  }
+}
+
 export async function editSource(
   db: DatabaseSync,
   id: string,

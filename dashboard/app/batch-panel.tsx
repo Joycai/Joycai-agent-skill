@@ -43,6 +43,10 @@ type Props = {
 }
 const modes = {
   category: ['建议分类', '按主体归入人物、风景、动物或静物。'],
+  subcategory: [
+    '建议二级分类',
+    '按人物、服装款式、姿态或场景等视觉特征给出简短二级分类。',
+  ],
   filter: ['筛选图片', '找出逆光拍摄、人物轮廓清晰的画面。'],
   decision: [
     '建议采用状态',
@@ -234,6 +238,10 @@ function Setup({
         query: query.trim(),
         mode,
         batchSize,
+        ...(mode === 'subcategory' &&
+          snapshot.query?.category && {
+            parentCategory: snapshot.query.category,
+          }),
       })
     } catch (e) {
       if (!controller.signal.aborted) setError(message(e))
@@ -309,6 +317,11 @@ function Setup({
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
+          {(mode === 'category' || mode === 'subcategory') && (
+            <small>
+              将自动附带项目已有分类作为优先参考，避免重复创建同义分类。
+            </small>
+          )}
           <small>
             每张图独立判断。结果缓存在本机
             SQLite。同一项目、模型配置和任务要求下，内容相同的图片可复用结果。关闭面板后仍会处理，修改需确认。
@@ -699,14 +712,16 @@ function Results({
           const change = sample && !stale && changed.has(sample.path)
           const value = row.decision
             ? labels[row.decision]
-            : (row.category ?? row.note)
+            : (row.category ?? row.subcategory ?? row.note)
           const before =
             sample &&
             (row.decision
               ? labels[sample.decision]
               : row.category
                 ? sample.category || '未分类'
-                : sample.note || '无备注')
+                : row.subcategory
+                  ? sample.subcategory || '未设二级分类'
+                  : sample.note || '无备注')
           return (
             <div key={row.sampleId} className="batch-row change-set">
               <div className="match">

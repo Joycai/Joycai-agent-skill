@@ -13,6 +13,7 @@ export type Sample = {
   path: string
   title: string
   category: string
+  subcategory?: string
   decision: Status
   note: string
   tile?: number
@@ -24,6 +25,7 @@ export type Meta = {
   last_operation_sha256?: string
   revision: number
   categories: string[]
+  subcategories?: Record<string, string[]>
   samples: Sample[]
 }
 export type Project = { id: string; title: string; folder: string; meta: Meta }
@@ -94,10 +96,43 @@ export function safePath(path: string) {
   )
 }
 
+function validSubcategories(
+  subcategories: unknown,
+  categories: Set<string>,
+): subcategories is Record<string, string[]> {
+  if (
+    subcategories === null ||
+    typeof subcategories !== 'object' ||
+    Array.isArray(subcategories)
+  )
+    return false
+  const proto = Object.getPrototypeOf(subcategories)
+  if (proto !== Object.prototype && proto !== null) return false
+  for (const [cat, list] of Object.entries(subcategories)) {
+    if (!categories.has(cat) || !Array.isArray(list)) return false
+    const seen = new Set<string>()
+    for (const item of list) {
+      if (
+        typeof item !== 'string' ||
+        !item.trim() ||
+        item !== item.trim() ||
+        item === uncategorized ||
+        seen.has(item)
+      )
+        return false
+      seen.add(item)
+    }
+  }
+  return true
+}
+
 export function validateMeta(meta: Meta) {
   const categories = new Set(
     Array.isArray(meta?.categories) ? meta.categories : [],
   )
+  const subOk =
+    meta?.subcategories === undefined ||
+    validSubcategories(meta.subcategories, categories)
   if (
     meta?.schema_version !== 1 ||
     !Number.isSafeInteger(meta.revision) ||
@@ -115,6 +150,7 @@ export function validateMeta(meta: Meta) {
     !meta.categories.every(
       (c) => typeof c === 'string' && c.trim() && c !== uncategorized,
     ) ||
+    !subOk ||
     !Array.isArray(meta.samples) ||
     new Set(
       meta.samples
@@ -136,7 +172,12 @@ export function validateMeta(meta: Meta) {
         typeof s.title === 'string' &&
         typeof s.note === 'string' &&
         states.includes(s.decision) &&
-        (s.category === '' || categories.has(s.category)),
+        (s.category === '' || categories.has(s.category)) &&
+        (s.subcategory === undefined ||
+          (typeof s.subcategory === 'string' &&
+            (s.subcategory === '' ||
+              (s.category !== '' &&
+                !!meta.subcategories?.[s.category]?.includes(s.subcategory))))),
     )
   )
     throw Error('meta.json 格式不受支持，已停止导入')
@@ -272,25 +313,68 @@ export async function readFolder(files: File[]) {
 export type CategoryOp =
   | { type: 'rename'; from: string; to: string }
   | { type: 'delete'; name: string }
-export type Patch = Partial<Pick<Sample, 'category' | 'note' | 'decision'>>
+  | { type: 'rename_sub'; category: string; from: string; to: string }
+  | { type: 'delete_sub'; category: string; name: string }
+export type Patch = Partial<
+  Pick<Sample, 'category' | 'subcategory' | 'note' | 'decision'>
+>
 export type Change = { path: string; patch: Patch }
+
+function cloneSubcategories(
+  sub?: Record<string, string[]>,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  if (sub) {
+    for (const [k, v] of Object.entries(sub)) out[k] = [...v]
+  }
+  return out
+}
+
 export function applyChanges(
   meta: Meta,
   changes: Change[],
   category?: string,
+  subcategory?: string,
 ): Meta {
   const updates = new Map(changes.map((c) => [c.path, c.patch]))
   const categories = new Set(meta.categories)
   if (category) categories.add(category)
+  const needsSubs =
+    meta.subcategories !== undefined ||
+    !!subcategory ||
+    changes.some((c) => !!c.patch.subcategory)
+  const subcategories = needsSubs
+    ? cloneSubcategories(meta.subcategories)
+    : undefined
+  const ensureSub = (cat: string, sub: string) => {
+    if (!subcategories || !cat || !sub) return
+    const list = (subcategories[cat] ??= [])
+    if (!list.includes(sub)) list.push(sub)
+  }
+  if (category && subcategory) ensureSub(category, subcategory)
   for (const { patch } of changes)
     if (patch.category) categories.add(patch.category)
+  const samples = meta.samples.map((s) => {
+    const patch = updates.get(s.path)
+    if (!patch) return s
+    const next: Sample = { ...s, ...patch }
+    if (
+      patch.category !== undefined &&
+      patch.category !== s.category &&
+      !('subcategory' in patch) &&
+      s.subcategory
+    ) {
+      next.subcategory = ''
+    }
+    if (patch.subcategory) ensureSub(next.category, patch.subcategory)
+    return next
+  })
   return validateMeta({
     ...meta,
     revision: meta.revision + 1,
     categories: [...categories],
-    samples: meta.samples.map((s) =>
-      updates.has(s.path) ? { ...s, ...updates.get(s.path) } : s,
-    ),
+    ...(subcategories !== undefined && { subcategories }),
+    samples,
   })
 }
 
@@ -304,10 +388,20 @@ export function renameCategory(meta: Meta, from: string, to: string): Meta {
     meta.categories.includes(next)
   )
     throw Error('请填写不重复的有效分类名')
+  let subcategories = meta.subcategories
+  if (subcategories !== undefined) {
+    const cloned = cloneSubcategories(subcategories)
+    if (Object.hasOwn(cloned, from)) {
+      cloned[next] = cloned[from]
+      delete cloned[from]
+    }
+    subcategories = cloned
+  }
   return validateMeta({
     ...meta,
     revision: meta.revision + 1,
     categories: meta.categories.map((c) => (c === from ? next : c)),
+    ...(subcategories !== undefined && { subcategories }),
     samples: meta.samples.map((s) =>
       s.category === from ? { ...s, category: next } : s,
     ),
@@ -316,12 +410,98 @@ export function renameCategory(meta: Meta, from: string, to: string): Meta {
 
 export function deleteCategory(meta: Meta, name: string): Meta {
   if (!meta.categories.includes(name)) throw Error('找不到要删除的分类')
+  let subcategories = meta.subcategories
+  if (subcategories !== undefined) {
+    const cloned = cloneSubcategories(subcategories)
+    delete cloned[name]
+    subcategories = cloned
+  }
   return validateMeta({
     ...meta,
     revision: meta.revision + 1,
     categories: meta.categories.filter((c) => c !== name),
+    ...(subcategories !== undefined && { subcategories }),
     samples: meta.samples.map((s) =>
-      s.category === name ? { ...s, category: '' } : s,
+      s.category === name
+        ? { ...s, category: '', ...(s.subcategory ? { subcategory: '' } : {}) }
+        : s,
+    ),
+  })
+}
+
+export function addSubcategory(
+  meta: Meta,
+  category: string,
+  name: string,
+): Meta {
+  const next = name.trim()
+  if (
+    !meta.categories.includes(category) ||
+    !next ||
+    next === uncategorized ||
+    meta.subcategories?.[category]?.includes(next)
+  )
+    throw Error('请填写不重复的有效子分类名')
+  const subcategories = cloneSubcategories(meta.subcategories)
+  subcategories[category] = [...(subcategories[category] ?? []), next]
+  return validateMeta({
+    ...meta,
+    revision: meta.revision + 1,
+    subcategories,
+  })
+}
+
+export function renameSubcategory(
+  meta: Meta,
+  category: string,
+  from: string,
+  to: string,
+): Meta {
+  const next = to.trim()
+  const list = meta.subcategories?.[category]
+  if (
+    !meta.categories.includes(category) ||
+    !list?.includes(from) ||
+    !next ||
+    next === uncategorized ||
+    next === from ||
+    list.includes(next)
+  )
+    throw Error('请填写不重复的有效子分类名')
+  const subcategories = cloneSubcategories(meta.subcategories)
+  subcategories[category] = list.map((item) => (item === from ? next : item))
+  return validateMeta({
+    ...meta,
+    revision: meta.revision + 1,
+    subcategories,
+    samples: meta.samples.map((s) =>
+      s.category === category && s.subcategory === from
+        ? { ...s, subcategory: next }
+        : s,
+    ),
+  })
+}
+
+export function deleteSubcategory(
+  meta: Meta,
+  category: string,
+  name: string,
+): Meta {
+  const list = meta.subcategories?.[category]
+  if (!meta.categories.includes(category) || !list?.includes(name))
+    throw Error('找不到要删除的子分类')
+  const subcategories = cloneSubcategories(meta.subcategories)
+  const remaining = list.filter((item) => item !== name)
+  if (remaining.length) subcategories[category] = remaining
+  else delete subcategories[category]
+  return validateMeta({
+    ...meta,
+    revision: meta.revision + 1,
+    subcategories,
+    samples: meta.samples.map((s) =>
+      s.category === category && s.subcategory === name
+        ? { ...s, subcategory: '' }
+        : s,
     ),
   })
 }

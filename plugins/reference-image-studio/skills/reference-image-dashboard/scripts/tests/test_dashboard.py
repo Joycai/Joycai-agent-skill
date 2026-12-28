@@ -1,5 +1,7 @@
 """Run: python3 -m unittest discover -s <this directory> -v"""
+import base64
 import contextlib
+from hashlib import sha256
 import importlib.util
 import io
 import json
@@ -7,6 +9,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import uuid
 
 SPEC = importlib.util.spec_from_file_location('dashboard', Path(__file__).resolve().parents[1] / 'dashboard.py')
 dashboard = importlib.util.module_from_spec(SPEC)
@@ -222,6 +225,115 @@ class DashboardTests(unittest.TestCase):
         dashboard.dump(self.root / '.studio/ref.json', record)
         with self.assertRaises(ValueError): dashboard.record(self.root, 'reference', '.studio/ref.json')
         self.assertEqual(path.read_bytes(), before)
+
+    def test_import_artwork_multisource_and_initial_taxonomy(self):
+        (self.root / 'inputs/a.png').write_bytes(PNG)
+        (self.root / 'inputs/b.png').write_bytes(PNG)
+        state = dashboard.sync(self.root)
+        artwork = {
+            'run': str(uuid.uuid4()),
+            'engine': 'codex',
+            'mode': 'edit',
+            'prompt': 'combine two references',
+            'png': base64.b64encode(PNG).decode('ascii'),
+            'sha256': sha256(PNG).hexdigest(),
+            'sources': ['inputs/a.png', 'inputs/b.png'],
+            'category': '角色',
+            'subcategory': '常服',
+        }
+        updated = dashboard.sync(self.root, expected_fingerprint=state['fingerprint'], artwork=artwork)
+        rel_path = f"tasks/ai-{artwork['run']}/result.png"
+        self.assertTrue((self.root / rel_path).is_file())
+        task = dashboard.load(self.root / f"tasks/ai-{artwork['run']}/task.json")
+        self.assertEqual(task['kind'], 'edit')
+        self.assertEqual(
+            task['steps'][0]['inputs'],
+            [
+                {'path': 'inputs/a.png', 'role': 'source', 'sent': True},
+                {'path': 'inputs/b.png', 'role': 'reference', 'sent': True},
+            ],
+        )
+        sample = next(s for s in updated['meta']['samples'] if s['path'] == rel_path)
+        self.assertEqual(sample['category'], '角色')
+        self.assertEqual(sample['subcategory'], '常服')
+        self.assertEqual(updated['meta']['subcategories'], {'角色': ['常服']})
+
+    def test_import_file_and_validations(self):
+        state = dashboard.sync(self.root)
+        spec = {
+            'directory': 'references',
+            'filename': 'hero.png',
+            'bytes': base64.b64encode(PNG).decode('ascii'),
+            'sha256': sha256(PNG).hexdigest(),
+            'title': '主角立绘',
+            'category': '角色',
+            'subcategory': '立绘',
+            'decision': 'accepted',
+            'note': 'imported',
+        }
+        updated = dashboard.sync(self.root, expected_fingerprint=state['fingerprint'], file_import=spec)
+        self.assertTrue((self.root / 'references/hero.png').is_file())
+        project, _ = dashboard.read_project(self.root)
+        self.assertEqual(project['references'][0]['path'], 'references/hero.png')
+        sample = next(s for s in updated['meta']['samples'] if s['path'] == 'references/hero.png')
+        self.assertEqual(sample['title'], '主角立绘')
+        self.assertEqual(sample['category'], '角色')
+        self.assertEqual(sample['subcategory'], '立绘')
+        self.assertEqual(sample['decision'], 'accepted')
+        self.assertEqual(sample['note'], 'imported')
+
+        # Collision rejected
+        with self.assertRaises(dashboard.studio_meta.Conflict):
+            dashboard.sync(self.root, expected_fingerprint=updated['fingerprint'], file_import=spec)
+        # Traversal rejected
+        with self.assertRaises(ValueError):
+            dashboard.sync(self.root, expected_fingerprint=updated['fingerprint'],
+                           file_import=dict(spec, filename='../escape.png'))
+        # Invalid magic rejected
+        bad_bytes = b'not-a-png'
+        with self.assertRaises(ValueError):
+            dashboard.sync(self.root, expected_fingerprint=updated['fingerprint'],
+                           file_import=dict(spec, filename='bad.png',
+                                            bytes=base64.b64encode(bad_bytes).decode('ascii'),
+                                            sha256=sha256(bad_bytes).hexdigest()))
+
+    def test_replace_file_backup_audit_and_stale_guard(self):
+        target = self.root / 'references/old.png'
+        target.write_bytes(PNG)
+        new_png = PNG + b'\x00'
+        old_sha = sha256(PNG).hexdigest()
+        new_sha = sha256(new_png).hexdigest()
+        state = dashboard.sync(self.root)
+
+        # Stale target hash rejected
+        with self.assertRaises(dashboard.studio_meta.Conflict):
+            dashboard.sync(self.root, expected_fingerprint=state['fingerprint'], replacement={
+                'path': 'references/old.png',
+                'expected_target_sha256': '0' * 64,
+                'bytes': base64.b64encode(new_png).decode('ascii'),
+                'sha256': new_sha,
+                'reason': 'replace stale check',
+            })
+
+        updated = dashboard.sync(self.root, expected_fingerprint=state['fingerprint'], replacement={
+            'path': 'references/old.png',
+            'expected_target_sha256': old_sha,
+            'bytes': base64.b64encode(new_png).decode('ascii'),
+            'sha256': new_sha,
+            'reason': 'update illustration',
+        })
+        self.assertEqual(target.read_bytes(), new_png)
+        sample = next(s for s in updated['meta']['samples'] if s['path'] == 'references/old.png')
+        self.assertEqual(sample['content_sha256'], new_sha)
+        self.assertNotIn('review_required', sample)
+
+        audit = dashboard.load(self.root / '.studio/replace-audit.json')
+        self.assertEqual(len(audit), 1)
+        self.assertEqual(audit[0]['path'], 'references/old.png')
+        self.assertEqual(audit[0]['old_sha256'], old_sha)
+        self.assertEqual(audit[0]['new_sha256'], new_sha)
+        self.assertEqual(audit[0]['reason'], 'update illustration')
+        self.assertEqual((self.root / audit[0]['backup']).read_bytes(), PNG)
 
 
 if __name__ == '__main__': unittest.main()

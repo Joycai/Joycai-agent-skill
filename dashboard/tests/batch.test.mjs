@@ -102,7 +102,7 @@ async function fixture(t, n = 5, total = n) {
         !raw.includes(scope[0]),
     )
     const content =
-      (await reply?.(requests.length, images)) ??
+      (await reply?.(requests.length, images, messages)) ??
       JSON.stringify(
         images.map((_, i) => ({
           id: i + 1,
@@ -354,6 +354,52 @@ test('129 different sources pass the conversation limit, with a final singleton 
   assert.equal(cached.cached, 129)
   assert.equal(cached.calls, 0)
   assert.equal(requests.length, 17)
+})
+
+test('subcategory mode forwards knownCategories/knownSubcategories/parentCategory hints in system prompt', async (t) => {
+  const { db, id, sync, launch, act, wait, setReply, scope } = await fixture(t, 2)
+  const initial = await sync('open')
+  const seeded = await sync('apply', {
+    operation_id: crypto.randomUUID(),
+    base_revision: initial.meta.revision,
+    fingerprint: initial.fingerprint,
+    categories: ['角色'],
+    subcategories: { 角色: ['主角', '配角'] },
+    changes: initial.meta.samples.map((s) => ({
+      path: s.path,
+      patch: { category: '角色' },
+    })),
+  })
+  const prompts = []
+  setReply((_n, images, messages) => {
+    prompts.push(messages[0].content)
+    return JSON.stringify(
+      images.map((_, i) => ({
+        id: i + 1,
+        description: '主角色立绘',
+        subcategory: '主角',
+      })),
+    )
+  })
+  const { job } = await launch({
+    mode: 'subcategory',
+    scope,
+    revision: seeded.meta.revision,
+    fingerprint: seeded.fingerprint,
+    parentCategory: '角色',
+    knownCategories: ['角色', '场景'],
+    knownSubcategories: { 角色: ['主角', '配角'] },
+  })
+  await wait()
+  assert.equal(prompts.length, 1)
+  assert.ok(prompts[0].includes('角色'))
+  assert.ok(prompts[0].includes('主角'))
+  assert.ok(prompts[0].includes('配角'))
+  const report = await act('report', job)
+  assert.equal(report.changes.length, 2)
+  assert.ok(report.changes.every((c) => c.patch.subcategory === '主角'))
+  const saved = await approve(db, report.proposal)
+  assert.ok(saved.meta.samples.every((s) => s.subcategory === '主角'))
 })
 
 if (process.env.FRAMEBASE_TEST_LARGE === '1') {

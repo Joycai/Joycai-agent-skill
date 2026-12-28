@@ -1,4 +1,4 @@
-import type { AgentEvent, RunInput } from './agent'
+import type { AgentEvent, AttachmentRef, RunInput } from './agent'
 import type { CatalogCounts, CatalogPage, CatalogQuery } from './catalog'
 import {
   type Meta,
@@ -129,6 +129,8 @@ export function difference(before: Meta, after: Meta): Change[] {
     const patch: Patch = {}
     if (old.decision !== sample.decision) patch.decision = sample.decision
     if (old.category !== sample.category) patch.category = sample.category
+    if ((old.subcategory ?? '') !== (sample.subcategory ?? ''))
+      patch.subcategory = sample.subcategory ?? ''
     if (old.note !== sample.note) patch.note = sample.note
     if (Object.keys(patch).length) changes.push({ path: sample.path, patch })
   }
@@ -170,4 +172,27 @@ export async function askAgent(
   } finally {
     await reader.cancel().catch(() => {})
   }
+}
+
+export async function uploadAttachment(
+  projectId: string,
+  thread: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<AttachmentRef> {
+  const form = new FormData()
+  form.append('project', projectId)
+  form.append('thread', thread)
+  form.append('file', file)
+  const res = await fetch('/api/sync', {
+    method: 'POST',
+    signal,
+    headers: { 'X-Framebase': '1' },
+    body: form,
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw Error(data?.message ?? '图片上传失败，请检查格式和大小。')
+  }
+  return res.json()
 }

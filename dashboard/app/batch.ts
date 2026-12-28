@@ -2,10 +2,17 @@ import type { Change, Status } from './library'
 import type { Proposal } from './agent'
 
 export const batchLimit = 10000
-export type BatchMode = 'category' | 'filter' | 'decision' | 'note' | 'describe'
+export type BatchMode =
+  | 'category'
+  | 'subcategory'
+  | 'filter'
+  | 'decision'
+  | 'note'
+  | 'describe'
 export type BatchResult = {
   description: string
   category?: string
+  subcategory?: string
   match?: boolean
   decision?: Status
   note?: string
@@ -27,6 +34,9 @@ export type BatchStart = BatchTarget & {
   query: string
   mode: BatchMode
   batchSize: number
+  parentCategory?: string
+  knownCategories?: string[]
+  knownSubcategories?: Record<string, string[]>
 }
 export type BatchRequest =
   | BatchStart
@@ -56,6 +66,9 @@ export type BatchSummary = BatchTarget & {
   calls: number
   tokens: number
   error?: string
+  parentCategory?: string
+  knownCategories?: string[]
+  knownSubcategories?: Record<string, string[]>
 }
 export type BatchReport = {
   changedIds?: string[]

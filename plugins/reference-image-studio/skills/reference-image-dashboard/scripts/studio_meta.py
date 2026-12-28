@@ -130,6 +130,18 @@ def _validate(root, meta):
             or not all(isinstance(c, str) and c.strip() and c != '未分类' for c in categories)
             or len(set(categories)) != len(categories)):
         raise ValueError('Invalid or duplicate meta categories')
+    subcategories = None
+    if 'subcategories' in meta:
+        subcategories = meta['subcategories']
+        if not isinstance(subcategories, dict):
+            raise ValueError('Invalid meta subcategories')
+        for parent, children in subcategories.items():
+            if parent not in categories:
+                raise ValueError('Unknown subcategory parent category: ' + str(parent))
+            if (not isinstance(children, list)
+                    or not all(isinstance(c, str) and c and c == c.strip() and c != '未分类' for c in children)
+                    or len(set(children)) != len(children)):
+                raise ValueError('Invalid or duplicate meta subcategories for: ' + parent)
     if not isinstance(meta.get('samples'), list):
         raise ValueError('Expected meta.samples array')
     ids, paths = set(), set()
@@ -150,6 +162,16 @@ def _validate(root, meta):
             raise ValueError('Sample title and note must be strings: ' + path)
         if sample.get('category') != '' and sample.get('category') not in categories:
             raise ValueError('Unknown sample category: ' + path)
+        if 'subcategory' in sample:
+            sub = sample['subcategory']
+            if not isinstance(sub, str):
+                raise ValueError('Sample subcategory must be a string: ' + path)
+            if sub != '':
+                if not sample.get('category'):
+                    raise ValueError('Sample subcategory requires a category: ' + path)
+                allowed_subs = (subcategories or {}).get(sample['category'], [])
+                if sub not in allowed_subs:
+                    raise ValueError('Unknown sample subcategory: ' + path)
         if sample.get('decision') not in ('pending', 'accepted', 'rejected'):
             raise ValueError('Invalid sample decision: ' + path)
         if 'content_sha256' in sample and (not isinstance(sample['content_sha256'], str)
@@ -246,7 +268,7 @@ def inspect(root, inventory, source):
 
 def _apply(root, state, inventory, request):
     if not isinstance(request, dict) or set(request) - {
-            'operation_id', 'base_revision', 'fingerprint', 'changes', 'categories', 'category_op'}:
+            'operation_id', 'base_revision', 'fingerprint', 'changes', 'categories', 'subcategories', 'category_op'}:
         raise ValueError('Invalid meta request fields')
     op = _key(request.get('operation_id'), 'operation_id')
     if not _valid_revision(request.get('base_revision')) or not isinstance(request.get('fingerprint'), str):
@@ -285,6 +307,8 @@ def _apply(root, state, inventory, request):
                 raise ValueError('Invalid or duplicate target category: ' + dst)
             idx = meta['categories'].index(src)
             meta['categories'][idx] = dst
+            if isinstance(meta.get('subcategories'), dict) and src in meta['subcategories']:
+                meta['subcategories'][dst] = meta['subcategories'].pop(src)
             for sample in meta['samples']:
                 if sample['category'] == src:
                     sample['category'] = dst
@@ -297,13 +321,59 @@ def _apply(root, state, inventory, request):
             if name not in meta['categories']:
                 raise ValueError('Category not found: ' + name)
             meta['categories'].remove(name)
+            if isinstance(meta.get('subcategories'), dict):
+                meta['subcategories'].pop(name, None)
             for sample in meta['samples']:
                 if sample['category'] == name:
                     sample['category'] = ''
+                    sample.pop('subcategory', None)
+        elif kind == 'rename_sub':
+            if set(cat_op) != {'type', 'category', 'from', 'to'}:
+                raise ValueError('Invalid rename_sub category_op fields')
+            parent, src, dst = cat_op['category'], cat_op['from'], cat_op['to']
+            if (not isinstance(parent, str) or not parent or parent != parent.strip()
+                    or not isinstance(src, str) or not src or src != src.strip()
+                    or not isinstance(dst, str) or not dst or dst != dst.strip()):
+                raise ValueError('Invalid subcategory rename values')
+            if parent not in meta['categories']:
+                raise ValueError('Category not found: ' + parent)
+            subs = meta.get('subcategories') if isinstance(meta.get('subcategories'), dict) else {}
+            parent_subs = subs.get(parent, [])
+            if src not in parent_subs:
+                raise ValueError('Subcategory not found: ' + src)
+            if dst == '未分类' or dst == src or dst in parent_subs:
+                raise ValueError('Invalid or duplicate target subcategory: ' + dst)
+            idx = parent_subs.index(src)
+            parent_subs[idx] = dst
+            for sample in meta['samples']:
+                if sample['category'] == parent and sample.get('subcategory') == src:
+                    sample['subcategory'] = dst
+        elif kind == 'delete_sub':
+            if set(cat_op) != {'type', 'category', 'name'}:
+                raise ValueError('Invalid delete_sub category_op fields')
+            parent, name = cat_op['category'], cat_op['name']
+            if (not isinstance(parent, str) or not parent or parent != parent.strip()
+                    or not isinstance(name, str) or not name or name != name.strip()):
+                raise ValueError('Invalid subcategory delete values')
+            if parent not in meta['categories']:
+                raise ValueError('Category not found: ' + parent)
+            subs = meta.get('subcategories') if isinstance(meta.get('subcategories'), dict) else {}
+            parent_subs = subs.get(parent, [])
+            if name not in parent_subs:
+                raise ValueError('Subcategory not found: ' + name)
+            parent_subs.remove(name)
+            if not parent_subs:
+                subs.pop(parent, None)
+            for sample in meta['samples']:
+                if sample['category'] == parent and sample.get('subcategory') == name:
+                    sample.pop('subcategory', None)
         else:
             raise ValueError('Unsupported category_op')
-    elif 'categories' in request:
-        meta['categories'] = request['categories']
+    else:
+        if 'categories' in request:
+            meta['categories'] = request['categories']
+        if 'subcategories' in request:
+            meta['subcategories'] = request['subcategories']
     seen = set()
     is_undo = bool(scanner.get() and scanner.get().undo)
     for change in request['changes']:
@@ -311,7 +381,8 @@ def _apply(root, state, inventory, request):
             raise ValueError('Expected change with path and patch')
         path, patch = change['path'], change['patch']
         allow_inactive_undo = (
-            is_undo and isinstance(patch, dict) and set(patch) == {'category'}
+            is_undo and isinstance(patch, dict) and bool(patch)
+            and set(patch) <= {'category', 'subcategory'}
         )
         if not isinstance(path, str) or path in seen or (
             path not in (by_path if allow_inactive_undo else active)
@@ -319,13 +390,33 @@ def _apply(root, state, inventory, request):
             raise ValueError('Missing, inactive or duplicate change target: ' + str(path))
         seen.add(path)
         # Only the app's server-side inverse may restore a cleared review flag.
-        fields = {'category', 'decision', 'note'}
+        fields = {'category', 'decision', 'note', 'subcategory'}
         if (is_undo and isinstance(patch, dict)
                 and 'decision' in patch and patch.get('review_required') is True):
             fields.add('review_required')
         if not isinstance(patch, dict) or not patch or set(patch) - fields:
-            raise ValueError('Expected only category, decision or note: ' + path)
+            raise ValueError('Expected only category, subcategory, decision or note: ' + path)
+        old_category = by_path[path]['category']
         by_path[path].update(patch)
+        if 'category' in patch and patch['category'] != old_category and 'subcategory' not in patch:
+            by_path[path].pop('subcategory', None)
+        if 'subcategory' in patch:
+            sub_val = patch['subcategory']
+            if not isinstance(sub_val, str):
+                raise ValueError('Sample subcategory must be a string: ' + path)
+            if sub_val == '':
+                by_path[path].pop('subcategory', None)
+            else:
+                if sub_val != sub_val.strip() or sub_val == '未分类':
+                    raise ValueError('Invalid sample subcategory: ' + sub_val)
+                effective_cat = by_path[path]['category']
+                if not effective_cat:
+                    raise ValueError('Sample subcategory requires a category: ' + path)
+                if 'subcategories' not in request:
+                    subs = meta.setdefault('subcategories', {})
+                    parent_subs = subs.setdefault(effective_cat, [])
+                    if sub_val not in parent_subs:
+                        parent_subs.append(sub_val)
         if 'decision' in patch and 'review_required' not in patch:
             by_path[path].pop('review_required', None)
     if meta == before:

@@ -26,11 +26,16 @@ import {
   MessagesSquare,
   Layers,
   RefreshCw,
+  Paperclip,
+  Upload,
+  ArrowLeftRight,
+  Wand2,
 } from 'lucide-react'
+import './assistant-ext.css'
 import BatchPanel from './batch-panel'
 import { Sample, Meta, Change, propose, labels, previewUrl } from './library'
 
-import { askAgent, live, type Snapshot } from './sync'
+import { askAgent, live, uploadAttachment, type Snapshot } from './sync'
 import type { CatalogScope } from './catalog'
 import { readTargets, useAssistantRows } from './use-assistant-rows'
 import type { ProviderState } from './providers'
@@ -52,7 +57,18 @@ import {
   type RunKey,
   type Proposal,
   type Deletion,
+  type AttachmentRef,
+  type ImagePlan,
+  type ImportProposal,
+  type ReplaceProposal,
 } from './agent'
+
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+])
 
 const LOCAL_CLI_PREFS_KEY = 'framebase.localCliPrefs'
 const CUSTOM_MODEL_VALUE = '__custom__'
@@ -258,6 +274,11 @@ type Turn = {
   text: string
   changes: Change[]
   deletions?: Deletion[]
+  attachments?: AttachmentRef[]
+  imagePlan?: ImagePlan
+  imports?: ImportProposal[]
+  replacements?: ReplaceProposal[]
+  planRunning?: boolean
   rev: number
   result?: string
   previous: Map<string, Sample>
@@ -295,11 +316,18 @@ const tools: Record<string, string> = {
   edit: '本机代理正在修改图片',
   list_samples: '查看样本',
   get_sample: '读取样本',
+  list_categories: '查看分类',
+  search_samples: '检索样本',
+  inspect_images: '查看样本画面',
   summarize: '统计样本',
   select_samples: '筛选样本',
   propose_category: '整理分类',
+  propose_subcategory: '整理二级分类',
   propose_note: '拟定备注',
   propose_decision: '整理采用状态',
+  propose_generate_image: '拟定生图方案',
+  propose_import_attachment: '拟定导入图片',
+  propose_replace_sample: '拟定替换图片',
   propose_delete: '拟定删除样本',
 }
 const visualPrompts = [
@@ -486,37 +514,242 @@ function Deltas({ turn, snapshot }: { turn: Turn; snapshot: Snapshot | null }) {
             <div className="change-set" key={path}>
               {old && <strong>{old.title}</strong>}
               <small>{path}</small>
-              {(['category', 'decision', 'note'] as const).map((field) => {
-                const value = patch[field]
-                if (value === undefined) return null
-                const display = (s: string) =>
-                  field === 'decision'
-                    ? labels[s as Sample['decision']]
-                    : s || (field === 'category' ? '未分类' : '无备注')
-                return (
-                  <div key={field} className="delta">
-                    <small>
-                      {
-                        { category: '分类', decision: '采用', note: '备注' }[
-                          field
-                        ]
-                      }
-                    </small>
-                    {old && (
-                      <>
-                        <span>{display(old[field])}</span>
-                        <ArrowRight size={13} />
-                      </>
-                    )}
-                    <b>{display(value)}</b>
-                  </div>
-                )
-              })}
+              {(['category', 'subcategory', 'decision', 'note'] as const).map(
+                (field) => {
+                  const value = patch[field]
+                  if (value === undefined) return null
+                  const display = (s: string) =>
+                    field === 'decision'
+                      ? labels[s as Sample['decision']]
+                      : s ||
+                        (field === 'category'
+                          ? '未分类'
+                          : field === 'subcategory'
+                            ? '无二级分类'
+                            : '无备注')
+                  return (
+                    <div key={field} className="delta">
+                      <small>
+                        {
+                          {
+                            category: '分类',
+                            subcategory: '二级分类',
+                            decision: '采用',
+                            note: '备注',
+                          }[field]
+                        }
+                      </small>
+                      {old && (
+                        <>
+                          <span>{display(old[field] ?? '')}</span>
+                          <ArrowRight size={13} />
+                        </>
+                      )}
+                      <b>{display(value)}</b>
+                    </div>
+                  )
+                },
+              )}
             </div>
           )
         })
       )}
     </>
+  )
+}
+
+function ImagePlanCard({
+  plan,
+  turn,
+  snapshot,
+  localStatus,
+  defaultEngine,
+  localPrefs,
+  disabled,
+  expired,
+  onCancel,
+  onExecute,
+}: {
+  plan: ImagePlan
+  turn: Turn
+  snapshot: Snapshot | null
+  localStatus?: LocalStatus
+  defaultEngine?: Engine
+  localPrefs: LocalCliPrefs
+  disabled: boolean
+  expired: boolean
+  onCancel: () => void
+  onExecute: (
+    engine: Engine,
+    stamp: string,
+    model?: string,
+    effort?: LocalEffort,
+  ) => Promise<void>
+}) {
+  const initialEngine: Engine =
+    defaultEngine && localStatus?.[defaultEngine]
+      ? defaultEngine
+      : localStatus?.agy
+        ? 'agy'
+        : localStatus?.codex
+          ? 'codex'
+          : (defaultEngine ?? 'agy')
+  const [engine, setEngine] = useState<Engine>(initialEngine)
+  const [engineTouched, setEngineTouched] = useState(false)
+  const [model, setModel] = useState<string>(
+    localPrefs.models[initialEngine] ?? '',
+  )
+  const [effort, setEffort] = useState<LocalEffort | ''>(
+    localPrefs.efforts[initialEngine] ?? '',
+  )
+  useEffect(() => {
+    if (engineTouched || localStatus?.[engine]) return
+    const next: Engine | undefined =
+      defaultEngine && localStatus?.[defaultEngine]
+        ? defaultEngine
+        : localStatus?.agy
+          ? 'agy'
+          : localStatus?.codex
+            ? 'codex'
+            : undefined
+    if (next && next !== engine) {
+      setEngine(next)
+      setModel(localPrefs.models[next] ?? '')
+      setEffort(localPrefs.efforts[next] ?? '')
+    }
+  }, [localStatus, defaultEngine, engine, engineTouched, localPrefs])
+  const stamp = localStatus?.[engine]
+  const invalidModel = !!model.trim() && !localModelPattern.test(model.trim())
+  const modeLabel =
+    plan.mode === 'edit'
+      ? '改图'
+      : plan.referencePaths.length > 0
+        ? '基于参考图生成'
+        : '文生图'
+  return (
+    <div className="plan-card">
+      <div className="plan-card-head">
+        <Wand2 size={14} />
+        <strong>生图方案</strong>
+        <span className="plan-badge">{modeLabel}</span>
+        {plan.targetCategory && (
+          <span className="plan-badge">
+            {plan.targetCategory}
+            {plan.targetSubcategory ? ' / ' + plan.targetSubcategory : ''}
+          </span>
+        )}
+      </div>
+      <p className="plan-prompt">{plan.prompt}</p>
+      {plan.referencePaths.length > 0 && (
+        <div className="plan-refs" aria-label="参考图">
+          {plan.referencePaths.map((p) => {
+            const url =
+              turn.urls?.get(p) ??
+              snapshot?.inventory.find((item) => item.path === p)?.url
+            return url ? (
+              <img
+                key={p}
+                src={previewUrl(url)}
+                alt={p}
+                title={p}
+                loading="lazy"
+              />
+            ) : (
+              <small key={p} title={p}>
+                缺图
+              </small>
+            )
+          })}
+        </div>
+      )}
+      {!turn.result && !expired && (
+        <>
+          <div className="plan-engine-row">
+            <select
+              className="local-select"
+              aria-label="生图引擎"
+              disabled={disabled || turn.planRunning}
+              value={engine}
+              onChange={(e) => {
+                const next = e.target.value as Engine
+                setEngineTouched(true)
+                setEngine(next)
+                setModel(localPrefs.models[next] ?? '')
+                setEffort(localPrefs.efforts[next] ?? '')
+              }}
+            >
+              {(Object.keys(engines) as Engine[]).map((k) => (
+                <option key={k} value={k}>
+                  {engines[k]}
+                  {localStatus && !localStatus[k] ? '（未安装）' : ''}
+                </option>
+              ))}
+            </select>
+            <select
+              className="local-select local-effort"
+              aria-label="生图思考强度"
+              disabled={disabled || turn.planRunning}
+              value={effort}
+              onChange={(e) => setEffort(e.target.value as LocalEffort | '')}
+            >
+              <option value="">强度：默认</option>
+              {engineEfforts[engine].map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  强度：{localEffortLabels[lvl]}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              className="local-input"
+              aria-label="生图模型（可选）"
+              placeholder="CLI 默认模型"
+              disabled={disabled || turn.planRunning}
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+            />
+          </div>
+          {!stamp && (
+            <small className="dock-warn" role="status">
+              未检测到 {engines[engine]} CLI，请先安装并登录。
+            </small>
+          )}
+          {invalidModel && (
+            <small className="dock-warn" role="alert">
+              模型 ID 仅支持字母、数字及 . _ : / -，且不能以 - 开头。
+            </small>
+          )}
+          <div className="plan-actions">
+            <button
+              className="btn"
+              disabled={disabled || turn.planRunning}
+              onClick={onCancel}
+            >
+              取消
+            </button>
+            <button
+              className="btn primary"
+              disabled={disabled || !stamp || invalidModel || turn.planRunning}
+              onClick={() =>
+                void onExecute(
+                  engine,
+                  stamp!,
+                  model.trim() || undefined,
+                  effort || undefined,
+                )
+              }
+            >
+              {turn.planRunning ? '生成中…' : '确认生成'}
+            </button>
+          </div>
+        </>
+      )}
+      {turn.result ? (
+        <small>{turn.result}</small>
+      ) : expired ? (
+        <small>提案已失效，请重新发送。</small>
+      ) : null}
+    </div>
   )
 }
 
@@ -666,6 +899,11 @@ export default function Assistant({
   const media = generate || editImage
   const [consent, setConsent] = useState('')
   const [visionConsent, setVisionConsent] = useState('')
+  const [attachments, setAttachments] = useState<AttachmentRef[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   const [running, setRunning] = useState(false)
   const [batch, setBatch] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
@@ -681,7 +919,13 @@ export default function Assistant({
     : undefined
   const provider = providers?.providers.find((p) => p.id === model?.providerId)
   const route = model && provider
-  const count = generate ? 0 : (catalog?.count ?? scope.length)
+  const count = generate
+    ? selected
+      ? (catalog?.count ?? scope.length)
+      : 0
+    : (catalog?.count ?? scope.length)
+  const hasAttachments = attachments.length > 0
+  const attachmentKey = attachments.map((a) => a.uploadId).join(',')
   const modelEndpoint =
     provider && model
       ? resolveProtocolEndpoint(provider, model.protocol, model.model)
@@ -692,7 +936,7 @@ export default function Assistant({
   // Large selections can only run in the batch panel. Never stringify
   // thousands of paths while the user types in the conversation composer.
   const disclosure =
-    local && stamp && count <= 100
+    local && stamp && (media ? count <= visionLimit : count <= 100)
       ? JSON.stringify([
           local,
           stamp,
@@ -701,7 +945,8 @@ export default function Assistant({
           localEffort,
           snapshot?.id,
           snapshot?.fingerprint,
-          generate ? null : (catalog ?? scope.map((s) => s.sample_id)),
+          generate && !count ? null : (catalog ?? scope.map((s) => s.sample_id)),
+          attachmentKey,
         ])
       : route && count <= 100
         ? JSON.stringify([
@@ -716,6 +961,7 @@ export default function Assistant({
             meta.revision,
             selected,
             catalog ?? scope.map((s) => s.sample_id),
+            attachmentKey,
           ])
         : ''
   const notes = !media && !!disclosure && disclosure === consent
@@ -724,17 +970,19 @@ export default function Assistant({
     (!!local || !!effectiveVision) &&
     disclosure === visionConsent &&
     !!disclosure &&
-    count > 0 &&
-    count <= visionLimit
+    ((count > 0 && count <= 100) || hasAttachments)
   const scopeName = selected ? '已选样本' : '当前视图'
   const targets = useAssistantRows(
     snapshot,
-    open && !batch && (vision || (editImage && selected && count === 1))
+    open &&
+      !batch &&
+      ((vision && count <= visionLimit) ||
+        (media && selected && count > 0 && count <= visionLimit))
       ? catalog
       : undefined,
   )
   const preview =
-    vision && !turns.length
+    vision && count <= visionLimit && !turns.length
       ? (targets.data?.samples ?? (catalog ? [] : scope)).map((sample) => ({
           sample,
           url: (targets.data?.inventory ?? snapshot?.inventory)?.find(
@@ -745,14 +993,26 @@ export default function Assistant({
   const disabled =
     busy ||
     running ||
-    (!generate && !count) ||
-    (!!(local || route) && count > 100) ||
-    (editImage && (!selected || count !== 1))
+    uploading ||
+    (!generate && !count && !hasAttachments) ||
+    (generate && count > visionLimit) ||
+    (!!(local || route) && !media && count > 100) ||
+    (editImage && (!selected || count < 1 || count > visionLimit))
   const permission = JSON.stringify([disclosure, vision, notes])
   const sendDisabled =
     disabled ||
     localModelInvalid ||
-    !!((vision || editImage) && catalog && !targets.data) ||
+    !!(
+      ((vision && count <= visionLimit) || (media && count > 0)) &&
+      catalog &&
+      !targets.data
+    ) ||
+    !!(
+      !local &&
+      route &&
+      hasAttachments &&
+      (!effectiveVision || !vision)
+    ) ||
     !!(local && (!stamp || authorization !== permission))
   const last = turns.at(-1)
   const pending = last?.proposal && !last.result ? last.proposal : undefined
@@ -806,8 +1066,85 @@ export default function Assistant({
       t.map((turn, i) => (i === t.length - 1 ? { ...turn, ...patch } : turn)),
     )
   }
+  function updateAt(index: number, patch: Partial<Turn>) {
+    setTurns((t) =>
+      t.map((turn, i) => (i === index ? { ...turn, ...patch } : turn)),
+    )
+  }
+  async function addFiles(files: FileList | File[]) {
+    if (!snapshot?.initialized || media || running || busy) return
+    const valid = Array.from(files).filter((f) =>
+      ALLOWED_IMAGE_TYPES.has(f.type),
+    )
+    if (!valid.length) {
+      setUploadError('仅支持 PNG、JPEG、WebP 或 GIF 图片。')
+      return
+    }
+    const remaining = visionLimit - attachments.length
+    if (remaining <= 0) {
+      setUploadError(`最多添加 ${visionLimit} 张附件图片。`)
+      return
+    }
+    setUploadError(
+      valid.length > remaining
+        ? `最多添加 ${visionLimit} 张附件图片，已忽略多余文件。`
+        : '',
+    )
+    const toUpload = valid.slice(0, remaining)
+    thread.current ||= crypto.randomUUID()
+    setUploading(true)
+    try {
+      for (const file of toUpload) {
+        const ref = await uploadAttachment(snapshot.id, thread.current, file)
+        setAttachments((prev) => [...prev, ref])
+      }
+    } catch (e) {
+      setUploadError(e instanceof Error ? e.message : '图片上传失败。')
+    } finally {
+      setUploading(false)
+    }
+  }
+  function removeAttachment(uploadId: string) {
+    setAttachments((prev) => prev.filter((a) => a.uploadId !== uploadId))
+    if (snapshot?.id && thread.current)
+      void live('discardUpload', {
+        uploadId,
+        project: snapshot.id,
+        thread: thread.current,
+      }).catch(() => null)
+  }
+  function handlePaste(e: React.ClipboardEvent) {
+    if (!snapshot?.initialized || media) return
+    const items = e.clipboardData?.items
+    if (!items) return
+    const files: File[] = []
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) files.push(file)
+      }
+    }
+    if (files.length) {
+      e.preventDefault()
+      void addFiles(files)
+    }
+  }
   function clear() {
     stop()
+    if (snapshot?.id && thread.current) {
+      for (const a of attachments) {
+        void live('discardUpload', {
+          uploadId: a.uploadId,
+          project: snapshot.id,
+          thread: thread.current,
+        }).catch(() => null)
+      }
+    }
+    setAttachments([])
+    setUploadError('')
+    setUploading(false)
+    setDragging(false)
     setTurns([])
     setConsent('')
     setVisionConsent('')
@@ -883,6 +1220,22 @@ export default function Assistant({
       ])
       return
     }
+    const turnAttachments = [...attachments]
+    const sentAttachments = turnAttachments.length
+      ? turnAttachments.map(
+          ({ uploadId, sha256, name, width, height, bytes, mime }) => ({
+            uploadId,
+            sha256,
+            ...(name ? { name } : {}),
+            ...(width ? { width } : {}),
+            ...(height ? { height } : {}),
+            ...(bytes ? { bytes } : {}),
+            ...(mime ? { mime } : {}),
+          }),
+        )
+      : undefined
+    setAttachments([])
+    setUploadError('')
     setAuthorization('')
     thread.current ||= crypto.randomUUID()
     const key = {
@@ -899,6 +1252,7 @@ export default function Assistant({
       ...t,
       {
         ...base,
+        attachments: turnAttachments.length ? turnAttachments : undefined,
         text: '',
         changes: [],
         status: '连接中…',
@@ -908,12 +1262,23 @@ export default function Assistant({
             (localEffort ? ' · 强度' + localEffortLabels[localEffort] : '') +
             ' · ' +
             (generate
-              ? '生成图片'
+              ? count > 0
+                ? `参考图生成 (${count})`
+                : '生成图片'
               : editImage
-                ? '修改图片'
+                ? count > 1
+                  ? `修改图片 (${count} 图参考)`
+                  : '修改图片'
                 : count +
                   ' 张' +
-                  (vision ? ' · 附缩略图' : '') +
+                  (vision
+                    ? count > visionLimit
+                      ? ' · 分批看图'
+                      : ' · 附缩略图'
+                    : '') +
+                  (turnAttachments.length
+                    ? ` · 附件 ${turnAttachments.length}`
+                    : '') +
                   (notes ? ' · 含备注' : ''))
           : provider!.name +
             ' · ' +
@@ -921,7 +1286,14 @@ export default function Assistant({
             ' · ' +
             count +
             ' 张' +
-            (vision ? ' · 视觉分析' : '') +
+            (vision
+              ? count > visionLimit
+                ? ' · 分批视觉分析'
+                : ' · 视觉分析'
+              : '') +
+            (turnAttachments.length
+              ? ` · 附件 ${turnAttachments.length}`
+              : '') +
             (notes ? ' · 含备注' : ''),
       },
     ])
@@ -930,17 +1302,20 @@ export default function Assistant({
     let proposal: Proposal | undefined
     let changes: Change[] = []
     let deletions: Deletion[] | undefined
+    let imagePlan: ImagePlan | undefined
+    let imports: ImportProposal[] | undefined
+    let replacements: ReplaceProposal[] | undefined
     let matches: string[] | undefined
     let descriptions: string[] | undefined
     let step = ''
     try {
       const resolved =
-        !generate && catalog
+        !(generate && !count) && catalog
           ? (targets.data ??
             (await readTargets(snapshot, catalog, controller.signal)))
           : undefined
       controller.signal.throwIfAborted()
-      const samples = generate ? [] : (resolved?.samples ?? scope)
+      const samples = generate && !count ? [] : (resolved?.samples ?? scope)
       update({
         previous: new Map(samples.map((s) => [s.path, s])),
         urls: new Map(
@@ -963,7 +1338,11 @@ export default function Assistant({
                   ...(localEffort ? { effort: localEffort } : {}),
                   authorized: true as const,
                 },
-                sendImages: vision || editImage,
+                sendImages:
+                  vision ||
+                  editImage ||
+                  (generate && count > 0) ||
+                  turnAttachments.length > 0,
               }
             : {
                 modelId: model!.id,
@@ -981,6 +1360,7 @@ export default function Assistant({
           scope: samples.map((s) => s.sample_id!),
           scopeType: selected ? 'selected' : 'view',
           notes,
+          ...(sentAttachments ? { attachments: sentAttachments } : {}),
         },
         controller.signal,
         (event) => {
@@ -1023,6 +1403,9 @@ export default function Assistant({
               proposal = event.proposal
               changes = event.changes
               deletions = event.deletions
+              imagePlan = event.imagePlan
+              imports = event.imports
+              replacements = event.replacements
               break
           }
         },
@@ -1034,6 +1417,9 @@ export default function Assistant({
         artwork,
         changes,
         deletions,
+        imagePlan,
+        imports,
+        replacements,
         matches,
         descriptions,
       })
@@ -1222,6 +1608,20 @@ export default function Assistant({
           turns.map((turn, i) => (
             <div key={i} className="turn">
               <div className="user">{turn.user}</div>
+              {turn.attachments && turn.attachments.length > 0 && (
+                <div className="turn-attachments">
+                  {turn.attachments.map((a) =>
+                    a.url ? (
+                      <img
+                        key={a.uploadId}
+                        src={a.url}
+                        alt={a.name || '附件图片'}
+                        title={a.name}
+                      />
+                    ) : null,
+                  )}
+                </div>
+              )}
               {turn.source && (
                 <small className="run-label">
                   {turn.source}
@@ -1281,7 +1681,10 @@ export default function Assistant({
               )}
               {(!!turn.changes.length ||
                 !!turn.deletions?.length ||
-                !!turn.artwork) &&
+                !!turn.artwork ||
+                !!turn.imagePlan ||
+                !!turn.imports?.length ||
+                !!turn.replacements?.length) &&
                 (() => {
                   const delPaths = new Set(
                     (turn.deletions ?? []).map((d) => d.path),
@@ -1290,6 +1693,27 @@ export default function Assistant({
                     ? turn.changes.filter((c) => !delPaths.has(c.path))
                     : turn.changes
                   const delCount = turn.deletions?.length ?? 0
+                  const importCount = turn.imports?.length ?? 0
+                  const replaceCount = turn.replacements?.length ?? 0
+                  const expired =
+                    i !== turns.length - 1 ||
+                    meta.revision !== turn.rev ||
+                    turn.fingerprint !== snapshot?.fingerprint
+                  const approveLabel = turn.artwork
+                    ? '加入项目'
+                    : replaceCount
+                      ? replaceCount > 1
+                        ? `确认替换 (${replaceCount})`
+                        : '确认替换'
+                      : importCount
+                        ? importCount > 1
+                          ? `确认导入 (${importCount})`
+                          : '确认导入'
+                        : delCount && effectiveChanges.length
+                          ? `确认应用并删除 (${effectiveChanges.length} + ${delCount})`
+                          : delCount
+                            ? `确认永久删除 (${delCount})`
+                            : '确认应用 (' + effectiveChanges.length + ')'
                   return (
                     <div className="proposal">
                       {turn.proposal &&
@@ -1308,7 +1732,64 @@ export default function Assistant({
                             前有效
                           </small>
                         )}
-                      {turn.artwork ? (
+                      {turn.imagePlan ? (
+                        <ImagePlanCard
+                          plan={turn.imagePlan}
+                          turn={turn}
+                          snapshot={snapshot}
+                          localStatus={localStatus}
+                          defaultEngine={local}
+                          localPrefs={localPrefs}
+                          disabled={busy || running}
+                          expired={expired}
+                          onCancel={() => {
+                            stop()
+                            updateAt(i, { result: '已取消' })
+                          }}
+                          onExecute={async (
+                            engine,
+                            engineStamp,
+                            planModel,
+                            planEffort,
+                          ) => {
+                            if (!turn.proposal || !turn.imagePlan) return
+                            updateAt(i, { planRunning: true })
+                            try {
+                              const res = await live<{
+                                proposal: Proposal
+                                artwork: Artwork
+                                text: string
+                              }>('executePlan', {
+                                key: turn.proposal,
+                                local: {
+                                  engine,
+                                  stamp: engineStamp,
+                                  mode: turn.imagePlan.mode,
+                                  ...(planModel ? { model: planModel } : {}),
+                                  ...(planEffort ? { effort: planEffort } : {}),
+                                  authorized: true,
+                                },
+                              })
+                              updateAt(i, {
+                                planRunning: false,
+                                imagePlan: undefined,
+                                proposal: res.proposal,
+                                artwork: res.artwork,
+                                text: res.text || turn.text,
+                              })
+                            } catch (e) {
+                              updateAt(i, {
+                                planRunning: false,
+                                error: true,
+                                text:
+                                  e instanceof Error
+                                    ? e.message
+                                    : '执行生图方案失败。',
+                              })
+                            }
+                          }}
+                        />
+                      ) : turn.artwork ? (
                         turn.proposal &&
                         !turn.result &&
                         i === turns.length - 1 && (
@@ -1320,6 +1801,123 @@ export default function Assistant({
                         )
                       ) : (
                         <>
+                          {!!importCount &&
+                            turn.imports!.map((imp) => {
+                              const thumb = turn.attachments?.find(
+                                (a) => a.uploadId === imp.uploadId,
+                              )?.url
+                              return (
+                                <div className="import-card" key={imp.uploadId}>
+                                  <div className="import-card-head">
+                                    <Upload size={13} />
+                                    <span>导入新样本</span>
+                                  </div>
+                                  <div className="import-card-body">
+                                    {thumb && (
+                                      <img
+                                        src={thumb}
+                                        alt={imp.title || imp.filename}
+                                      />
+                                    )}
+                                    <div className="import-card-meta">
+                                      <strong>
+                                        {imp.directory}/{imp.filename}
+                                      </strong>
+                                      {imp.title && (
+                                        <small>标题：{imp.title}</small>
+                                      )}
+                                      {imp.category && (
+                                        <small>
+                                          分类：{imp.category}
+                                          {imp.subcategory
+                                            ? ' / ' + imp.subcategory
+                                            : ''}
+                                        </small>
+                                      )}
+                                      {imp.decision && (
+                                        <small>
+                                          状态：{labels[imp.decision]}
+                                        </small>
+                                      )}
+                                      {imp.note && (
+                                        <small>备注：{imp.note}</small>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          {!!replaceCount &&
+                            turn.replacements!.map((rep) => {
+                              const oldUrl =
+                                turn.urls?.get(rep.targetPath) ??
+                                snapshot?.inventory.find(
+                                  (item) => item.path === rep.targetPath,
+                                )?.url
+                              const newUrl = turn.attachments?.find(
+                                (a) => a.uploadId === rep.uploadId,
+                              )?.url
+                              return (
+                                <div
+                                  className="replace-card"
+                                  key={rep.targetPath + ':' + rep.uploadId}
+                                >
+                                  <div className="replace-card-head">
+                                    <ArrowLeftRight size={13} />
+                                    <span>替换样本图片</span>
+                                  </div>
+                                  <div className="replace-compare">
+                                    <div className="replace-pane">
+                                      <small>原图</small>
+                                      {oldUrl ? (
+                                        <img
+                                          src={previewUrl(oldUrl)}
+                                          alt="原图"
+                                        />
+                                      ) : (
+                                        <div className="replace-missing">
+                                          无预览
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div className="replace-pane">
+                                      <small>新图</small>
+                                      {newUrl ? (
+                                        <img src={newUrl} alt="新图" />
+                                      ) : (
+                                        <div className="replace-missing">
+                                          无预览
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="replace-meta">
+                                    <strong>{rep.targetPath}</strong>
+                                    <small>原因：{rep.reason}</small>
+                                    {rep.category && (
+                                      <small>
+                                        分类：{rep.category}
+                                        {rep.subcategory
+                                          ? ' / ' + rep.subcategory
+                                          : ''}
+                                      </small>
+                                    )}
+                                    {rep.decision && (
+                                      <small>
+                                        状态：{labels[rep.decision]}
+                                      </small>
+                                    )}
+                                    {rep.note && (
+                                      <small>备注：{rep.note}</small>
+                                    )}
+                                  </div>
+                                  <small className="replace-warn">
+                                    原图将备份至 .studio/backups/replaced/
+                                    ，并记录到 .studio/replace-audit.json。
+                                  </small>
+                                </div>
+                              )
+                            })}
                           {!!effectiveChanges.length && (
                             <Deltas
                               turn={{ ...turn, changes: effectiveChanges }}
@@ -1351,11 +1949,9 @@ export default function Assistant({
                           )}
                         </>
                       )}
-                      {turn.result ? (
+                      {turn.imagePlan ? null : turn.result ? (
                         <small>{turn.result}</small>
-                      ) : i !== turns.length - 1 ||
-                        meta.revision !== turn.rev ||
-                        turn.fingerprint !== snapshot?.fingerprint ? (
+                      ) : expired ? (
                         <small>提案已失效，请重新发送。</small>
                       ) : (
                         <div className="actions">
@@ -1387,11 +1983,15 @@ export default function Assistant({
                                 update({
                                   result: turn.artwork
                                     ? '已作为新样本加入项目'
-                                    : delCount && effectiveChanges.length
-                                      ? `已保存修改并永久删除 ${delCount} 张样本`
-                                      : delCount
-                                        ? `已永久删除 ${delCount} 张样本`
-                                        : '已保存修改',
+                                    : replaceCount
+                                      ? `已替换 ${replaceCount} 张样本`
+                                      : importCount
+                                        ? `已导入 ${importCount} 张图片`
+                                        : delCount && effectiveChanges.length
+                                          ? `已保存修改并永久删除 ${delCount} 张样本`
+                                          : delCount
+                                            ? `已永久删除 ${delCount} 张样本`
+                                            : '已保存修改',
                                 })
                               } else if (turn.proposal) {
                                 stop()
@@ -1401,15 +2001,7 @@ export default function Assistant({
                               }
                             }}
                           >
-                            {turn.artwork
-                              ? '加入项目'
-                              : delCount && effectiveChanges.length
-                                ? `确认应用并删除 (${effectiveChanges.length} + ${delCount})`
-                                : delCount
-                                  ? `确认永久删除 (${delCount})`
-                                  : '确认应用 (' +
-                                    effectiveChanges.length +
-                                    ')'}
+                            {approveLabel}
                           </button>
                         </div>
                       )}
@@ -1441,17 +2033,30 @@ export default function Assistant({
                 </button>
               ))}
             </div>
-            {editImage && targets.data?.inventory[0]?.url && (
-              <div className="match dock-edit-ref">
-                <img
-                  src={previewUrl(targets.data.inventory[0].url)}
-                  alt=""
-                  height="26"
-                  width="26"
-                />
-                <bdi>{targets.data.samples[0]?.title}</bdi>
-              </div>
-            )}
+            {media &&
+              count > 0 &&
+              count <= visionLimit &&
+              targets.data?.inventory &&
+              targets.data.inventory.length > 0 && (
+                <div className="plan-refs dock-edit-refs" aria-label="参考图">
+                  {targets.data.inventory.slice(0, visionLimit).map((item, idx) =>
+                    item.url ? (
+                      <img
+                        key={item.path}
+                        src={previewUrl(item.url)}
+                        alt=""
+                        height="26"
+                        width="26"
+                        title={
+                          editImage && idx === 0
+                            ? '主图：' + item.path
+                            : '参考图：' + item.path
+                        }
+                      />
+                    ) : null,
+                  )}
+                </div>
+              )}
             {stamp && (
               <div className="local-controls">
                 <div className="local-control-field">
@@ -1560,9 +2165,13 @@ export default function Assistant({
                     '，请在本机安装并登录后重开助手。'
                   : '正在检查本机 CLI…'}
               </small>
-            ) : editImage && (!selected || count !== 1) ? (
-              <small>请先在画廊勾选一张要修改的图片。</small>
-            ) : count > 100 ? (
+            ) : editImage && (!selected || count < 1 || count > visionLimit) ? (
+              <small>
+                请先在画廊勾选 1–{visionLimit} 张图片（第 1 张为主图，其余为参考图）。
+              </small>
+            ) : generate && count > visionLimit ? (
+              <small>参考图最多选择 {visionLimit} 张。</small>
+            ) : !media && count > 100 ? (
               <small>请将整理范围缩小至 100 张以内。</small>
             ) : (
               <div className="dock-chips">
@@ -1583,10 +2192,15 @@ export default function Assistant({
                       />
                       <StickyNote size={12} /> 备注
                     </label>
-                    {count > 0 && count <= visionLimit && (
+                    {((count > 0 && count <= 100) || hasAttachments) && (
                       <label
                         className={
                           vision ? 'consent-chip active' : 'consent-chip'
+                        }
+                        title={
+                          count > visionLimit
+                            ? `将允许代理按需分批查看缩略图（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成`
+                            : '本次允许发送缩略图'
                         }
                       >
                         <input
@@ -1597,7 +2211,12 @@ export default function Assistant({
                             setVisionConsent(e.target.checked ? disclosure : '')
                           }
                         />
-                        <ImagePlus size={12} /> 图片 {count}
+                        <ImagePlus size={12} />{' '}
+                        {count === 0
+                          ? `附件 ${attachments.length}`
+                          : count <= visionLimit
+                            ? `图片 ${count + attachments.length}`
+                            : `分批看图 ${count}`}
                       </label>
                     )}
                   </>
@@ -1646,6 +2265,9 @@ export default function Assistant({
             )}
             <small id="vision-privacy">
               JPEG ≤ {visionEdge}px，已移除元数据，可能额外收费。
+              {count > visionLimit
+                ? `超过 ${visionLimit} 张时由助手按需分批查看（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成。`
+                : ''}
             </small>
             <div className="vision-prompts">
               {visualPrompts.map(({ icon: Icon, label, prompt }) => (
@@ -1674,7 +2296,70 @@ export default function Assistant({
             连接本机项目并启用同步后可使用模型。
           </small>
         )}
-        <div className={vision ? 'compose visual' : 'compose'}>
+        <div
+          className={
+            'compose' +
+            (vision ? ' visual' : '') +
+            (dragging ? ' dragging' : '')
+          }
+          onPaste={handlePaste}
+          onDragOver={(e) => {
+            if (!snapshot?.initialized || media) return
+            if (e.dataTransfer?.types.includes('Files')) {
+              e.preventDefault()
+              if (!dragging) setDragging(true)
+            }
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setDragging(false)
+            }
+          }}
+          onDrop={(e) => {
+            if (!snapshot?.initialized || media) return
+            e.preventDefault()
+            setDragging(false)
+            if (e.dataTransfer?.files?.length) {
+              void addFiles(e.dataTransfer.files)
+            }
+          }}
+        >
+          {(attachments.length > 0 || uploading || uploadError) && (
+            <div className="attachment-strip">
+              {attachments.map((a) => (
+                <div className="attachment-chip" key={a.uploadId}>
+                  {a.url && <img src={a.url} alt={a.name || '附件'} />}
+                  <span title={a.name}>{a.name || '图片'}</span>
+                  <button
+                    type="button"
+                    className="attachment-remove"
+                    aria-label="移除附件"
+                    disabled={running}
+                    onClick={() => removeAttachment(a.uploadId)}
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))}
+              {uploading && <small role="status">正在上传…</small>}
+              {uploadError && (
+                <small className="dock-warn" role="alert">
+                  {uploadError}
+                </small>
+              )}
+            </div>
+          )}
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files?.length) void addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
           <textarea
             ref={editor}
             aria-label="向 AI 助手提问"
@@ -1730,6 +2415,18 @@ export default function Assistant({
                 {available.length ? '管理模型' : '配置模型'}
               </button>
             )}
+            {snapshot?.initialized && !media && (
+              <button
+                type="button"
+                className="dock-upload-btn"
+                aria-label="上传图片附件"
+                title="上传图片（支持粘贴或拖拽，最多 8 张）"
+                disabled={running || busy || uploading || attachments.length >= visionLimit}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Paperclip size={14} />
+              </button>
+            )}
             {!local && route && count <= 100 && (
               <>
                 <label
@@ -1756,10 +2453,16 @@ export default function Assistant({
                   >
                     <ScanEye size={12} /> 视觉
                   </button>
-                ) : count <= visionLimit ? (
+                ) : count <= 100 || hasAttachments ? (
                   <label
                     className={vision ? 'consent-chip active' : 'consent-chip'}
-                    title={'本次允许发送' + scopeName + '的 ' + count + ' 张缩略图'}
+                    title={
+                      count > visionLimit
+                        ? `本次允许助手按需分批查看缩略图（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成`
+                        : hasAttachments
+                          ? '本次允许发送附件与缩略图'
+                          : '本次允许发送' + scopeName + '的 ' + count + ' 张缩略图'
+                    }
                   >
                     <input
                       type="checkbox"
@@ -1771,14 +2474,19 @@ export default function Assistant({
                         setVisionConsent(e.target.checked ? disclosure : '')
                       }
                     />
-                    <ImagePlus size={12} /> 图 {count}
+                    <ImagePlus size={12} />{' '}
+                    {count === 0
+                      ? `图 ${attachments.length}`
+                      : count <= visionLimit
+                        ? `图 ${count + attachments.length}`
+                        : `分批看图 ${count}`}
                   </label>
                 ) : (
                   <span
                     className="consent-chip disabled"
-                    title={'对话看图最多 ' + visionLimit + ' 张，更多请用批量视觉'}
+                    title="对话最多选择 100 张，更多请用批量视觉"
                   >
-                    <ImagePlus size={12} /> ≤{visionLimit}
+                    <ImagePlus size={12} /> ≤100
                   </span>
                 )}
               </>
@@ -1846,10 +2554,12 @@ export default function Assistant({
             {local ? (
               <>
                 {generate
-                  ? '只发送本次文字指令。'
+                  ? '只发送本次文字指令或已勾选的参考图。'
                   : editImage
                     ? '提供去除元数据的原尺寸 PNG。'
-                    : '发送标题、分类和采用状态，勾选后附带备注或缩略图。'}
+                    : '发送标题、分类和采用状态，勾选后附带备注或缩略图（超过 ' +
+                      visionLimit +
+                      ' 张时按需分批查看，自动多轮完成）。'}
                 使用本机 {engines[local]} CLI 账号
                 {localModel ? ` · 模型 ${localModel}` : ''}
                 {localEffort ? ` · 思考强度 ${localEffortLabels[localEffort]}` : ''}

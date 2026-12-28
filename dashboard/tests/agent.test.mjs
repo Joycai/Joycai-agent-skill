@@ -24,7 +24,7 @@ function calls(...tools) {
   return {
     tool_calls: tools.map(([name, args], index) => ({
       index,
-      id: 'call_' + name,
+      id: 'call_' + name + (index ? '_' + index : ''),
       type: 'function',
       function: { name, arguments: JSON.stringify(args) },
     })),
@@ -482,9 +482,9 @@ test('a vision request needs current evidence, scope and unique run, and its res
     run({
       sendImages: true,
       visionVerifiedAt,
-      scope: Array.from({ length: 9 }, () => randomUUID()),
+      scope: Array.from({ length: 101 }, () => randomUUID()),
     }),
-    /最多/,
+    /1 至 100/,
   )
   await assert.rejects(
     run({ sendImages: true, visionVerifiedAt, scope: ['other'] }),
@@ -609,4 +609,95 @@ test('filtering validates unique ordinals and never writes or accepts competing 
   assert.throws(() => reg.execute('select_samples', '{"ids":[]}'))
   assert.deepEqual(reg.matches(), ['one'])
   assert.deepEqual(reg.changes(), [])
+})
+
+test('multi-round remote visual loop inspects category refs and >8 uncategorized samples via inspect_images', async (t) => {
+  const { db, base, run, replies, requests, root, sync } = await fixture(t)
+  const visionVerifiedAt = await enableVision(db, base.modelId)
+  // Create 9 more PNGs (total 10 samples: 2 categorized refs + 8 uncategorized)
+  for (let i = 1; i <= 9; i++) {
+    await sharp({
+      create: { width: 32, height: 32, channels: 3, background: i <= 2 ? 'green' : 'yellow' },
+    })
+      .png()
+      .toFile(join(root, `inputs/s${i}.png`))
+  }
+  const fresh = await sync('refresh')
+  const allSamples = fresh.meta.samples
+  assert.equal(allSamples.length, 10)
+  // Categorize first 2 samples as reference anchors
+  const categorized = await sync('apply', {
+    operation_id: randomUUID(),
+    base_revision: fresh.meta.revision,
+    fingerprint: fresh.fingerprint,
+    categories: ['校服', '常服'],
+    changes: [
+      { path: allSamples[0].path, patch: { category: '校服' } },
+      { path: allSamples[1].path, patch: { category: '常服' } },
+    ],
+  })
+  const scopeIds = categorized.meta.samples.map((s) => s.sample_id)
+
+  // Round 1: plan via list_categories + list_samples
+  // Round 2: inspect_images on the 2 reference samples (ids 1, 2)
+  // Round 3: inspect_images on the 8 uncategorized samples (ids 3..10)
+  // Round 4: propose_category on ids 3..6 -> 校服, 7..10 -> 常服
+  // Round 5: final summary
+  replies.push(
+    calls(['list_categories', {}], ['list_samples', {}]),
+    calls(['inspect_images', { ids: [1, 2], focus: '识别各分类服装特征' }]),
+    text(
+      JSON.stringify([
+        { id: 1, description: '校服参考图' },
+        { id: 2, description: '常服参考图' },
+      ]),
+    ),
+    calls(['inspect_images', { ids: [3, 4, 5, 6, 7, 8, 9, 10] }]),
+    text(
+      JSON.stringify(
+        Array.from({ length: 8 }, (_, idx) => ({
+          id: idx + 1,
+          description: idx < 4 ? '类似校服' : '类似常服',
+        })),
+      ),
+    ),
+    calls(
+      ['propose_category', { ids: [3, 4, 5, 6], value: '校服' }],
+      ['propose_category', { ids: [7, 8, 9, 10], value: '常服' }],
+    ),
+    text('已完成多轮看图并提交 8 条分类提案。'),
+  )
+
+  const runId = randomUUID()
+  const { events, proposal, changes } = await run({
+    runId,
+    scope: scopeIds,
+    fingerprint: categorized.fingerprint,
+    revision: categorized.meta.revision,
+    sendImages: true,
+    visionVerifiedAt,
+  })
+  assert.ok(proposal)
+  assert.equal(changes.length, 8)
+  assert.ok(events.some((e) => e.type === 'tool' && e.name === 'inspect_images'))
+  // vision_requests row accumulates across batches (2 + 8 = 10)
+  const vr = db
+    .prepare('SELECT image_count FROM vision_requests WHERE run=?')
+    .get(runId)
+  assert.equal(vr.image_count, 10)
+  // Ensure no raw path or sample_id UUID leaked into any chat request
+  const sentJson = JSON.stringify(requests)
+  for (const s of categorized.meta.samples) {
+    assert.ok(!sentJson.includes(s.sample_id))
+    assert.ok(!sentJson.includes(s.path))
+  }
+  const applied = await approve(db, proposal)
+  assert.equal(
+    applied.meta.samples.filter((s) => s.category === '校服').length,
+    5,
+  )
+  assert.equal(
+    applied.meta.samples.filter((s) => s.category === '常服').length,
+    5,
+  )
 })

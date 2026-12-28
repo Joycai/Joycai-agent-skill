@@ -28,6 +28,7 @@ export function parseQuery(input: unknown): CatalogQuery {
     typeof q.search !== 'string' ||
     q.search.length > 2048 ||
     (q.category !== null && typeof q.category !== 'string') ||
+    (q.subcategory !== null && typeof q.subcategory !== 'string') ||
     (q.decision !== null && !states.includes(q.decision)) ||
     !['default', 'name', 'category', 'reverse'].includes(q.sort) ||
     Object.keys(q).some((k) => !Object.hasOwn(defaultQuery, k))

@@ -1,4 +1,4 @@
-import type { Change } from './library'
+import type { Change, Status } from './library'
 
 export const visionLimit = 8
 export const visionEdge = 768
@@ -47,6 +47,50 @@ export type Artwork = {
   bytes: number
   engine: Engine
   mode: 'generate' | 'edit'
+  referenceCount?: number
+  targetCategory?: string
+  targetSubcategory?: string
+}
+export type AttachmentRef = {
+  uploadId: string
+  sha256: string
+  name?: string
+  width?: number
+  height?: number
+  bytes?: number
+  mime?: string
+  url?: string
+}
+export type ImagePlan = {
+  prompt: string
+  mode: 'generate' | 'edit'
+  referenceSampleIds: string[]
+  referencePaths: string[]
+  targetCategory?: string
+  targetSubcategory?: string
+}
+export type ImportProposal = {
+  uploadId: string
+  sha256: string
+  directory: string
+  filename: string
+  title?: string
+  category?: string
+  subcategory?: string
+  decision?: Status
+  note?: string
+}
+export type ReplaceProposal = {
+  uploadId: string
+  sha256: string
+  targetSampleId: string
+  targetPath: string
+  targetSha256: string
+  reason: string
+  category?: string
+  subcategory?: string
+  decision?: Status
+  note?: string
 }
 
 type Recipient =
@@ -77,6 +121,7 @@ export type RunInput = RunKey &
     scope: string[]
     scopeType?: 'selected' | 'view'
     notes: boolean
+    attachments?: AttachmentRef[]
   }
 export type Deletion = { path: string; reason: string }
 export type Proposal = RunKey & { digest: string; expires: number }
@@ -94,6 +139,9 @@ export type AgentEvent =
       changes: Change[]
       deletions?: Deletion[]
       artwork?: Artwork
+      imagePlan?: ImagePlan
+      imports?: ImportProposal[]
+      replacements?: ReplaceProposal[]
     }
   | { type: 'error'; message: string }
   | { type: 'done' }
