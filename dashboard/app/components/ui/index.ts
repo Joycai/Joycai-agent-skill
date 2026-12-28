@@ -1,6 +1,7 @@
 export { Checkbox, CheckboxLabel } from './Checkbox'
 export { ComboInput } from './ComboInput'
 export { Disclosure } from './Disclosure'
+export { HoldConfirmButton } from './HoldConfirmButton'
 export { ProgressBar } from './ProgressBar'
 export { RangeSlider } from './RangeSlider'
 export { SegmentedControl, type SegmentedOption } from './SegmentedControl'

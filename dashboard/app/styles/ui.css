@@ -723,6 +723,20 @@ details.ui-disclosure {
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface-2);
   overflow: hidden;
+  interpolate-size: allow-keywords;
+}
+details.ui-disclosure::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  transition:
+    block-size 220ms var(--spring),
+    opacity 180ms var(--ease-out),
+    content-visibility 220ms allow-discrete;
+}
+details.ui-disclosure[open]::details-content {
+  block-size: auto;
+  opacity: 1;
 }
 details.ui-disclosure > summary {
   list-style: none;
@@ -761,6 +775,39 @@ details.ui-disclosure > summary:hover {
   font-size: 0.78125rem;
   color: var(--ink-2);
   line-height: 1.55;
+}
+
+/* Hold-to-confirm destructive action */
+.ui-hold-btn {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.ui-hold-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.24);
+  pointer-events: none;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 200ms var(--ease-out);
+}
+button.ui-hold-btn[data-holding='true'] {
+  transform: scale(0.98);
+  transition: transform 120ms var(--ease-out);
+}
+button.ui-hold-btn[data-holding='true']::before {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path var(--hold-ms, 2000ms) linear;
+}
+.ui-hold-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Native Modal Sheets (<dialog>) */
