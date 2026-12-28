@@ -1,5 +1,13 @@
 import { useVirtualRows } from './use-virtual-rows'
-import { Art, Badge, Category, EditItem, SelectItem, ViewProps } from './shared'
+import {
+  Art,
+  AssetCode,
+  Badge,
+  Category,
+  EditItem,
+  SelectItem,
+  ViewProps,
+} from './shared'
 
 export default function Gallery(p: ViewProps) {
   const { ref, start, end, style } = useVirtualRows(p.items.length, p.loadRange)
@@ -31,7 +39,10 @@ export default function Gallery(p: ViewProps) {
               <SelectItem p={p} s={s} />
             </div>
             <div className="caption">
-              <button onClick={() => p.edit(s)}>{s.title}</button>
+              <button onClick={() => p.edit(s)}>
+                <AssetCode sample={s} media={p.media} />
+                {s.title}
+              </button>
               <EditItem p={p} s={s} />
             </div>
             <div className="subcaption">

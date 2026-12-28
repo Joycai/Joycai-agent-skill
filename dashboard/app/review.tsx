@@ -6,7 +6,14 @@ import {
   Minus,
   PencilLine,
 } from 'lucide-react'
-import { Art, Badge, Category, SelectItem, ViewProps } from './shared'
+import {
+  Art,
+  AssetCode,
+  Badge,
+  Category,
+  SelectItem,
+  ViewProps,
+} from './shared'
 export default function Review(p: ViewProps) {
   const [index, setIndex] = useState(0)
   const count = p.items.length
@@ -75,6 +82,7 @@ export default function Review(p: ViewProps) {
         <>
           <div className="actions wrap">
             <SelectItem p={p} s={s} />
+            <AssetCode sample={s} media={p.media} />
             <strong>{s.title}</strong>
             <Badge state={s.decision} />
             <Category p={p} s={s} />

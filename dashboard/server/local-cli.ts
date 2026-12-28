@@ -17,7 +17,11 @@ import { tmpdir, homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 import {
   engines,
+  engineEfforts,
+  codexModelPresets,
+  localModelPattern,
   type Engine,
+  type LocalModelOption,
   type LocalStatus,
   type LocalRoute,
 } from '../app/agent.ts'
@@ -58,6 +62,43 @@ export async function localStatus() {
     if (cli) result[key] = cli.stamp
   }
   return result
+}
+
+function parseAgyModels(output: string): LocalModelOption[] {
+  const seen = new Set<string>()
+  const models: LocalModelOption[] = []
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.trim()
+    const tab = line.indexOf('\t')
+    if (tab <= 0) continue
+    const id = line.slice(0, tab).trim()
+    const label = line.slice(tab + 1).trim()
+    if (!localModelPattern.test(id) || seen.has(id)) continue
+    seen.add(id)
+    models.push({ id, label: label || id })
+  }
+  return models
+}
+
+export async function listLocalModels(
+  engine: Engine,
+  stamp: string,
+  signal: AbortSignal,
+): Promise<LocalModelOption[]> {
+  if (typeof engine !== 'string' || !Object.hasOwn(engines, engine))
+    throw new SyncError('不支持的本机代理。', 400)
+  const cli = await executable(engine)
+  if (!cli || cli.stamp !== stamp)
+    throw new SyncError('本机 CLI 不可用或版本已变化，请刷新后重试。', 409)
+  if (engine === 'codex') return [...codexModelPresets]
+  const output = await run(
+    cli.file,
+    ['models'],
+    await realpath(tmpdir()),
+    '',
+    AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+  )
+  return parseAgyModels(output)
 }
 
 function environment() {
@@ -267,7 +308,17 @@ export async function invokeLocal(
   images: Buffer[],
   signal: AbortSignal,
 ) {
-  const { engine, mode } = route
+  const { engine, mode, model, effort } = route
+  if (
+    model !== undefined &&
+    (typeof model !== 'string' || !localModelPattern.test(model))
+  )
+    throw new SyncError('本机模型名称无效。', 400)
+  if (
+    effort !== undefined &&
+    (typeof effort !== 'string' || !engineEfforts[engine].includes(effort))
+  )
+    throw new SyncError('该本机代理不支持所选思考强度。', 400)
   const cli = await executable(engine)
   if (!cli || cli.stamp !== route.stamp)
     throw new SyncError('本机 CLI 不可用或版本已变化，请刷新后重新授权。', 409)
@@ -307,6 +358,8 @@ export async function invokeLocal(
           media ? 'workspace-write' : 'read-only',
           media ? '--enable' : '--disable',
           'image_generation',
+          ...(model ? ['--model', model] : []),
+          ...(effort ? ['--effort', effort] : []),
           ...files.flatMap((name) => ['--image', join(dir, name)]),
           '-',
         ]
@@ -318,6 +371,8 @@ export async function invokeLocal(
           media ? 'accept-edits' : 'plan',
           '--output-format',
           media ? 'json' : 'text',
+          ...(model ? ['--model', model] : []),
+          ...(effort ? ['--effort', effort] : []),
           '--print',
           'Read request.txt in the current working directory and complete only that Framebase request. Return only the requested final response.',
         ]

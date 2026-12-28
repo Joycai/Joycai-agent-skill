@@ -12,7 +12,7 @@ import {
   updateSampleIndex,
   mediaId,
 } from './sample-index.ts'
-import type { Meta, Change, Sample } from '../app/library'
+import type { Meta, Change, CategoryOp, Sample } from '../app/library'
 
 import { SyncError } from './sync-error.ts'
 import { firstPage } from './browse.ts'
@@ -22,6 +22,7 @@ import type { CatalogQuery } from '../app/catalog'
 export { SyncError }
 type Item = {
   path: string
+  code?: string
   source: string
   exists: boolean
   archived: boolean
@@ -56,12 +57,14 @@ export type ImageImport = {
   png: string
   sha256: string
 }
+export type { CategoryOp }
 type Mutation = {
   operation_id: string
   base_revision: number
   fingerprint: string
   changes: Change[]
   categories: string[]
+  category_op?: CategoryOp
 }
 const skill = resolve(
   process.cwd(),
@@ -746,6 +749,18 @@ export async function synchronize(
           !Array.isArray(mutation.categories)
         )
           throw new SyncError('项目尚未升级或修改命令不完整。')
+        if (mutation.category_op !== undefined) {
+          const op = mutation.category_op
+          const validRename =
+            op &&
+            op.type === 'rename' &&
+            typeof op.from === 'string' &&
+            typeof op.to === 'string'
+          const validDelete =
+            op && op.type === 'delete' && typeof op.name === 'string'
+          if ((!validRename && !validDelete) || mutation.changes.length > 0)
+            throw new SyncError('无效的分类操作命令。', 400)
+        }
         const data = JSON.stringify(mutation)
         const existing = db
           .prepare('SELECT project,request FROM operations WHERE id=?')
@@ -1253,6 +1268,52 @@ export async function diagnoseProject(
 ): Promise<RepairReport> {
   const root = await resolveRepairRoot(db, target)
   return runRepairCli(root, false)
+}
+
+export async function deleteSamples(
+  db: DatabaseSync,
+  id: string,
+  paths: unknown,
+  reason: unknown,
+  known?: string,
+  query?: CatalogQuery,
+) {
+  if (
+    !Array.isArray(paths) ||
+    !paths.length ||
+    paths.length > 100 ||
+    paths.some((p) => typeof p !== 'string' || !p.trim()) ||
+    new Set(paths).size !== paths.length
+  )
+    throw new SyncError('请选择 1 到 100 张要删除的样本。', 400)
+  if (typeof reason !== 'string' || !reason.trim() || reason.trim().length > 300)
+    throw new SyncError('请填写 1 到 300 字的删除原因。', 400)
+  if (typeof known !== 'string' || !known.trim())
+    throw new SyncError('项目已在其他窗口更新，请重新载入后核对。', 409)
+  const before = pending.get(id)
+  const task = (async () => {
+    await before?.catch(() => {})
+    const row = get(db, id)
+    if (!row.fingerprint || known !== row.fingerprint)
+      throw new SyncError('项目已在其他窗口更新，请重新载入后核对。', 409)
+    await verify(row.root)
+    await run(
+      process.env.FRAMEBASE_PYTHON || 'python3',
+      ['-I', '-B', '-X', 'utf8', skill, 'delete', row.root, '--json', '--stdin-json'],
+      JSON.stringify({
+        paths,
+        reason: reason.trim(),
+        include_protected: true,
+      }),
+    )
+  })()
+  pending.set(id, task)
+  try {
+    await task
+  } finally {
+    if (pending.get(id) === task) pending.delete(id)
+  }
+  return synchronize(db, id, 'refresh', undefined, undefined, query)
 }
 
 export async function repairProject(

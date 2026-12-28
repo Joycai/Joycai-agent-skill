@@ -28,6 +28,7 @@ export type Meta = {
 }
 export type Project = { id: string; title: string; folder: string; meta: Meta }
 export type Media = {
+  code?: string
   url?: string
   prompt?: string
   source: string
@@ -268,6 +269,9 @@ export async function readFolder(files: File[]) {
   }
 }
 
+export type CategoryOp =
+  | { type: 'rename'; from: string; to: string }
+  | { type: 'delete'; name: string }
 export type Patch = Partial<Pick<Sample, 'category' | 'note' | 'decision'>>
 export type Change = { path: string; patch: Patch }
 export function applyChanges(
@@ -286,6 +290,38 @@ export function applyChanges(
     categories: [...categories],
     samples: meta.samples.map((s) =>
       updates.has(s.path) ? { ...s, ...updates.get(s.path) } : s,
+    ),
+  })
+}
+
+export function renameCategory(meta: Meta, from: string, to: string): Meta {
+  const next = to.trim()
+  if (
+    !meta.categories.includes(from) ||
+    !next ||
+    next === uncategorized ||
+    next === from ||
+    meta.categories.includes(next)
+  )
+    throw Error('请填写不重复的有效分类名')
+  return validateMeta({
+    ...meta,
+    revision: meta.revision + 1,
+    categories: meta.categories.map((c) => (c === from ? next : c)),
+    samples: meta.samples.map((s) =>
+      s.category === from ? { ...s, category: next } : s,
+    ),
+  })
+}
+
+export function deleteCategory(meta: Meta, name: string): Meta {
+  if (!meta.categories.includes(name)) throw Error('找不到要删除的分类')
+  return validateMeta({
+    ...meta,
+    revision: meta.revision + 1,
+    categories: meta.categories.filter((c) => c !== name),
+    samples: meta.samples.map((s) =>
+      s.category === name ? { ...s, category: '' } : s,
     ),
   })
 }

@@ -6,11 +6,37 @@ export const visionEdge = 768
 export type RunKey = { id: string; thread: string; runId: string }
 export const engines = { codex: 'Codex', agy: 'agy' } as const
 export type Engine = keyof typeof engines
+export const localModelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/
+export const localEffortLabels = {
+  '': '默认',
+  none: '无',
+  minimal: '极低',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最高',
+} as const
+export type LocalEffort = Exclude<keyof typeof localEffortLabels, ''>
+export const engineEfforts: Record<Engine, readonly LocalEffort[]> = {
+  codex: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+  agy: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+}
+export type LocalModelOption = { id: string; label: string }
+export const codexModelPresets: readonly LocalModelOption[] = [
+  { id: 'gpt-5.4', label: 'gpt-5.4' },
+  { id: 'gpt-5.4-mini', label: 'gpt-5.4-mini' },
+  { id: 'gpt-5.3-codex', label: 'gpt-5.3-codex' },
+  { id: 'gpt-5.2-codex', label: 'gpt-5.2-codex' },
+  { id: 'o3', label: 'o3' },
+]
 export type LocalMode = 'organize' | 'generate' | 'edit'
 export type LocalRoute = {
   engine: Engine
   stamp: string
   mode: LocalMode
+  model?: string
+  effort?: LocalEffort
   authorized: true
 }
 export type LocalStatus = Partial<Record<Engine, string>>
@@ -49,8 +75,10 @@ export type RunInput = RunKey &
     fingerprint: string
     revision: number
     scope: string[]
+    scopeType?: 'selected' | 'view'
     notes: boolean
   }
+export type Deletion = { path: string; reason: string }
 export type Proposal = RunKey & { digest: string; expires: number }
 export type AgentEvent =
   | { type: 'vision'; stage: 'prepare' | 'analyze'; count: number }
@@ -64,6 +92,7 @@ export type AgentEvent =
       type: 'proposal'
       proposal: Proposal
       changes: Change[]
+      deletions?: Deletion[]
       artwork?: Artwork
     }
   | { type: 'error'; message: string }

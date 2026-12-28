@@ -414,13 +414,20 @@ def _inventory(payload):
         name = asset['path']
         if Path(name).suffix.lower() not in IMAGE_TYPES or Path(name).parts[0].casefold() in RESERVED:
             return
+        asset_id = (item.get('id') if isinstance(item.get('id'), str)
+                    and item['id'].strip()
+                    and not item['id'].startswith('unregistered:') else None)
         if name not in rows:
             row = {k: asset[k] for k in ('path', 'exists', 'archived', 'deleted', 'sha256', 'dimensions')
                    if k in asset}
             row.update(title=item.get('title') or Path(name).name, source=source, links=[])
+            if asset_id:
+                row['code'] = asset_id
             rows[name] = row
         row = rows[name]
         row['links'].append(link)
+        if asset_id and (step is not None or 'code' not in row):
+            row['code'] = asset_id
         # Prefer original generation provenance over secondary uses of the same file.
         if step is not None:
             row.update(title=item.get('title') or row['title'], source=source)
@@ -755,9 +762,25 @@ def repair(root, apply=False):
     return module.diagnose_and_repair(sys.modules[__name__], root, apply=apply)
 
 
+def delete_assets(root, paths, reason, include_protected=False):
+    spec = importlib.util.spec_from_file_location('studio_lifecycle', SCRIPT.with_name('lifecycle.py'))
+    module = importlib.util.module_from_spec(spec)
+    # lifecycle.py imports 'dashboard'; ensure this module is resolvable.
+    prev = sys.modules.get('dashboard')
+    sys.modules['dashboard'] = sys.modules[__name__]
+    try:
+        spec.loader.exec_module(module)
+        return module.delete(root, paths, reason, include_protected=include_protected, rebuild=False)
+    finally:
+        if prev is None:
+            sys.modules.pop('dashboard', None)
+        else:
+            sys.modules['dashboard'] = prev
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['init', 'build', 'check', 'record', 'inspect', 'meta-init', 'meta-apply', 'repair'])
+    parser.add_argument('command', choices=['init', 'build', 'check', 'record', 'inspect', 'meta-init', 'meta-apply', 'repair', 'delete'])
     parser.add_argument('workspace', type=Path)
     parser.add_argument('--title')
     parser.add_argument('--kind', choices=['reference', 'task', 'retained'])
@@ -774,14 +797,29 @@ def main():
         parser.error('--expected-fingerprint is only valid for meta-init and build')
     root = args.workspace.expanduser().resolve()
     if args.json and args.command in ('init', 'record'):
-        parser.error('--json is for inspect, check, meta-init, meta-apply, build or repair')
+        parser.error('--json is for inspect, check, meta-init, meta-apply, build, repair or delete')
     if args.scan_json and (args.stdin_json or not args.json or args.command not in (
             'inspect', 'build', 'meta-init', 'meta-apply')):
         parser.error('--scan-json requires --json and replaces --stdin-json for the local app')
-    if not args.scan_json and args.stdin_json != (args.command == 'meta-apply'):
-        parser.error('meta-apply requires --stdin-json, no other command accepts it')
+    if not args.scan_json and args.stdin_json != (args.command in ('meta-apply', 'delete')):
+        parser.error('meta-apply and delete require --stdin-json, no other command accepts it')
     scan = token = None
     try:
+        if args.command == 'delete':
+            body = json.load(sys.stdin.buffer)
+            if not isinstance(body, dict):
+                raise ValueError('Expected a delete request JSON object')
+            paths = body.get('paths')
+            reason = body.get('reason')
+            include_protected = bool(body.get('include_protected', False))
+            if not isinstance(paths, list) or not paths:
+                raise ValueError('paths must be a nonempty array')
+            result = delete_assets(root, paths, reason, include_protected=include_protected)
+            if args.json:
+                print(json.dumps(result, ensure_ascii=True, allow_nan=False))
+            else:
+                print(f"Deleted {len(result['deleted'])} asset(s); audit: {result['audit']}")
+            return
         if args.command == 'repair':
             result = repair(root, apply=args.apply)
             if args.json:

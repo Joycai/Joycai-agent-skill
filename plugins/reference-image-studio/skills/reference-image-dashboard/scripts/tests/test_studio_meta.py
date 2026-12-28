@@ -245,6 +245,79 @@ with studio_meta.locked(Path(sys.argv[1])):
         self.assertEqual(child.returncode, 0)
         self.assertEqual(out.strip(), 'acquired')
 
+    def test_category_op_rename_delete_and_validation(self):
+        (self.root / 'archived.png').write_bytes(b'archived')
+        self.items.append({'path': 'archived.png', 'exists': True, 'archived': True, 'title': '归档'})
+        state = self.sync()
+        seeded = self.sync({
+            'operation_id': 'seed',
+            'base_revision': state['meta']['revision'],
+            'fingerprint': state['fingerprint'],
+            'categories': ['角色', '场景'],
+            'changes': [{'path': self.photo.name, 'patch': {'category': '角色'}}],
+        })
+        meta = json.loads(self.path.read_text(encoding='utf-8'))
+        for sample in meta['samples']:
+            if sample['path'] == 'archived.png':
+                sample['category'] = '角色'
+        self.path.write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+        seeded = self.inspect()
+
+        renamed = self.sync({
+            'operation_id': 'rename-1',
+            'base_revision': seeded['meta']['revision'],
+            'fingerprint': seeded['fingerprint'],
+            'categories': seeded['meta']['categories'],
+            'changes': [],
+            'category_op': {'type': 'rename', 'from': '角色', 'to': '主角'},
+        })
+        self.assertEqual(renamed['meta']['categories'], ['主角', '场景'])
+        self.assertEqual(
+            {s['path']: s['category'] for s in renamed['meta']['samples']},
+            {self.photo.name: '主角', 'archived.png': '主角'},
+        )
+
+        for bad in [
+            {'type': 'rename', 'from': '主角', 'to': '场景'},
+            {'type': 'rename', 'from': '主角', 'to': '未分类'},
+            {'type': 'rename', 'from': '主角', 'to': '主角'},
+            {'type': 'rename', 'from': '不存在', 'to': '新名'},
+            {'type': 'delete', 'name': '不存在'},
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.sync({
+                    'operation_id': 'bad',
+                    'base_revision': renamed['meta']['revision'],
+                    'fingerprint': renamed['fingerprint'],
+                    'categories': renamed['meta']['categories'],
+                    'changes': [],
+                    'category_op': bad,
+                })
+
+        with self.assertRaises(ValueError):
+            self.sync({
+                'operation_id': 'bad-mixed',
+                'base_revision': renamed['meta']['revision'],
+                'fingerprint': renamed['fingerprint'],
+                'categories': renamed['meta']['categories'],
+                'changes': [{'path': self.photo.name, 'patch': {'note': 'x'}}],
+                'category_op': {'type': 'delete', 'name': '主角'},
+            })
+
+        deleted = self.sync({
+            'operation_id': 'delete-1',
+            'base_revision': renamed['meta']['revision'],
+            'fingerprint': renamed['fingerprint'],
+            'categories': renamed['meta']['categories'],
+            'changes': [],
+            'category_op': {'type': 'delete', 'name': '主角'},
+        })
+        self.assertEqual(deleted['meta']['categories'], ['场景'])
+        self.assertEqual(
+            {s['path']: s['category'] for s in deleted['meta']['samples']},
+            {self.photo.name: '', 'archived.png': ''},
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

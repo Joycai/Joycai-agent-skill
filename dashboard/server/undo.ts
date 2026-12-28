@@ -1,14 +1,19 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
-import type { Meta, Change, Patch } from '../app/library'
+import type { Meta, Change, CategoryOp, Patch } from '../app/library'
 import { SyncError } from './sync-error.ts'
 
 type Edit = {
   operation_id: string
   fingerprint: string
   changes: Change[]
+  category_op?: CategoryOp
 }
-type Inverse = { categories: string[]; changes: Change[] }
+type Inverse = {
+  categories: string[]
+  changes: Change[]
+  category_op?: CategoryOp
+}
 type Entry = {
   id: string
   from_hash: string
@@ -54,7 +59,24 @@ export function undoMutation(
 
 export function checkpoint(before: Meta, edit: Edit, undo?: string) {
   const delta: Inverse = { categories: before.categories, changes: [] }
-  if (!undo && edit.changes.length) {
+  if (!undo && edit.category_op) {
+    if (edit.category_op.type === 'rename') {
+      delta.category_op = {
+        type: 'rename',
+        from: edit.category_op.to,
+        to: edit.category_op.from,
+      }
+    } else if (edit.category_op.type === 'delete') {
+      for (const s of before.samples) {
+        if (s.category === edit.category_op.name) {
+          delta.changes.push({
+            path: s.path,
+            patch: { category: edit.category_op.name },
+          })
+        }
+      }
+    }
+  } else if (!undo && edit.changes.length) {
     const samples = new Map(before.samples.map((s) => [s.path, s]))
     for (const { path, patch } of edit.changes) {
       const old = samples.get(path)

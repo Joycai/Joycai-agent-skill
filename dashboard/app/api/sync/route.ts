@@ -5,6 +5,7 @@ import {
   retryBuild,
   chooseProject,
   connect,
+  deleteSamples,
   diagnoseProject,
   imageFile,
   lookupPrompt,
@@ -16,7 +17,7 @@ import {
 
 import { browse, parseQuery } from '../../../server/browse'
 import { undoMutation } from '../../../server/undo'
-import { localStatus } from '../../../server/local-cli'
+import { listLocalModels, localStatus } from '../../../server/local-cli'
 import { pendingImage } from '../../../server/local-agent'
 import { fetchProviderModels, providerAction } from '../../../server/providers'
 import { batchAction } from '../../../server/batch'
@@ -122,6 +123,22 @@ export async function POST(req: NextRequest) {
     )
   if (action === 'localStatus')
     return NextResponse.json(await localStatus(), { headers: noStore })
+  if (action === 'localModels') {
+    try {
+      return NextResponse.json(
+        {
+          models: await listLocalModels(
+            params.engine,
+            params.stamp,
+            req.signal,
+          ),
+        },
+        { headers: noStore },
+      )
+    } catch (e) {
+      return failure(e)
+    }
+  }
   if (action === 'agent') return stream(params.input, req.signal)
   const db = connect()
   try {
@@ -213,6 +230,20 @@ export async function POST(req: NextRequest) {
     if (action === 'repair') {
       return NextResponse.json(
         await repairProject(db, { id, repairToken: params.repairToken }, query),
+        { headers: noStore },
+      )
+    }
+    if (action === 'delete') {
+      if (typeof id !== 'string') throw new SyncError('无效项目。', 400)
+      return NextResponse.json(
+        await deleteSamples(
+          db,
+          id,
+          params.paths,
+          params.reason,
+          known,
+          query,
+        ),
         { headers: noStore },
       )
     }

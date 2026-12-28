@@ -114,3 +114,18 @@ export function Category({ s, p }: { s: Sample; p: ViewProps }) {
     </span>
   )
 }
+export function AssetCode({
+  sample,
+  media,
+}: {
+  sample: Sample
+  media: MediaMap
+}) {
+  const code = media.get(sample.path)?.code
+  if (!code) return null
+  return (
+    <span className="asset-id" title="样本编号">
+      {code}
+    </span>
+  )
+}
