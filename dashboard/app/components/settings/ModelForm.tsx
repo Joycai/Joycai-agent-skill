@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { Download, Eye, LoaderCircle, Server, Sparkles } from 'lucide-react'
 import type { FetchedModel, Model, Provider } from '../../../shared/providers'
 import {
@@ -63,6 +63,7 @@ export function ModelForm({
   const [fetched, setFetched] = useState<FetchedModel[] | null>(null)
   const [filter, setFilter] = useState('')
   const autoApplied = useRef(Boolean(model))
+  const modelIdInput = useId()
 
   const resolvedUrl = resolveProtocolEndpoint(provider, protocol, modelId)
   const matchedPreset = useMemo(() => matchModelPreset(modelId), [modelId])
@@ -245,9 +246,10 @@ export function ModelForm({
         />
       </div>
 
-      <label>
-        模型 ID
+      <div className="llm-field">
+        <label htmlFor={modelIdInput}>模型 ID</label>
         <input
+          id={modelIdInput}
           className="ui-input"
           name="model"
           value={modelId}
@@ -279,7 +281,7 @@ export function ModelForm({
             ）
           </small>
         )}
-      </label>
+      </div>
 
       <div className="llm-presets">
         <small>内置档位预设：</small>

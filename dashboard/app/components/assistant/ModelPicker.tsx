@@ -42,6 +42,9 @@ export function ModelMenu({
     function onPointer(e: PointerEvent) {
       if (!wrap.current?.contains(e.target as Node)) setOpen(false)
     }
+    function onFocusIn(e: FocusEvent) {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+    }
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -51,9 +54,11 @@ export function ModelMenu({
       }
     }
     document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('focusin', onFocusIn)
     document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('keydown', onKey, true)
     }
   }, [open])

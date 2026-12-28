@@ -101,8 +101,17 @@ export function SelectMenu({
   }, [open, focusIdx])
 
   useEffect(() => {
+    if (open && focusIdx >= flatOptions.length) {
+      setFocusIdx(flatOptions.length - 1)
+    }
+  }, [open, focusIdx, flatOptions.length])
+
+  useEffect(() => {
     if (!open) return
     function onPointer(e: PointerEvent) {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    function onFocusIn(e: FocusEvent) {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
     }
     function onKey(e: KeyboardEvent) {
@@ -114,9 +123,11 @@ export function SelectMenu({
       }
     }
     document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('focusin', onFocusIn)
     document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('keydown', onKey, true)
     }
   }, [open])
@@ -157,7 +168,7 @@ export function SelectMenu({
     } else if (e.key === 'End' && open) {
       e.preventDefault()
       setFocusIdx(nextEnabledIndex(flatOptions.length, -1))
-    } else if (e.key === 'Enter' && open && focusIdx >= 0) {
+    } else if ((e.key === 'Enter' || e.key === ' ') && open && focusIdx >= 0) {
       e.preventDefault()
       const opt = flatOptions[focusIdx]
       if (opt && !opt.disabled) choose(opt)

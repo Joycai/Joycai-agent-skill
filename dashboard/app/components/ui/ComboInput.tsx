@@ -25,6 +25,7 @@ export function ComboInput({
   const [focusIdx, setFocusIdx] = useState(-1)
   const [placement, setPlacement] = useState<'down' | 'up'>('down')
   const inputRef = useRef<HTMLInputElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const filtered = useMemo(() => {
     const q = value.trim().toLowerCase()
@@ -59,6 +60,13 @@ export function ComboInput({
   useEffect(() => {
     if (disabled) setOpen(false)
   }, [disabled])
+
+  useEffect(() => {
+    if (!open || focusIdx < 0) return
+    menuRef.current
+      ?.querySelectorAll<HTMLButtonElement>('[role="option"]')
+      [focusIdx]?.scrollIntoView({ block: 'nearest' })
+  }, [open, focusIdx])
 
   return (
     <div className="ui-combo">
@@ -120,8 +128,10 @@ export function ComboInput({
       />
       {open && !disabled && filtered.length > 0 && (
         <div
+          ref={menuRef}
           className={'ui-select-menu left' + (placement === 'up' ? ' up' : '')}
           role="listbox"
+          onPointerDown={(e) => e.preventDefault()}
         >
           {filtered.map((item, idx) => (
             <button
@@ -134,6 +144,7 @@ export function ComboInput({
                 (item === value ? ' selected' : '') +
                 (idx === focusIdx ? ' focused' : '')
               }
+              onMouseEnter={() => setFocusIdx(idx)}
               onPointerDown={(e) => {
                 e.preventDefault()
                 clearBlurTimer()

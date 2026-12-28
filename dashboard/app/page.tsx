@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownUp,
   Check,
@@ -153,6 +153,7 @@ export default function Dashboard() {
   const [message, tell] = useState('')
   const [session, setSession] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
+  const dialogTitleId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const reconnect = useRef(false)
@@ -1446,6 +1447,7 @@ export default function Dashboard() {
       {confirmSheet}
       <dialog
         ref={dialog}
+        aria-labelledby={modal ? dialogTitleId : undefined}
         onCancel={(e) => {
           if (busy) {
             e.preventDefault()
@@ -1459,7 +1461,7 @@ export default function Dashboard() {
         {modal && (
           <div className="dialog-body" key={modal}>
             <div className="actions">
-              <h2>
+              <h2 id={dialogTitleId}>
                 {
                   {
                     projects: '打开项目',

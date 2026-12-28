@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Server } from 'lucide-react'
 import type { Provider } from '../../../shared/providers'
 import { DEFAULT_PATHS } from '../../../shared/model-presets'
@@ -17,6 +17,7 @@ export function ProviderForm({
   const [auth, setAuth] = useState<Provider['auth']>(
     provider?.auth ?? (keychain ? 'keychain' : 'env'),
   )
+  const apiKeyId = useId()
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '')
   const [chatPath, setChatPath] = useState(provider?.chatPath ?? '')
   const [responsesPath, setResponsesPath] = useState(
@@ -163,9 +164,10 @@ export function ProviderForm({
         />
       </div>
       {auth === 'keychain' && (
-        <label>
-          API 密钥
+        <div className="llm-field">
+          <label htmlFor={apiKeyId}>API 密钥</label>
           <PasswordField
+            id={apiKeyId}
             key={normalizedBase + '|' + chatPath}
             name="apiKey"
             autoComplete="new-password"
@@ -178,7 +180,7 @@ export function ProviderForm({
           <small>
             由本机服务写入系统钥匙串，项目和数据库中均不保存密钥明文。
           </small>
-        </label>
+        </div>
       )}
       {auth === 'env' && (
         <label>

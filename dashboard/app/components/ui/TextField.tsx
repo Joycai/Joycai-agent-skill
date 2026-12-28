@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type InputHTMLAttributes, type RefObject } from 'react'
+import { useRef, useState, type InputHTMLAttributes, type RefObject } from 'react'
 import { Eye, EyeOff, Search, X } from 'lucide-react'
 
 export function SearchField({
@@ -22,11 +22,20 @@ export function SearchField({
   maxLength?: number
   className?: string
 }) {
+  const internalRef = useRef<HTMLInputElement>(null)
+  const resolvedRef = inputRef ?? internalRef
   return (
-    <label className={'ui-search' + (className ? ' ' + className : '')}>
+    <div
+      className={'ui-search' + (className ? ' ' + className : '')}
+      onClick={(e) => {
+        if (!(e.target as HTMLElement).closest('button')) {
+          resolvedRef.current?.focus()
+        }
+      }}
+    >
       <Search size={15} />
       <input
-        ref={inputRef}
+        ref={resolvedRef}
         type="search"
         value={value}
         maxLength={maxLength}
@@ -39,14 +48,17 @@ export function SearchField({
           type="button"
           className="ui-search-clear"
           aria-label="清除搜索"
-          onClick={() => onChange('')}
+          onClick={() => {
+            onChange('')
+            resolvedRef.current?.focus()
+          }}
         >
           <X size={13} />
         </button>
       ) : shortcut ? (
         <kbd>{shortcut}</kbd>
       ) : null}
-    </label>
+    </div>
   )
 }
 

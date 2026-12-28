@@ -350,6 +350,15 @@ button:active:not(:disabled) {
   transform: scale(0.97);
 }
 
+.picture:active:not(:disabled),
+.file:active:not(:disabled),
+.navitem:active:not(:disabled),
+.workspace:active:not(:disabled),
+.ui-menu-option:active:not(:disabled),
+.model-option:active:not(:disabled) {
+  transform: none;
+}
+
 button:disabled {
   opacity: 0.42;
   cursor: not-allowed;

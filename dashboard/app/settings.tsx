@@ -44,6 +44,7 @@ export default function Settings({
   close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const themeCardsRef = useRef<HTMLDivElement>(null)
   const probe = useRef<AbortController | null>(null)
   const [tab, setTab] = useState<SettingsTab>(initialTab)
   const [view, setView] = useState<SettingsView>(() =>
@@ -225,7 +226,24 @@ export default function Settings({
         <div className="sheet-body settings-appearance">
           <div className="settings-section">
             <span className="settings-label">主题模式</span>
-            <div className="theme-cards" role="radiogroup" aria-label="主题模式">
+            <div
+              ref={themeCardsRef}
+              className="theme-cards"
+              role="radiogroup"
+              aria-label="主题模式"
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+                e.preventDefault()
+                const order = themeCards.map((c) => c.id)
+                const idx = order.indexOf(mode)
+                const dir = e.key === 'ArrowRight' ? 1 : -1
+                const nextIdx = (idx + dir + order.length) % order.length
+                setMode(order[nextIdx])
+                themeCardsRef.current
+                  ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')
+                  [nextIdx]?.focus()
+              }}
+            >
               {themeCards.map((card) => {
                 const active = mode === card.id
                 return (
@@ -234,6 +252,7 @@ export default function Settings({
                     type="button"
                     role="radio"
                     aria-checked={active}
+                    tabIndex={active ? 0 : -1}
                     className={'theme-card' + (active ? ' active' : '')}
                     onClick={() => setMode(card.id)}
                   >

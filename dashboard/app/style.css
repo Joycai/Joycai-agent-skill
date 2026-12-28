@@ -172,6 +172,7 @@
   padding: 2px;
   border-radius: 6px;
   background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
   opacity: 0;
   pointer-events: none;
