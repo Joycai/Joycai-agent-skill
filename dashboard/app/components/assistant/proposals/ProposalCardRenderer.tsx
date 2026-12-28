@@ -1,0 +1,245 @@
+import type { ReactNode } from 'react'
+import type {
+  Artwork,
+  Engine,
+  LocalEffort,
+  LocalStatus,
+  Proposal,
+} from '../../../../shared/agent'
+import type { Change } from '../../../../shared/library'
+import type { Snapshot } from '../../../sync'
+import type { LocalCliPrefs, Turn } from '../types'
+import { ArtworkPreviewCard } from './ArtworkPreviewCard'
+import { ImagePlanCard } from './ImagePlanCard'
+import {
+  DeleteProposalCard,
+  ImportProposalCards,
+  MetadataDeltas,
+  ReplaceProposalCards,
+} from './MetadataProposalCard'
+
+export type ProposalCardContext = {
+  turn: Turn
+  index: number
+  isLast: boolean
+  effectiveChanges: Change[]
+  snapshot: Snapshot | null
+  localStatus?: LocalStatus
+  defaultEngine?: Engine
+  localPrefs: LocalCliPrefs
+  busy: boolean
+  running: boolean
+  expired: boolean
+  previewed?: string
+  onPreviewReady: (runId?: string) => void
+  onCancel: () => void
+  onExecutePlan: (
+    engine: Engine,
+    stamp: string,
+    model?: string,
+    effort?: LocalEffort,
+  ) => Promise<void>
+}
+
+export type ProposalCardEntry = {
+  id: string
+  render: (ctx: ProposalCardContext) => ReactNode
+}
+
+// Pluggable UI registry: register new proposal section renderers here
+// instead of editing the timeline JSX.
+const sectionRegistry: ProposalCardEntry[] = [
+  {
+    id: 'imports',
+    render: ({ turn }) => <ImportProposalCards turn={turn} />,
+  },
+  {
+    id: 'replacements',
+    render: ({ turn, snapshot }) => (
+      <ReplaceProposalCards turn={turn} snapshot={snapshot} />
+    ),
+  },
+  {
+    id: 'metadata',
+    render: ({ turn, effectiveChanges, snapshot }) =>
+      effectiveChanges.length ? (
+        <MetadataDeltas
+          turn={{ ...turn, changes: effectiveChanges }}
+          snapshot={snapshot}
+        />
+      ) : null,
+  },
+  {
+    id: 'deletions',
+    render: ({ turn }) => <DeleteProposalCard turn={turn} />,
+  },
+]
+
+export function registerProposalCard(entry: ProposalCardEntry) {
+  const idx = sectionRegistry.findIndex((item) => item.id === entry.id)
+  if (idx >= 0) sectionRegistry[idx] = entry
+  else sectionRegistry.push(entry)
+}
+
+export function ProposalCardRenderer({
+  turn,
+  index,
+  isLast,
+  metaRevision,
+  snapshot,
+  localStatus,
+  defaultEngine,
+  localPrefs,
+  busy,
+  running,
+  previewed,
+  onPreviewReady,
+  onCancel,
+  onCancelAndClear,
+  onApprove,
+  onExecutePlan,
+}: {
+  turn: Turn
+  index: number
+  isLast: boolean
+  metaRevision: number
+  snapshot: Snapshot | null
+  localStatus?: LocalStatus
+  defaultEngine?: Engine
+  localPrefs: LocalCliPrefs
+  busy: boolean
+  running: boolean
+  previewed?: string
+  onPreviewReady: (runId?: string) => void
+  onCancel: () => void
+  onCancelAndClear: () => void
+  onApprove: (effectiveChanges: Change[]) => Promise<void>
+  onExecutePlan: (
+    engine: Engine,
+    stamp: string,
+    model?: string,
+    effort?: LocalEffort,
+  ) => Promise<void>
+}) {
+  const hasProposalContent = !!(
+    turn.changes.length ||
+    turn.deletions?.length ||
+    turn.artwork ||
+    turn.imagePlan ||
+    turn.imports?.length ||
+    turn.replacements?.length
+  )
+  if (!hasProposalContent) return null
+
+  const delPaths = new Set((turn.deletions ?? []).map((d) => d.path))
+  const effectiveChanges = delPaths.size
+    ? turn.changes.filter((c) => !delPaths.has(c.path))
+    : turn.changes
+  const delCount = turn.deletions?.length ?? 0
+  const importCount = turn.imports?.length ?? 0
+  const replaceCount = turn.replacements?.length ?? 0
+  const expired =
+    !isLast ||
+    metaRevision !== turn.rev ||
+    turn.fingerprint !== snapshot?.fingerprint
+
+  const approveLabel = turn.artwork
+    ? '加入项目'
+    : replaceCount
+      ? replaceCount > 1
+        ? `确认替换 (${replaceCount})`
+        : '确认替换'
+      : importCount
+        ? importCount > 1
+          ? `确认导入 (${importCount})`
+          : '确认导入'
+        : delCount && effectiveChanges.length
+          ? `确认应用并删除 (${effectiveChanges.length} + ${delCount})`
+          : delCount
+            ? `确认永久删除 (${delCount})`
+            : '确认应用 (' + effectiveChanges.length + ')'
+
+  const ctx: ProposalCardContext = {
+    turn,
+    index,
+    isLast,
+    effectiveChanges,
+    snapshot,
+    localStatus,
+    defaultEngine,
+    localPrefs,
+    busy,
+    running,
+    expired,
+    previewed,
+    onPreviewReady,
+    onCancel: onCancelAndClear,
+    onExecutePlan,
+  }
+
+  return (
+    <div className="proposal">
+      {turn.proposal && !turn.result && isLast && (
+        <small className="expiry">
+          待确认 ·{' '}
+          {new Date(turn.proposal.expires).toLocaleTimeString('zh-CN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })}{' '}
+          前有效
+        </small>
+      )}
+      {turn.imagePlan ? (
+        <ImagePlanCard
+          plan={turn.imagePlan}
+          turn={turn}
+          snapshot={snapshot}
+          localStatus={localStatus}
+          defaultEngine={defaultEngine}
+          localPrefs={localPrefs}
+          disabled={busy || running}
+          expired={expired}
+          onCancel={onCancelAndClear}
+          onExecute={onExecutePlan}
+        />
+      ) : turn.artwork ? (
+        turn.proposal &&
+        !turn.result &&
+        isLast && (
+          <ArtworkPreviewCard
+            ready={() => onPreviewReady(turn.proposal?.runId)}
+            artwork={turn.artwork}
+            proposal={turn.proposal}
+          />
+        )
+      ) : (
+        sectionRegistry.map((entry) => (
+          <span key={entry.id}>{entry.render(ctx)}</span>
+        ))
+      )}
+      {turn.imagePlan ? null : turn.result ? (
+        <small>{turn.result}</small>
+      ) : expired ? (
+        <small>提案已失效，请重新发送。</small>
+      ) : (
+        <div className="actions">
+          <button className="btn" disabled={busy} onClick={onCancel}>
+            取消
+          </button>
+          <button
+            className={delCount ? 'btn danger-solid' : 'btn primary'}
+            disabled={
+              busy || (!!turn.artwork && previewed !== turn.proposal?.runId)
+            }
+            onClick={() => void onApprove(effectiveChanges)}
+          >
+            {approveLabel}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export type { Artwork, Proposal }

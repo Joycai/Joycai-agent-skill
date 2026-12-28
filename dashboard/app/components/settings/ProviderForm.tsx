@@ -1,0 +1,203 @@
+import { useState } from 'react'
+import { Server } from 'lucide-react'
+import type { Provider } from '../../../shared/providers'
+import { DEFAULT_PATHS } from '../../../shared/model-presets'
+import type { SettingsSubmit } from './types'
+
+export function ProviderForm({
+  provider,
+  keychain,
+  submit,
+}: {
+  provider?: Provider
+  keychain: boolean
+  submit: SettingsSubmit
+}) {
+  const [auth, setAuth] = useState<Provider['auth']>(
+    provider?.auth ?? (keychain ? 'keychain' : 'env'),
+  )
+  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '')
+  const [chatPath, setChatPath] = useState(provider?.chatPath ?? '')
+  const [responsesPath, setResponsesPath] = useState(
+    provider?.responsesPath ?? '',
+  )
+  const [geminiPath, setGeminiPath] = useState(provider?.geminiPath ?? '')
+  const normalizedBase = baseUrl.trim().replace(/\/+$/, '')
+  const changed =
+    !!provider &&
+    (normalizedBase !== provider.baseUrl ||
+      (chatPath.trim() || undefined) !== provider.chatPath ||
+      (responsesPath.trim() || undefined) !== provider.responsesPath ||
+      (geminiPath.trim() || undefined) !== provider.geminiPath)
+  const originChanged = !!provider && normalizedBase !== provider.baseUrl
+  const reuseKey =
+    provider?.auth === 'keychain' &&
+    !originChanged &&
+    (chatPath.trim() || undefined) === provider.chatPath
+  return (
+    <form
+      autoComplete="off"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const data = new FormData(e.currentTarget)
+        const key = data.get('apiKey')
+        submit({
+          op: 'saveProvider',
+          id: provider?.id,
+          auth,
+          baseUrl: normalizedBase,
+          ...(chatPath.trim() ? { chatPath: chatPath.trim() } : {}),
+          ...(responsesPath.trim()
+            ? { responsesPath: responsesPath.trim() }
+            : {}),
+          ...(geminiPath.trim() ? { geminiPath: geminiPath.trim() } : {}),
+          name: String(data.get('name')).trim(),
+          ...(auth === 'env' ? { env: String(data.get('env')).trim() } : {}),
+          ...(auth === 'keychain' && key ? { apiKey: String(key) } : {}),
+        })
+      }}
+    >
+      <p className="llm-info">
+        <Server size={17} />
+        支持 Chat Completions · Responses · Gemini 三种流式协议
+      </p>
+      <label>
+        渠道名称
+        <input
+          name="name"
+          defaultValue={provider?.name}
+          required
+          maxLength={80}
+          placeholder="例如，OpenAI / Gemini / 工作室网关"
+        />
+      </label>
+      <label>
+        域名 / 基础地址
+        <input
+          type="url"
+          name="baseUrl"
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+          required
+          maxLength={2048}
+          spellCheck={false}
+          placeholder="https://api.openai.com"
+        />
+        <small>
+          只需填写域名（如 https://api.openai.com 或
+          https://generativelanguage.googleapis.com）。本机回环地址可用 HTTP。
+        </small>
+      </label>
+      <details
+        className="llm-paths"
+        open={Boolean(chatPath || responsesPath || geminiPath)}
+      >
+        <summary>协议路径（可选，留空使用默认值）</summary>
+        <div className="llm-paths-body">
+          <label>
+            Chat Completions 路径
+            <input
+              name="chatPath"
+              value={chatPath}
+              onChange={(e) => setChatPath(e.target.value)}
+              spellCheck={false}
+              maxLength={512}
+              placeholder={DEFAULT_PATHS['chat-completions']}
+            />
+          </label>
+          <label>
+            Responses 路径
+            <input
+              name="responsesPath"
+              value={responsesPath}
+              onChange={(e) => setResponsesPath(e.target.value)}
+              spellCheck={false}
+              maxLength={512}
+              placeholder={DEFAULT_PATHS.responses}
+            />
+          </label>
+          <label>
+            Gemini 路径
+            <input
+              name="geminiPath"
+              value={geminiPath}
+              onChange={(e) => setGeminiPath(e.target.value)}
+              spellCheck={false}
+              maxLength={512}
+              placeholder={DEFAULT_PATHS.gemini}
+            />
+            <small>支持使用 {'{model}'} 占位符自动替换模型 ID。</small>
+          </label>
+        </div>
+      </details>
+      <label>
+        鉴权方式
+        <select
+          name="auth"
+          value={auth}
+          onChange={(e) => setAuth(e.target.value as Provider['auth'])}
+        >
+          {(keychain || provider?.auth === 'keychain') && (
+            <option value="keychain" disabled={!keychain}>
+              macOS 钥匙串
+            </option>
+          )}
+          <option value="env">环境变量</option>
+          <option value="none">本机免鉴权</option>
+        </select>
+      </label>
+      {auth === 'keychain' && (
+        <label>
+          API 密钥
+          <input
+            key={normalizedBase + '|' + chatPath}
+            name="apiKey"
+            type="password"
+            autoComplete="new-password"
+            required={!reuseKey}
+            maxLength={1024}
+            placeholder={
+              reuseKey ? '已保存，留空沿用原密钥' : '输入供应商提供的 API 密钥'
+            }
+          />
+          <small>
+            由本机服务写入系统钥匙串，项目和数据库中均不保存密钥明文。
+          </small>
+        </label>
+      )}
+      {auth === 'env' && (
+        <label>
+          环境变量名
+          <input
+            key={normalizedBase}
+            name="env"
+            defaultValue={originChanged ? '' : provider?.env}
+            required
+            spellCheck={false}
+            maxLength={94}
+            pattern="FRAMEBASE_KEY_[A-Z0-9_]{1,80}"
+            title="以 FRAMEBASE_KEY_ 开头，后接大写字母、数字或下划线"
+            placeholder="FRAMEBASE_KEY_STUDIO"
+          />
+          <small>仅填写变量名。请在启动 Framebase 的环境中设置对应密钥。</small>
+        </label>
+      )}
+      {auth === 'none' && (
+        <small>仅供 localhost、127.0.0.1 或 [::1] 上的服务使用。</small>
+      )}
+      {changed && (
+        <p className="llm-warn">
+          更换域名或路径后需重新检测模型。
+          {auth === 'keychain'
+            ? '如修改了 Chat Completions 地址，请重新输入密钥。'
+            : originChanged && auth === 'env'
+              ? '请使用新的环境变量名。'
+              : ''}
+        </p>
+      )}
+      <button className="btn primary" type="submit">
+        保存渠道
+      </button>
+    </form>
+  )
+}

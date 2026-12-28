@@ -65,6 +65,9 @@ type Modal =
   | 'export'
   | 'delete'
   | null
+import { CategorySidebar } from './components/workspace/CategorySidebar'
+import { ProjectWarnings } from './components/workspace/ProjectWarnings'
+import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
 const example = demo()
 const views = [Gallery, List, Review]
 const blank: MediaMap = new Map()
@@ -1047,85 +1050,26 @@ export default function Dashboard() {
         (navigation ? 'nav-open' : '')
       }
     >
-      <header>
-        <button
-          className="icon mobile-menu"
-          aria-label="项目导航"
-          onClick={() => setNavigation(!navigation)}
-        >
-          <Menu size={21} />
-        </button>
-        <div className="brand">
-          <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden>
-            <path fill="#b7a6ff" d="M2 10 15 3l14 7v6l-14-7L2 16z" />
-            <path fill="#9377ff" d="M2 17 15 10l14 7v6l-14-7-13 7z" />
-            <path fill="#6843e6" d="M2 24 15 17l14 7-14 7z" />
-          </svg>
-          Framebase
-        </div>
-        <button className="project" onClick={() => setModal('projects')}>
-          <FolderOpen size={18} />
-          <b>{project.title}</b>
-          <ChevronDown size={15} />
-        </button>
-        <span className="grow" />
-        <span className="sync" title={syncTitle} role="status">
-          <SyncIcon size={16} />
-          {busy
-            ? '处理中…'
-            : snapshot
-              ? syncLabel
-              : version
-                ? '本机草稿已保存'
-                : isDemo
-                  ? '示例项目'
-                  : '本机草稿'}
-        </span>
-        {snapshot && (
-          <button
-            className="icon"
-            disabled={busy}
-            aria-label="重新同步"
-            title="重新同步 · 按住 Shift 点击可完整校验所有图片"
-            onClick={(event) => loadLive(event.shiftKey ? 'audit' : 'refresh')}
-          >
-            <RefreshCw size={16} />
-          </button>
-        )}
-        <button
-          className="icon undo"
-          title="撤销上次修改"
-          aria-label="撤销上次修改"
-          disabled={!past.length || busy || readOnly}
-          onClick={() => commit([], undefined, undefined, true)}
-        >
-          <Undo2 size={17} />
-        </button>
-        <button
-          className="btn export"
-          aria-label="导出元数据"
-          onClick={() => setModal('export')}
-        >
-          <Download />
-          <span>导出</span>
-        </button>
-        <button
-          className="icon settings-trigger"
-          title="供应商与模型"
-          aria-label="供应商与模型"
-          onClick={() => loadProviders(true)}
-        >
-          <Settings2 size={18} />
-        </button>
-        <button
-          className={'btn ai-toggle ' + (assistant ? 'lit' : '')}
-          aria-pressed={assistant}
-          onClick={() => setAssistant(!assistant)}
-        >
-          <Sparkles />
-          AI 助手
-        </button>
-      </header>
+      <WorkspaceHeader
+        navigation={navigation}
+        onToggleNavigation={() => setNavigation(!navigation)}
+        projectTitle={project.title}
+        onOpenProjects={() => setModal('projects')}
+        syncTitle={syncTitle}
+        syncLabel={syncLabel}
+        SyncIcon={SyncIcon}
+        busy={busy}
+        snapshot={snapshot}
+        version={version}
+        isDemo={isDemo}
+        onRefresh={(mode) => loadLive(mode)}
+        canUndo={!!past.length && !busy && !readOnly}
+        onUndo={() => commit([], undefined, undefined, true)}
+        onExport={() => setModal('export')}
+        onOpenSettings={() => loadProviders(true)}
+        assistantOpen={assistant}
+        onToggleAssistant={() => setAssistant(!assistant)}
+      />
       <input
         hidden
         type="file"
@@ -1145,254 +1089,60 @@ export default function Dashboard() {
           aria-label="收起导航"
         />
       )}
-      <aside className="rail">
-        <section>
-          <h3>样本库</h3>
-          {([null, 'accepted', 'pending', 'rejected'] as const).map(
-            (key, i) => {
-              const Icon = [Images, CircleCheck, CircleDashed, CircleMinus][i]
-              return (
-                <button
-                  key={i}
-                  className={
-                    'navitem ' +
-                    (status === key && (key || category === null)
-                      ? 'active'
-                      : '')
-                  }
-                  onClick={() => {
-                    if (!key) return reset()
-                    setSelected([])
-                    setNavigation(false)
-                    setStatus(key === status ? null : key)
-                  }}
-                >
-                  <Icon size={17} />
-                  {key ? labels[key] : '全部样本'}
-                  <small>
-                    {key
-                      ? byDecision[key]
-                      : (snapshot?.counts?.total ?? all.length)}
-                  </small>
-                </button>
-              )
-            },
-          )}
-        </section>
-        <section className="catnav">
-          <h3>
-            样本分类{' '}
-            <button
-              className="icon"
-              aria-label="新建分类"
-              disabled={readOnly}
-              onClick={() => setModal('category')}
-            >
-              <Plus size={16} />
-            </button>
-          </h3>
-          {[...meta.categories, ''].map((c, i) => {
-            if (!c) {
-              return (
-                <button
-                  key={c}
-                  className={'navitem ' + (category === c ? 'active' : '')}
-                  onClick={() => {
-                    setSelected([])
-                    setNavigation(false)
-                    setCategory(c === category ? null : c)
-                    setSubcategory(null)
-                  }}
-                >
-                  <Dot index={-1} />
-                  <span>{uncategorized}</span>
-                  <small>{byCategory.get(c) ?? 0}</small>
-                </button>
-              )
-            }
-            const subs = meta.subcategories?.[c] ?? []
-            const subCounts = bySubcategory.get(c)
-            const showSubs = subs.length > 0 || category === c
-            return (
-              <div key={c} className="catgroup">
-                <div
-                  className={
-                    'catitem' +
-                    (category === c && subcategory === null ? ' active' : '')
-                  }
-                >
-                  <button
-                    className={
-                      'navitem ' +
-                      (category === c && subcategory === null ? 'active' : '')
-                    }
-                    onClick={() => {
-                      setSelected([])
-                      setNavigation(false)
-                      setCategory(
-                        c === category && subcategory === null ? null : c,
-                      )
-                      setSubcategory(null)
-                    }}
-                  >
-                    <Dot index={i} />
-                    <span>{c}</span>
-                    <small>{byCategory.get(c) ?? 0}</small>
-                  </button>
-                  {!readOnly && (
-                    <div className="catacts">
-                      <button
-                        type="button"
-                        className="icon"
-                        aria-label={'新建二级分类 ' + c}
-                        title="新建二级分类"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setSubCategoryTarget({ category: c })
-                          setModal('add-subcategory')
-                        }}
-                      >
-                        <Plus size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon"
-                        aria-label={'重命名分类 ' + c}
-                        title="重命名分类"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setCategoryTarget(c)
-                          setModal('rename-category')
-                        }}
-                      >
-                        <PencilLine size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon catdel"
-                        aria-label={'删除分类 ' + c}
-                        title="删除分类"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setCategoryTarget(c)
-                          setModal('delete-category')
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {showSubs && (
-                  <ul className="subcat-list">
-                    {subs.map((sub) => {
-                      const active = category === c && subcategory === sub
-                      return (
-                        <li
-                          key={sub}
-                          className={'subcat-item' + (active ? ' active' : '')}
-                        >
-                          <button
-                            type="button"
-                            className={'navitem' + (active ? ' active' : '')}
-                            onClick={() => {
-                              setSelected([])
-                              setNavigation(false)
-                              if (active) {
-                                setCategory(c)
-                                setSubcategory(null)
-                              } else {
-                                setCategory(c)
-                                setSubcategory(sub)
-                              }
-                            }}
-                          >
-                            <span>{sub}</span>
-                            <small>{subCounts?.get(sub) ?? 0}</small>
-                          </button>
-                          {!readOnly && (
-                            <div className="subcat-actions">
-                              <button
-                                type="button"
-                                className="icon"
-                                aria-label={'重命名二级分类 ' + c + ' / ' + sub}
-                                title="重命名二级分类"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  setSubCategoryTarget({
-                                    category: c,
-                                    name: sub,
-                                  })
-                                  setModal('rename-subcategory')
-                                }}
-                              >
-                                <PencilLine size={12} />
-                              </button>
-                              <button
-                                type="button"
-                                className="icon catdel"
-                                aria-label={'删除二级分类 ' + c + ' / ' + sub}
-                                title="删除二级分类"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  setSubCategoryTarget({
-                                    category: c,
-                                    name: sub,
-                                  })
-                                  setModal('delete-subcategory')
-                                }}
-                              >
-                                <Trash2 size={12} />
-                              </button>
-                            </div>
-                          )}
-                        </li>
-                      )
-                    })}
-                    {!readOnly && category === c && (
-                      <li className="subcat-add">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSubCategoryTarget({ category: c })
-                            setModal('add-subcategory')
-                          }}
-                        >
-                          <Plus size={12} />
-                          <span>二级分类</span>
-                        </button>
-                      </li>
-                    )}
-                  </ul>
-                )}
-              </div>
-            )
-          })}
-        </section>
-        <section className="recent">
-          <h3>
-            最近打开
-            <History size={14} />
-          </h3>
-          {workspaces.slice(0, 3).map((r) => (
-            <button
-              key={r.id}
-              className="navitem"
-              onClick={() =>
-                r.id === project.id ? setModal('projects') : open(r)
-              }
-            >
-              <Folder size={16} />
-              <span>{r.title}</span>
-              {r.id === project.id && <Check size={14} />}
-            </button>
-          ))}
-          <button className="btn open" onClick={() => setModal('projects')}>
-            <FolderOpen />
-            打开项目
-          </button>
-        </section>
-      </aside>
+      <CategorySidebar
+        status={status}
+        category={category}
+        subcategory={subcategory}
+        meta={meta}
+        totalCount={snapshot?.counts?.total ?? all.length}
+        byDecision={byDecision}
+        byCategory={byCategory}
+        bySubcategory={bySubcategory}
+        readOnly={readOnly}
+        workspaces={workspaces}
+        currentProjectId={project.id}
+        onReset={reset}
+        onSelectStatus={(next) => {
+          setSelected([])
+          setNavigation(false)
+          setStatus(next)
+        }}
+        onSelectCategory={(next) => {
+          setSelected([])
+          setNavigation(false)
+          setCategory(next)
+          setSubcategory(null)
+        }}
+        onSelectSubcategory={(cat, sub) => {
+          setSelected([])
+          setNavigation(false)
+          setCategory(cat)
+          setSubcategory(sub)
+        }}
+        onAddCategory={() => setModal('category')}
+        onRenameCategory={(name) => {
+          setCategoryTarget(name)
+          setModal('rename-category')
+        }}
+        onDeleteCategory={(name) => {
+          setCategoryTarget(name)
+          setModal('delete-category')
+        }}
+        onAddSubcategory={(cat) => {
+          setSubCategoryTarget({ category: cat })
+          setModal('add-subcategory')
+        }}
+        onRenameSubcategory={(cat, name) => {
+          setSubCategoryTarget({ category: cat, name })
+          setModal('rename-subcategory')
+        }}
+        onDeleteSubcategory={(cat, name) => {
+          setSubCategoryTarget({ category: cat, name })
+          setModal('delete-subcategory')
+        }}
+        onOpenProjects={() => setModal('projects')}
+        onOpenRecent={(r) => open(r)}
+      />
       <main>
         <div className="tools">
           <div className="actions heading">
@@ -2298,43 +2048,5 @@ export default function Dashboard() {
         )}
       </dialog>
     </div>
-  )
-}
-
-function ProjectWarnings({ snapshot }: { snapshot: Snapshot }) {
-  const { id, fingerprint: known } = snapshot
-  const [warnings, setWarnings] = useState(snapshot.warnings ?? [])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const count = snapshot.warningCount ?? warnings.length
-  async function more() {
-    setLoading(true)
-    try {
-      const next = await live<string[]>('warnings', {
-        id,
-        known,
-        offset: warnings.length,
-      })
-      setWarnings([...warnings, ...next])
-      setError('')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '读取失败')
-    } finally {
-      setLoading(false)
-    }
-  }
-  return (
-    <details className="sync-warnings">
-      <summary>{count} 条项目提示</summary>
-      {warnings.map((text, n) => (
-        <p key={n}>{text}</p>
-      ))}
-      {error && <p role="alert">{error}</p>}
-      {warnings.length < count && (
-        <button disabled={loading} className="textbtn" onClick={more}>
-          {loading ? '正在读取…' : '查看更多提示'}
-        </button>
-      )}
-    </details>
   )
 }

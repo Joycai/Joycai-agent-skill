@@ -5,14 +5,8 @@ import {
   Square,
   X,
   ArrowUp,
-  Check,
-  ChevronDown,
-  Eye,
   Info,
-  Server,
   StickyNote,
-  Terminal,
-  Trash2,
   Tags,
   ChartNoAxesColumn,
   CheckCheck,
@@ -20,719 +14,38 @@ import {
   Scan,
   ScanEye,
   ImagePlus,
-  ListFilter,
-  Images,
   ArrowRight,
   MessagesSquare,
   Layers,
   RefreshCw,
   Paperclip,
-  Upload,
-  ArrowLeftRight,
-  Wand2,
 } from 'lucide-react'
 import './assistant-ext.css'
 import BatchPanel from './batch-panel'
-import { Sample, Meta, Change, propose, labels } from '../shared/library'
+import { Sample, Meta, Change, propose } from '../shared/library'
 import { previewUrl } from './browser-library'
 
 import { askAgent, live, uploadAttachment, type Snapshot } from './sync'
 import type { CatalogScope } from '../shared/catalog'
 import { readTargets, useAssistantRows } from './use-assistant-rows'
 import type { ProviderState } from '../shared/providers'
-import { PROTOCOL_LABELS } from '../shared/model-presets'
 import { resolveProtocolEndpoint } from '../shared/model-presets'
 import { visionLimit, visionEdge, engines, engineEfforts, localEffortLabels, localModelPattern, type Engine, type LocalEffort, type LocalModelOption, type LocalStatus, type Artwork, type LocalMode, type RunKey, type Proposal, type Deletion, type AttachmentRef, type ImagePlan, type ImportProposal, type ReplaceProposal } from '../shared/agent'
-
-const ALLOWED_IMAGE_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-])
-
-const LOCAL_CLI_PREFS_KEY = 'framebase.localCliPrefs'
-const CUSTOM_MODEL_VALUE = '__custom__'
-
-type LocalCliPrefs = {
-  models: Partial<Record<Engine, string>>
-  efforts: Partial<Record<Engine, LocalEffort | ''>>
-}
-
-function readLocalCliPrefs(): LocalCliPrefs {
-  if (typeof window === 'undefined') return { models: {}, efforts: {} }
-  try {
-    const raw = JSON.parse(localStorage.getItem(LOCAL_CLI_PREFS_KEY) || '{}')
-    return {
-      models: typeof raw?.models === 'object' && raw.models ? raw.models : {},
-      efforts:
-        typeof raw?.efforts === 'object' && raw.efforts ? raw.efforts : {},
-    }
-  } catch {
-    return { models: {}, efforts: {} }
-  }
-}
-
-function ModelMenu({
-  value,
-  label,
-  disabled,
-  providers,
-  available,
-  localStatus,
-  onSelect,
-  onManage,
-}: {
-  value: string
-  label: string
-  disabled: boolean
-  providers: ProviderState | null
-  available: ProviderState['models']
-  localStatus?: LocalStatus
-  onSelect: (next: string) => void
-  onManage: () => void
-}) {
-  const [open, setOpen] = useState(false)
-  const wrap = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    function onPointer(e: PointerEvent) {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-  function pick(next: string) {
-    setOpen(false)
-    if (next !== value) onSelect(next)
-  }
-  const TriggerIcon =
-    value === ''
-      ? Sparkles
-      : value.startsWith('local:')
-        ? Terminal
-        : Server
-  return (
-    <div className="model-picker" ref={wrap}>
-      <button
-        type="button"
-        className="model-trigger"
-        aria-label="助手模型"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        title={label}
-        disabled={disabled}
-        onClick={() => setOpen((x) => !x)}
-      >
-        <TriggerIcon size={12} className="model-kind" />
-        <span>{label}</span>
-        <ChevronDown size={13} className="model-caret" />
-      </button>
-      {open && (
-        <div className="model-menu" role="listbox" aria-label="选择助手模型">
-          <div className="model-group">
-            <small>本地</small>
-            <button
-              type="button"
-              role="option"
-              aria-selected={value === ''}
-              className={value === '' ? 'model-option active' : 'model-option'}
-              onClick={() => pick('')}
-            >
-              <span className="model-option-lead">
-                <Sparkles size={14} />
-                <span>本地规则 · 不联网</span>
-              </span>
-              {value === '' && (
-                <Check size={14} className="model-option-check" />
-              )}
-            </button>
-          </div>
-          <div className="model-group">
-            <small>本机代理</small>
-            {(Object.keys(engines) as Engine[]).map((k) => {
-              const id = 'local:' + k
-              const missing = localStatus && !localStatus[k]
-              return (
-                <button
-                  type="button"
-                  key={id}
-                  role="option"
-                  aria-selected={value === id}
-                  className={
-                    value === id ? 'model-option active' : 'model-option'
-                  }
-                  onClick={() => pick(id)}
-                >
-                  <span className="model-option-lead">
-                    <Terminal size={14} />
-                    <span>{engines[k]} · 本机 CLI</span>
-                    {missing && <em className="model-missing">未找到</em>}
-                  </span>
-                  {value === id && (
-                    <Check size={14} className="model-option-check" />
-                  )}
-                </button>
-              )
-            })}
-          </div>
-          {available.length > 0 && (
-            <div className="model-group">
-              <small>已验证模型</small>
-              {available.map((m) => {
-                const prov = providers?.providers.find(
-                  (p) => p.id === m.providerId,
-                )
-                const canSee = Boolean(m.visionVerifiedAt || m.supportsVision)
-                return (
-                  <button
-                    type="button"
-                    key={m.id}
-                    role="option"
-                    aria-selected={value === m.id}
-                    className={
-                      value === m.id ? 'model-option active' : 'model-option'
-                    }
-                    onClick={() => pick(m.id)}
-                  >
-                    <span className="model-option-lead">
-                      <Server size={14} />
-                      <span className="model-option-main">
-                        <b>{m.name}</b>
-                        <span className="model-option-sub">
-                          {prov?.name && <span>{prov.name}</span>}
-                          <span className="model-proto">
-                            {PROTOCOL_LABELS[m.protocol]}
-                          </span>
-                          {canSee && (
-                            <Eye size={11} aria-label="支持图片" />
-                          )}
-                        </span>
-                      </span>
-                    </span>
-                    {value === m.id && (
-                      <Check size={14} className="model-option-check" />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          )}
-          <div className="model-group model-menu-foot">
-            <button
-              type="button"
-              className="model-option manage"
-              onClick={() => {
-                setOpen(false)
-                onManage()
-              }}
-            >
-              <Settings2 size={13} />
-              <span>管理供应商与模型…</span>
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-type Turn = {
-  artwork?: Artwork
-  proposal?: Proposal
-  source?: string
-  status?: string
-  tokens?: number
-  error?: boolean
-  user: string
-  text: string
-  changes: Change[]
-  deletions?: Deletion[]
-  attachments?: AttachmentRef[]
-  imagePlan?: ImagePlan
-  imports?: ImportProposal[]
-  replacements?: ReplaceProposal[]
-  planRunning?: boolean
-  rev: number
-  result?: string
-  previous: Map<string, Sample>
-  urls?: Map<string, string | undefined>
-  fingerprint?: string
-  matches?: string[]
-  descriptions?: string[]
-}
-function Ribbon() {
-  return (
-    <svg width="68" height="68" viewBox="0 0 80 80" fill="none" aria-hidden>
-      <defs>
-        <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
-          <stop stopColor="#c4adff" />
-          <stop offset=".48" stopColor="#7442ee" />
-          <stop offset="1" stopColor="#a38eff" />
-        </linearGradient>
-        <linearGradient id="back" x1=".8" y1="0" x2=".2" y2="1">
-          <stop stopColor="#e6bdff" />
-          <stop offset=".4" stopColor="#967cff" />
-          <stop offset="1" stopColor="#4947ed" />
-        </linearGradient>
-      </defs>
-      <g transform="rotate(24 40 40)" strokeWidth="11">
-        <ellipse cx="40" cy="40" rx="18" ry="30" stroke="url(#front)" />
-        <ellipse cx="40" cy="40" rx="30" ry="18" stroke="url(#back)" />
-        <path d="M22 40a18 30 0 0 0 18 30" stroke="url(#front)" />
-      </g>
-    </svg>
-  )
-}
-const tools: Record<string, string> = {
-  organize: '本机代理正在整理',
-  generate: '本机代理正在生成图片',
-  edit: '本机代理正在修改图片',
-  list_samples: '查看样本',
-  get_sample: '读取样本',
-  list_categories: '查看分类',
-  search_samples: '检索样本',
-  inspect_images: '查看样本画面',
-  summarize: '统计样本',
-  select_samples: '筛选样本',
-  propose_category: '整理分类',
-  propose_subcategory: '整理二级分类',
-  propose_note: '拟定备注',
-  propose_decision: '整理采用状态',
-  propose_generate_image: '拟定生图方案',
-  propose_import_attachment: '拟定导入图片',
-  propose_replace_sample: '拟定替换图片',
-  propose_delete: '拟定删除样本',
-}
-const visualPrompts = [
-  {
-    icon: Tags,
-    label: '画面分类',
-    prompt:
-      '请按画面中的主体与场景为样本分组，提议简洁的分类，并说明判断依据。',
-  },
-  {
-    icon: ListFilter,
-    label: '筛选人物',
-    prompt:
-      '请筛选出画面中以人物为主体的样本，列出匹配的图片和理由，保留原有标注。',
-  },
-  {
-    icon: Images,
-    label: '同类择优',
-    prompt:
-      '请将主体与构图相似的图片分组，每组推荐一张主体清楚、构图完整的图片并提议采用。请说明依据，不改动其他图片。',
-  },
-]
-
-function ImagePreview({
-  artwork,
-  proposal,
-  ready,
-}: {
-  ready: () => void
-  artwork: Artwork
-  proposal: Proposal
-}) {
-  const [error, setError] = useState(false)
-  const url =
-    '/api/sync?' +
-    new URLSearchParams({
-      project: proposal.id,
-      artwork: proposal.runId,
-      thread: proposal.thread,
-      digest: proposal.digest,
-    })
-  return (
-    <div className="art-preview">
-      {error ? (
-        <small role="alert">预览不可用，请重新生成。</small>
-      ) : (
-        <>
-          <a href={url} target="_blank" rel="noreferrer" title="查看大图">
-            <img
-              alt={artwork.mode === 'edit' ? '修改版预览' : '生成图片预览'}
-              src={url}
-              width={artwork.width}
-              height={artwork.height}
-              onLoad={ready}
-              onError={() => setError(true)}
-            />
-          </a>
-          <div className="actions">
-            <small>
-              {artwork.width} × {artwork.height} ·{' '}
-              {Math.ceil(artwork.bytes / 1024)} KB
-            </small>
-            <span className="grow" />
-            <a href={url} download={'framebase-' + proposal.runId + '.png'}>
-              下载 PNG
-            </a>
-          </div>
-          <small>
-            加入后将保存图片和本次指令，静态页面也会展示。新样本初始为待审核，原图保留。
-          </small>
-        </>
-      )}
-    </div>
-  )
-}
-
-function Matches({
-  turn,
-  snapshot,
-  disabled,
-  onSelect,
-}: {
-  turn: Turn
-  snapshot: Snapshot | null
-  disabled: boolean
-  onSelect: (ids: string[]) => void
-}) {
-  const ids = turn.matches
-  if (!ids) return null
-  if (
-    !snapshot ||
-    snapshot.fingerprint !== turn.fingerprint ||
-    snapshot.meta.revision !== turn.rev
-  )
-    return <small className="match-status">项目已变化，请重新筛选。</small>
-  if (!ids.length)
-    return <small className="match-status">没有匹配的样本。</small>
-  const samples = [...turn.previous.values()].filter(
-    (s) => s.sample_id && ids.includes(s.sample_id),
-  )
-  return (
-    <div className="matches">
-      {samples.map((s) => {
-        const url = turn.urls?.get(s.path)
-        return (
-          <div key={s.path} className="match">
-            {url && (
-              <img
-                src={previewUrl(url)}
-                alt=""
-                width="42"
-                height="42"
-                loading="lazy"
-              />
-            )}
-            <span title={s.path}>
-              <bdi>{s.title || s.path}</bdi>
-            </span>
-          </div>
-        )
-      })}
-      <button
-        className="btn lit"
-        disabled={disabled}
-        onClick={() => onSelect(ids)}
-      >
-        <CheckCheck />
-        选中匹配的 {ids.length} 张
-      </button>
-    </div>
-  )
-}
-function reject(key: RunKey) {
-  return live('cancelRun', { key }).catch(() => null)
-}
-function Deltas({ turn, snapshot }: { turn: Turn; snapshot: Snapshot | null }) {
-  const [page, setPage] = useState(0)
-  const size = 20
-  const changes = turn.changes.slice(page * size, (page + 1) * size)
-  const paths = changes.map((c) => c.path).filter((p) => !turn.previous.has(p))
-  const details = useAssistantRows(
-    snapshot,
-    paths.length && snapshot?.fingerprint === turn.fingerprint
-      ? { paths }
-      : undefined,
-  )
-  const pages = Math.ceil(turn.changes.length / size)
-  return (
-    <>
-      {pages > 1 && (
-        <div className="actions">
-          <button
-            className="btn"
-            disabled={!page}
-            onClick={() => setPage(page - 1)}
-          >
-            上一页
-          </button>
-          {page + 1} / {pages}
-          <button
-            className="btn"
-            disabled={page + 1 === pages}
-            onClick={() => setPage(page + 1)}
-          >
-            下一页
-          </button>
-        </div>
-      )}
-      {details.loading ? (
-        <small role="status">正在读取差异…</small>
-      ) : details.error ? (
-        <small role="alert">
-          {details.error}{' '}
-          <button className="retry" onClick={details.retry}>
-            重试
-          </button>
-        </small>
-      ) : (
-        changes.map(({ path, patch }) => {
-          const old =
-            turn.previous.get(path) ??
-            details.data?.samples.find((s) => s.path === path)
-          return (
-            <div className="change-set" key={path}>
-              {old && <strong>{old.title}</strong>}
-              <small>{path}</small>
-              {(['category', 'subcategory', 'decision', 'note'] as const).map(
-                (field) => {
-                  const value = patch[field]
-                  if (value === undefined) return null
-                  const display = (s: string) =>
-                    field === 'decision'
-                      ? labels[s as Sample['decision']]
-                      : s ||
-                        (field === 'category'
-                          ? '未分类'
-                          : field === 'subcategory'
-                            ? '无二级分类'
-                            : '无备注')
-                  return (
-                    <div key={field} className="delta">
-                      <small>
-                        {
-                          {
-                            category: '分类',
-                            subcategory: '二级分类',
-                            decision: '采用',
-                            note: '备注',
-                          }[field]
-                        }
-                      </small>
-                      {old && (
-                        <>
-                          <span>{display(old[field] ?? '')}</span>
-                          <ArrowRight size={13} />
-                        </>
-                      )}
-                      <b>{display(value)}</b>
-                    </div>
-                  )
-                },
-              )}
-            </div>
-          )
-        })
-      )}
-    </>
-  )
-}
-
-function ImagePlanCard({
-  plan,
-  turn,
-  snapshot,
-  localStatus,
-  defaultEngine,
-  localPrefs,
-  disabled,
-  expired,
-  onCancel,
-  onExecute,
-}: {
-  plan: ImagePlan
-  turn: Turn
-  snapshot: Snapshot | null
-  localStatus?: LocalStatus
-  defaultEngine?: Engine
-  localPrefs: LocalCliPrefs
-  disabled: boolean
-  expired: boolean
-  onCancel: () => void
-  onExecute: (
-    engine: Engine,
-    stamp: string,
-    model?: string,
-    effort?: LocalEffort,
-  ) => Promise<void>
-}) {
-  const initialEngine: Engine =
-    defaultEngine && localStatus?.[defaultEngine]
-      ? defaultEngine
-      : localStatus?.agy
-        ? 'agy'
-        : localStatus?.codex
-          ? 'codex'
-          : (defaultEngine ?? 'agy')
-  const [engine, setEngine] = useState<Engine>(initialEngine)
-  const [engineTouched, setEngineTouched] = useState(false)
-  const [model, setModel] = useState<string>(
-    localPrefs.models[initialEngine] ?? '',
-  )
-  const [effort, setEffort] = useState<LocalEffort | ''>(
-    localPrefs.efforts[initialEngine] ?? '',
-  )
-  useEffect(() => {
-    if (engineTouched || localStatus?.[engine]) return
-    const next: Engine | undefined =
-      defaultEngine && localStatus?.[defaultEngine]
-        ? defaultEngine
-        : localStatus?.agy
-          ? 'agy'
-          : localStatus?.codex
-            ? 'codex'
-            : undefined
-    if (next && next !== engine) {
-      setEngine(next)
-      setModel(localPrefs.models[next] ?? '')
-      setEffort(localPrefs.efforts[next] ?? '')
-    }
-  }, [localStatus, defaultEngine, engine, engineTouched, localPrefs])
-  const stamp = localStatus?.[engine]
-  const invalidModel = !!model.trim() && !localModelPattern.test(model.trim())
-  const modeLabel =
-    plan.mode === 'edit'
-      ? '改图'
-      : plan.referencePaths.length > 0
-        ? '基于参考图生成'
-        : '文生图'
-  return (
-    <div className="plan-card">
-      <div className="plan-card-head">
-        <Wand2 size={14} />
-        <strong>生图方案</strong>
-        <span className="plan-badge">{modeLabel}</span>
-        {plan.targetCategory && (
-          <span className="plan-badge">
-            {plan.targetCategory}
-            {plan.targetSubcategory ? ' / ' + plan.targetSubcategory : ''}
-          </span>
-        )}
-      </div>
-      <p className="plan-prompt">{plan.prompt}</p>
-      {plan.referencePaths.length > 0 && (
-        <div className="plan-refs" aria-label="参考图">
-          {plan.referencePaths.map((p) => {
-            const url =
-              turn.urls?.get(p) ??
-              snapshot?.inventory.find((item) => item.path === p)?.url
-            return url ? (
-              <img
-                key={p}
-                src={previewUrl(url)}
-                alt={p}
-                title={p}
-                loading="lazy"
-              />
-            ) : (
-              <small key={p} title={p}>
-                缺图
-              </small>
-            )
-          })}
-        </div>
-      )}
-      {!turn.result && !expired && (
-        <>
-          <div className="plan-engine-row">
-            <select
-              className="local-select"
-              aria-label="生图引擎"
-              disabled={disabled || turn.planRunning}
-              value={engine}
-              onChange={(e) => {
-                const next = e.target.value as Engine
-                setEngineTouched(true)
-                setEngine(next)
-                setModel(localPrefs.models[next] ?? '')
-                setEffort(localPrefs.efforts[next] ?? '')
-              }}
-            >
-              {(Object.keys(engines) as Engine[]).map((k) => (
-                <option key={k} value={k}>
-                  {engines[k]}
-                  {localStatus && !localStatus[k] ? '（未安装）' : ''}
-                </option>
-              ))}
-            </select>
-            <select
-              className="local-select local-effort"
-              aria-label="生图思考强度"
-              disabled={disabled || turn.planRunning}
-              value={effort}
-              onChange={(e) => setEffort(e.target.value as LocalEffort | '')}
-            >
-              <option value="">强度：默认</option>
-              {engineEfforts[engine].map((lvl) => (
-                <option key={lvl} value={lvl}>
-                  强度：{localEffortLabels[lvl]}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              className="local-input"
-              aria-label="生图模型（可选）"
-              placeholder="CLI 默认模型"
-              disabled={disabled || turn.planRunning}
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            />
-          </div>
-          {!stamp && (
-            <small className="dock-warn" role="status">
-              未检测到 {engines[engine]} CLI，请先安装并登录。
-            </small>
-          )}
-          {invalidModel && (
-            <small className="dock-warn" role="alert">
-              模型 ID 仅支持字母、数字及 . _ : / -，且不能以 - 开头。
-            </small>
-          )}
-          <div className="plan-actions">
-            <button
-              className="btn"
-              disabled={disabled || turn.planRunning}
-              onClick={onCancel}
-            >
-              取消
-            </button>
-            <button
-              className="btn primary"
-              disabled={disabled || !stamp || invalidModel || turn.planRunning}
-              onClick={() =>
-                void onExecute(
-                  engine,
-                  stamp!,
-                  model.trim() || undefined,
-                  effort || undefined,
-                )
-              }
-            >
-              {turn.planRunning ? '生成中…' : '确认生成'}
-            </button>
-          </div>
-        </>
-      )}
-      {turn.result ? (
-        <small>{turn.result}</small>
-      ) : expired ? (
-        <small>提案已失效，请重新发送。</small>
-      ) : null}
-    </div>
-  )
-}
+import { AttachmentStrip } from './components/assistant/AttachmentStrip'
+import { ModelMenu } from './components/assistant/ModelPicker'
+import { ProposalCardRenderer } from './components/assistant/proposals/ProposalCardRenderer'
+import { Matches, Ribbon, TurnHeader } from './components/assistant/TurnTimeline'
+import {
+  ALLOWED_IMAGE_TYPES,
+  CUSTOM_MODEL_VALUE,
+  LOCAL_CLI_PREFS_KEY,
+  readLocalCliPrefs,
+  rejectRun,
+  toolLabels,
+  visualPrompts,
+  type LocalCliPrefs,
+  type Turn,
+} from './components/assistant/types'
 
 export default function Assistant({
   open,
@@ -1012,7 +325,7 @@ export default function Assistant({
     if (!a) return
     active.current = null
     a.controller.abort()
-    if (a.key) void reject(a.key)
+    if (a.key) void rejectRun(a.key)
   }
   useEffect(() => {
     const cleanup = () => stop()
@@ -1373,7 +686,7 @@ export default function Assistant({
               update({ text, status: '' })
               break
             case 'tool':
-              step = tools[event.name] ?? event.name
+              step = toolLabels[event.name] ?? event.name
               update({ status: step + '…' })
               break
             case 'usage':
@@ -1588,70 +901,12 @@ export default function Assistant({
         ) : (
           turns.map((turn, i) => (
             <div key={i} className="turn">
-              <div className="user">{turn.user}</div>
-              {turn.attachments && turn.attachments.length > 0 && (
-                <div className="turn-attachments">
-                  {turn.attachments.map((a) =>
-                    a.url ? (
-                      <img
-                        key={a.uploadId}
-                        src={a.url}
-                        alt={a.name || '附件图片'}
-                        title={a.name}
-                      />
-                    ) : null,
-                  )}
-                </div>
-              )}
-              {turn.source && (
-                <small className="run-label">
-                  {turn.source}
-                  {turn.tokens ? ' · ' + turn.tokens + ' tokens' : ''}
-                </small>
-              )}
-              <p>
-                <Sparkles size={15} />
-                <span className="answer">{turn.status || turn.text}</span>
-              </p>
-              {turn.error && (
-                <button
-                  className="retry"
-                  disabled={running}
-                  onClick={() => setDraft(turn.user)}
-                >
-                  放回输入框
-                </button>
-              )}
-              {turn.descriptions && (
-                <details className="observations">
-                  <summary>逐图观察 · {turn.descriptions.length} 张</summary>
-                  {[...turn.previous.values()].map((s, index) => {
-                    const url =
-                      snapshot?.fingerprint === turn.fingerprint
-                        ? turn.urls?.get(s.path)
-                        : undefined
-                    return (
-                      <div className="match" key={s.path}>
-                        {url && (
-                          <img
-                            src={previewUrl(url)}
-                            alt=""
-                            width="54"
-                            height="54"
-                            loading="lazy"
-                          />
-                        )}
-                        <div>
-                          <strong>
-                            {index + 1}. <bdi>{s.title || s.path}</bdi>
-                          </strong>
-                          <div dir="auto">{turn.descriptions?.[index]}</div>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </details>
-              )}
+              <TurnHeader
+                turn={turn}
+                snapshot={snapshot}
+                running={running}
+                onRetry={(query) => setDraft(query)}
+              />
               {turn.matches && (
                 <Matches
                   turn={turn}
@@ -1660,335 +915,97 @@ export default function Assistant({
                   onSelect={onSelect}
                 />
               )}
-              {(!!turn.changes.length ||
-                !!turn.deletions?.length ||
-                !!turn.artwork ||
-                !!turn.imagePlan ||
-                !!turn.imports?.length ||
-                !!turn.replacements?.length) &&
-                (() => {
-                  const delPaths = new Set(
-                    (turn.deletions ?? []).map((d) => d.path),
-                  )
-                  const effectiveChanges = delPaths.size
-                    ? turn.changes.filter((c) => !delPaths.has(c.path))
-                    : turn.changes
+              <ProposalCardRenderer
+                turn={turn}
+                index={i}
+                isLast={i === turns.length - 1}
+                metaRevision={meta.revision}
+                snapshot={snapshot}
+                localStatus={localStatus}
+                defaultEngine={local}
+                localPrefs={localPrefs}
+                busy={busy}
+                running={running}
+                previewed={previewed}
+                onPreviewReady={(runId) => setPreviewed(runId)}
+                onCancel={() => {
+                  stop()
+                  update({ result: '已取消' })
+                }}
+                onCancelAndClear={() => {
+                  stop()
+                  updateAt(i, { result: '已取消' })
+                }}
+                onApprove={async (effectiveChanges) => {
                   const delCount = turn.deletions?.length ?? 0
                   const importCount = turn.imports?.length ?? 0
                   const replaceCount = turn.replacements?.length ?? 0
-                  const expired =
-                    i !== turns.length - 1 ||
-                    meta.revision !== turn.rev ||
-                    turn.fingerprint !== snapshot?.fingerprint
-                  const approveLabel = turn.artwork
-                    ? '加入项目'
-                    : replaceCount
-                      ? replaceCount > 1
-                        ? `确认替换 (${replaceCount})`
-                        : '确认替换'
-                      : importCount
-                        ? importCount > 1
-                          ? `确认导入 (${importCount})`
-                          : '确认导入'
-                        : delCount && effectiveChanges.length
-                          ? `确认应用并删除 (${effectiveChanges.length} + ${delCount})`
-                          : delCount
-                            ? `确认永久删除 (${delCount})`
-                            : '确认应用 (' + effectiveChanges.length + ')'
-                  return (
-                    <div className="proposal">
-                      {turn.proposal &&
-                        !turn.result &&
-                        i === turns.length - 1 && (
-                          <small className="expiry">
-                            待确认 ·{' '}
-                            {new Date(turn.proposal.expires).toLocaleTimeString(
-                              'zh-CN',
-                              {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                                second: '2-digit',
-                              },
-                            )}{' '}
-                            前有效
-                          </small>
-                        )}
-                      {turn.imagePlan ? (
-                        <ImagePlanCard
-                          plan={turn.imagePlan}
-                          turn={turn}
-                          snapshot={snapshot}
-                          localStatus={localStatus}
-                          defaultEngine={local}
-                          localPrefs={localPrefs}
-                          disabled={busy || running}
-                          expired={expired}
-                          onCancel={() => {
-                            stop()
-                            updateAt(i, { result: '已取消' })
-                          }}
-                          onExecute={async (
-                            engine,
-                            engineStamp,
-                            planModel,
-                            planEffort,
-                          ) => {
-                            if (!turn.proposal || !turn.imagePlan) return
-                            updateAt(i, { planRunning: true })
-                            try {
-                              const res = await live<{
-                                proposal: Proposal
-                                artwork: Artwork
-                                text: string
-                              }>('executePlan', {
-                                key: turn.proposal,
-                                local: {
-                                  engine,
-                                  stamp: engineStamp,
-                                  mode: turn.imagePlan.mode,
-                                  ...(planModel ? { model: planModel } : {}),
-                                  ...(planEffort ? { effort: planEffort } : {}),
-                                  authorized: true,
-                                },
-                              })
-                              updateAt(i, {
-                                planRunning: false,
-                                imagePlan: undefined,
-                                proposal: res.proposal,
-                                artwork: res.artwork,
-                                text: res.text || turn.text,
-                              })
-                            } catch (e) {
-                              updateAt(i, {
-                                planRunning: false,
-                                error: true,
-                                text:
-                                  e instanceof Error
-                                    ? e.message
-                                    : '执行生图方案失败。',
-                              })
-                            }
-                          }}
-                        />
-                      ) : turn.artwork ? (
-                        turn.proposal &&
-                        !turn.result &&
-                        i === turns.length - 1 && (
-                          <ImagePreview
-                            ready={() => setPreviewed(turn.proposal?.runId)}
-                            artwork={turn.artwork}
-                            proposal={turn.proposal}
-                          />
-                        )
-                      ) : (
-                        <>
-                          {!!importCount &&
-                            turn.imports!.map((imp) => {
-                              const thumb = turn.attachments?.find(
-                                (a) => a.uploadId === imp.uploadId,
-                              )?.url
-                              return (
-                                <div className="import-card" key={imp.uploadId}>
-                                  <div className="import-card-head">
-                                    <Upload size={13} />
-                                    <span>导入新样本</span>
-                                  </div>
-                                  <div className="import-card-body">
-                                    {thumb && (
-                                      <img
-                                        src={thumb}
-                                        alt={imp.title || imp.filename}
-                                      />
-                                    )}
-                                    <div className="import-card-meta">
-                                      <strong>
-                                        {imp.directory}/{imp.filename}
-                                      </strong>
-                                      {imp.title && (
-                                        <small>标题：{imp.title}</small>
-                                      )}
-                                      {imp.category && (
-                                        <small>
-                                          分类：{imp.category}
-                                          {imp.subcategory
-                                            ? ' / ' + imp.subcategory
-                                            : ''}
-                                        </small>
-                                      )}
-                                      {imp.decision && (
-                                        <small>
-                                          状态：{labels[imp.decision]}
-                                        </small>
-                                      )}
-                                      {imp.note && (
-                                        <small>备注：{imp.note}</small>
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-                              )
-                            })}
-                          {!!replaceCount &&
-                            turn.replacements!.map((rep) => {
-                              const oldUrl =
-                                turn.urls?.get(rep.targetPath) ??
-                                snapshot?.inventory.find(
-                                  (item) => item.path === rep.targetPath,
-                                )?.url
-                              const newUrl = turn.attachments?.find(
-                                (a) => a.uploadId === rep.uploadId,
-                              )?.url
-                              return (
-                                <div
-                                  className="replace-card"
-                                  key={rep.targetPath + ':' + rep.uploadId}
-                                >
-                                  <div className="replace-card-head">
-                                    <ArrowLeftRight size={13} />
-                                    <span>替换样本图片</span>
-                                  </div>
-                                  <div className="replace-compare">
-                                    <div className="replace-pane">
-                                      <small>原图</small>
-                                      {oldUrl ? (
-                                        <img
-                                          src={previewUrl(oldUrl)}
-                                          alt="原图"
-                                        />
-                                      ) : (
-                                        <div className="replace-missing">
-                                          无预览
-                                        </div>
-                                      )}
-                                    </div>
-                                    <div className="replace-pane">
-                                      <small>新图</small>
-                                      {newUrl ? (
-                                        <img src={newUrl} alt="新图" />
-                                      ) : (
-                                        <div className="replace-missing">
-                                          无预览
-                                        </div>
-                                      )}
-                                    </div>
-                                  </div>
-                                  <div className="replace-meta">
-                                    <strong>{rep.targetPath}</strong>
-                                    <small>原因：{rep.reason}</small>
-                                    {rep.category && (
-                                      <small>
-                                        分类：{rep.category}
-                                        {rep.subcategory
-                                          ? ' / ' + rep.subcategory
-                                          : ''}
-                                      </small>
-                                    )}
-                                    {rep.decision && (
-                                      <small>
-                                        状态：{labels[rep.decision]}
-                                      </small>
-                                    )}
-                                    {rep.note && (
-                                      <small>备注：{rep.note}</small>
-                                    )}
-                                  </div>
-                                  <small className="replace-warn">
-                                    原图将备份至 .studio/backups/replaced/
-                                    ，并记录到 .studio/replace-audit.json。
-                                  </small>
-                                </div>
-                              )
-                            })}
-                          {!!effectiveChanges.length && (
-                            <Deltas
-                              turn={{ ...turn, changes: effectiveChanges }}
-                              snapshot={snapshot}
-                            />
-                          )}
-                          {!!delCount && (
-                            <div className="proposal-deletions">
-                              <strong>
-                                <Trash2 size={13} /> 拟永久删除（{delCount} 张）
-                              </strong>
-                              <ul>
-                                {turn.deletions!.map((d) => {
-                                  const old = turn.previous.get(d.path)
-                                  return (
-                                    <li key={d.path}>
-                                      <b>{old?.title || d.path}</b>
-                                      <small>{d.path}</small>
-                                      <small>原因：{d.reason}</small>
-                                    </li>
-                                  )
-                                })}
-                              </ul>
-                              <small className="delete-warn">
-                                将删除磁盘上的原图文件，不可通过撤销恢复；操作记录写入
-                                .studio/delete-audit.json。
-                              </small>
-                            </div>
-                          )}
-                        </>
-                      )}
-                      {turn.imagePlan ? null : turn.result ? (
-                        <small>{turn.result}</small>
-                      ) : expired ? (
-                        <small>提案已失效，请重新发送。</small>
-                      ) : (
-                        <div className="actions">
-                          <button
-                            className="btn"
-                            disabled={busy}
-                            onClick={() => {
-                              stop()
-                              update({ result: '已取消' })
-                            }}
-                          >
-                            取消
-                          </button>
-                          <button
-                            className={
-                              delCount ? 'btn danger-solid' : 'btn primary'
-                            }
-                            disabled={
-                              busy ||
-                              (!!turn.artwork &&
-                                previewed !== turn.proposal?.runId)
-                            }
-                            onClick={async () => {
-                              const ok = turn.proposal
-                                ? await approve(turn.proposal, effectiveChanges)
-                                : await save(effectiveChanges)
-                              if (ok) {
-                                active.current = null
-                                update({
-                                  result: turn.artwork
-                                    ? '已作为新样本加入项目'
-                                    : replaceCount
-                                      ? `已替换 ${replaceCount} 张样本`
-                                      : importCount
-                                        ? `已导入 ${importCount} 张图片`
-                                        : delCount && effectiveChanges.length
-                                          ? `已保存修改并永久删除 ${delCount} 张样本`
-                                          : delCount
-                                            ? `已永久删除 ${delCount} 张样本`
-                                            : '已保存修改',
-                                })
-                              } else if (turn.proposal) {
-                                stop()
-                                update({
-                                  result: '请重新载入并核对保存状态。',
-                                })
-                              }
-                            }}
-                          >
-                            {approveLabel}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })()}
+                  const ok = turn.proposal
+                    ? await approve(turn.proposal, effectiveChanges)
+                    : await save(effectiveChanges)
+                  if (ok) {
+                    active.current = null
+                    update({
+                      result: turn.artwork
+                        ? '已作为新样本加入项目'
+                        : replaceCount
+                          ? `已替换 ${replaceCount} 张样本`
+                          : importCount
+                            ? `已导入 ${importCount} 张图片`
+                            : delCount && effectiveChanges.length
+                              ? `已保存修改并永久删除 ${delCount} 张样本`
+                              : delCount
+                                ? `已永久删除 ${delCount} 张样本`
+                                : '已保存修改',
+                    })
+                  } else if (turn.proposal) {
+                    stop()
+                    update({
+                      result: '请重新载入并核对保存状态。',
+                    })
+                  }
+                }}
+                onExecutePlan={async (
+                  engine,
+                  engineStamp,
+                  planModel,
+                  planEffort,
+                ) => {
+                  if (!turn.proposal || !turn.imagePlan) return
+                  updateAt(i, { planRunning: true })
+                  try {
+                    const res = await live<{
+                      proposal: Proposal
+                      artwork: Artwork
+                      text: string
+                    }>('executePlan', {
+                      key: turn.proposal,
+                      local: {
+                        engine,
+                        stamp: engineStamp,
+                        mode: turn.imagePlan.mode,
+                        ...(planModel ? { model: planModel } : {}),
+                        ...(planEffort ? { effort: planEffort } : {}),
+                        authorized: true,
+                      },
+                    })
+                    updateAt(i, {
+                      planRunning: false,
+                      imagePlan: undefined,
+                      proposal: res.proposal,
+                      artwork: res.artwork,
+                      text: res.text || turn.text,
+                    })
+                  } catch (e) {
+                    updateAt(i, {
+                      planRunning: false,
+                      error: true,
+                      text:
+                        e instanceof Error ? e.message : '执行生图方案失败。',
+                    })
+                  }
+                }}
+              />
             </div>
           ))
         )}
@@ -2305,31 +1322,13 @@ export default function Assistant({
             }
           }}
         >
-          {(attachments.length > 0 || uploading || uploadError) && (
-            <div className="attachment-strip">
-              {attachments.map((a) => (
-                <div className="attachment-chip" key={a.uploadId}>
-                  {a.url && <img src={a.url} alt={a.name || '附件'} />}
-                  <span title={a.name}>{a.name || '图片'}</span>
-                  <button
-                    type="button"
-                    className="attachment-remove"
-                    aria-label="移除附件"
-                    disabled={running}
-                    onClick={() => removeAttachment(a.uploadId)}
-                  >
-                    <X size={10} />
-                  </button>
-                </div>
-              ))}
-              {uploading && <small role="status">正在上传…</small>}
-              {uploadError && (
-                <small className="dock-warn" role="alert">
-                  {uploadError}
-                </small>
-              )}
-            </div>
-          )}
+          <AttachmentStrip
+            attachments={attachments}
+            uploading={uploading}
+            uploadError={uploadError}
+            running={running}
+            onRemove={removeAttachment}
+          />
           <input
             ref={fileInput}
             type="file"
