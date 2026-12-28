@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { X } from 'lucide-react'
 
 function isPointerOutside(
@@ -63,6 +63,7 @@ export function ConfirmSheet({
   onResolve: (confirmed: boolean) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -75,7 +76,7 @@ export function ConfirmSheet({
   return (
     <dialog
       ref={ref}
-      aria-labelledby="ui-confirm-title"
+      aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault()
         onResolve(false)
@@ -85,7 +86,7 @@ export function ConfirmSheet({
       {options && (
         <>
           <div className="sheet-head">
-            <h2 id="ui-confirm-title">{options.title}</h2>
+            <h2 id={titleId}>{options.title}</h2>
             <span className="grow" />
             <button
               type="button"
@@ -126,8 +127,17 @@ export function useConfirm() {
   const [options, setOptions] = useState<ConfirmOptions | null>(null)
   const resolver = useRef<((ok: boolean) => void) | null>(null)
 
+  useEffect(
+    () => () => {
+      resolver.current?.(false)
+      resolver.current = null
+    },
+    [],
+  )
+
   const confirm = useCallback((next: ConfirmOptions) => {
     return new Promise<boolean>((resolve) => {
+      resolver.current?.(false)
       resolver.current = resolve
       setOptions(next)
     })

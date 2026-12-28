@@ -641,10 +641,16 @@ article:hover .tick,
   margin-top: 2px;
   color: var(--ink-3);
 }
-.file .art,
-.film .art {
+.file .art {
   width: 48px;
   height: 48px;
+  border-radius: var(--r-sm);
+  flex: none;
+  overflow: hidden;
+}
+.film .art {
+  width: 52px;
+  height: 52px;
   border-radius: var(--r-sm);
   flex: none;
   overflow: hidden;
@@ -725,6 +731,7 @@ article:hover .tick,
   position: absolute;
   bottom: 20px;
   left: 50%;
+  max-width: calc(100% - 24px);
   transform: translate(-50%, 16px) scale(0.95);
   z-index: 20;
   display: flex;
@@ -1763,8 +1770,10 @@ dialog .toast {
 }
 @media (max-width: 830px) {
   :root {
-    --rail: 0px;
     --pad: 14px;
+  }
+  .rail-inner {
+    width: 100%;
   }
   .app,
   .app.with-chat,
@@ -1815,6 +1824,27 @@ dialog .toast {
   }
 }
 @media (max-width: 520px) {
+  .toolbar {
+    padding: 0 8px;
+    gap: 3px;
+  }
+  .toolbar .icon {
+    width: 26px;
+    height: 26px;
+  }
+  .toolbar .view-seg button {
+    padding: 0 6px;
+    font-size: 0.6875rem;
+  }
+  .toolbar-title .count {
+    display: none;
+  }
+  .selection-island {
+    padding: 5px 6px 5px 10px;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
   .cover .tick {
     opacity: 1;
     width: 20px;

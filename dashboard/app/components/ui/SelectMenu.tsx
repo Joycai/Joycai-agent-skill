@@ -61,6 +61,7 @@ export function SelectMenu({
   )
   const wrapRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const flatOptions = useMemo(
     () => options.flatMap((entry) => (isGroup(entry) ? entry.items : [entry])),
     [options],
@@ -71,16 +72,33 @@ export function SelectMenu({
     const el = triggerRef.current
     if (!el || typeof window === 'undefined') return placement
     const rect = el.getBoundingClientRect()
-    const spaceBelow = window.innerHeight - rect.bottom
-    const spaceAbove = rect.top
-    if (placement === 'down' && spaceBelow < 220 && spaceAbove > 220) {
+    const clip = el.closest<HTMLElement>('dialog, .batch-panel, .conversation')
+    const clipRect = clip?.getBoundingClientRect()
+    const topBound = clipRect ? Math.max(0, clipRect.top) : 0
+    const bottomBound = clipRect
+      ? Math.min(window.innerHeight, clipRect.bottom)
+      : window.innerHeight
+    const spaceBelow = bottomBound - rect.bottom
+    const spaceAbove = rect.top - topBound
+    if (placement === 'down' && spaceBelow < 200 && spaceAbove > spaceBelow) {
       return 'up'
     }
-    if (placement === 'up' && spaceAbove < 200 && spaceBelow > 200) {
+    if (placement === 'up' && spaceAbove < 180 && spaceBelow > spaceAbove) {
       return 'down'
     }
     return placement
   }
+
+  useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
+
+  useEffect(() => {
+    if (!open || focusIdx < 0) return
+    menuRef.current
+      ?.querySelectorAll<HTMLButtonElement>('[role="option"]')
+      [focusIdx]?.scrollIntoView({ block: 'nearest' })
+  }, [open, focusIdx])
 
   useEffect(() => {
     if (!open) return
@@ -89,16 +107,17 @@ export function SelectMenu({
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        e.preventDefault()
         e.stopPropagation()
         setOpen(false)
         triggerRef.current?.focus()
       }
     }
     document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [open])
 
@@ -183,6 +202,7 @@ export function SelectMenu({
       </button>
       {open && (
         <div
+          ref={menuRef}
           role="listbox"
           aria-label={ariaLabel}
           className={

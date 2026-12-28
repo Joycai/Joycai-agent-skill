@@ -36,6 +36,9 @@ export function SegmentedControl<T extends string | number>({
     const root = rootRef.current
     const pill = pillRef.current
     if (!root || !pill) return
+    let ready = root.hasAttribute('data-ready')
+    let raf1 = 0
+    let raf2 = 0
 
     function move() {
       if (!root || !pill) return
@@ -45,14 +48,15 @@ export function SegmentedControl<T extends string | number>({
       if (!active || active.offsetWidth === 0) return
       pill.style.width = `${active.offsetWidth}px`
       pill.style.transform = `translateX(${active.offsetLeft}px)`
+      if (!ready) {
+        ready = true
+        raf1 = requestAnimationFrame(() => {
+          raf2 = requestAnimationFrame(() => root.setAttribute('data-ready', ''))
+        })
+      }
     }
 
     move()
-    let raf1 = 0
-    let raf2 = 0
-    raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => root.setAttribute('data-ready', ''))
-    })
     const observer =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(move) : null
     observer?.observe(root)
@@ -84,6 +88,9 @@ export function SegmentedControl<T extends string | number>({
     }
   }
 
+  const hasChecked = options.some((o) => o.value === value && !o.disabled)
+  const firstEnabledIdx = options.findIndex((o) => !o.disabled)
+
   return (
     <div
       ref={rootRef}
@@ -98,7 +105,7 @@ export function SegmentedControl<T extends string | number>({
       }
     >
       <span ref={pillRef} className="ui-seg-pill" aria-hidden="true" />
-      {options.map((opt) => {
+      {options.map((opt, idx) => {
         const active = opt.value === value
         return (
           <button
@@ -106,6 +113,13 @@ export function SegmentedControl<T extends string | number>({
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={
+              disabled || opt.disabled
+                ? -1
+                : active || (!hasChecked && idx === firstEnabledIdx)
+                  ? 0
+                  : -1
+            }
             aria-label={opt.ariaLabel}
             title={opt.title}
             disabled={disabled || opt.disabled}

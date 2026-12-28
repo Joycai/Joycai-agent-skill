@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 export function ComboInput({
   value,
@@ -23,14 +23,47 @@ export function ComboInput({
 }) {
   const [open, setOpen] = useState(false)
   const [focusIdx, setFocusIdx] = useState(-1)
+  const [placement, setPlacement] = useState<'down' | 'up'>('down')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const filtered = useMemo(() => {
     const q = value.trim().toLowerCase()
     return suggestions.filter((s) => !q || s.toLowerCase().includes(q))
   }, [suggestions, value])
 
+  function clearBlurTimer() {
+    if (blurTimer.current !== null) {
+      clearTimeout(blurTimer.current)
+      blurTimer.current = null
+    }
+  }
+
+  function computePlacement(): 'down' | 'up' {
+    const el = inputRef.current
+    if (!el || typeof window === 'undefined') return 'down'
+    const rect = el.getBoundingClientRect()
+    const clip = el.closest<HTMLElement>('dialog, .batch-panel, .conversation')
+    const clipRect = clip?.getBoundingClientRect()
+    const topBound = clipRect ? Math.max(0, clipRect.top) : 0
+    const bottomBound = clipRect
+      ? Math.min(window.innerHeight, clipRect.bottom)
+      : window.innerHeight
+    const spaceBelow = bottomBound - rect.bottom
+    const spaceAbove = rect.top - topBound
+    if (spaceBelow < 180 && spaceAbove > spaceBelow) return 'up'
+    return 'down'
+  }
+
+  useEffect(() => clearBlurTimer, [])
+
+  useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
+
   return (
     <div className="ui-combo">
       <input
+        ref={inputRef}
         type="text"
         className="ui-input"
         name={name}
@@ -44,14 +77,22 @@ export function ComboInput({
         aria-expanded={open && filtered.length > 0}
         aria-autocomplete="list"
         onFocus={() => {
+          clearBlurTimer()
+          setPlacement(computePlacement())
           setOpen(true)
           setFocusIdx(-1)
         }}
         onBlur={() => {
-          setTimeout(() => setOpen(false), 120)
+          clearBlurTimer()
+          blurTimer.current = setTimeout(() => {
+            blurTimer.current = null
+            setOpen(false)
+          }, 120)
         }}
         onChange={(e) => {
+          clearBlurTimer()
           onChange(e.target.value)
+          setPlacement(computePlacement())
           setOpen(true)
           setFocusIdx(-1)
         }}
@@ -71,12 +112,17 @@ export function ComboInput({
               setOpen(false)
             }
           } else if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
             setOpen(false)
           }
         }}
       />
       {open && !disabled && filtered.length > 0 && (
-        <div className="ui-select-menu left" role="listbox">
+        <div
+          className={'ui-select-menu left' + (placement === 'up' ? ' up' : '')}
+          role="listbox"
+        >
           {filtered.map((item, idx) => (
             <button
               key={item}
@@ -90,6 +136,7 @@ export function ComboInput({
               }
               onPointerDown={(e) => {
                 e.preventDefault()
+                clearBlurTimer()
                 onChange(item)
                 setOpen(false)
               }}

@@ -411,7 +411,7 @@ export default function Dashboard() {
       setRepairTarget(null)
       setRepairReport(null)
     },
-    Boolean(modal),
+    Boolean(modal) && !busy,
   )
   useEffect(() => {
     if (message) {
@@ -1446,7 +1446,11 @@ export default function Dashboard() {
       {confirmSheet}
       <dialog
         ref={dialog}
-        onCancel={() => {
+        onCancel={(e) => {
+          if (busy) {
+            e.preventDefault()
+            return
+          }
           setModal(null)
           setRepairTarget(null)
           setRepairReport(null)

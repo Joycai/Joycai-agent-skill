@@ -804,7 +804,7 @@ dialog:modal {
     opacity: 0;
   }
   @media (prefers-reduced-motion: no-preference) {
-    transform: scale(1) translateY(0);
+    transform: none;
     @starting-style {
       transform: scale(0.95) translateY(8px);
     }

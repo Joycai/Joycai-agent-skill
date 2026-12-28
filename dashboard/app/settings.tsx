@@ -61,22 +61,30 @@ export default function Settings({
 
   useEffect(() => {
     const el = dialog.current!
-    el.showModal()
+    if (!el.open) el.showModal()
     return () => {
       probe.current?.abort()
-      el.close()
+      if (el.open) el.close()
     }
   }, [])
 
+  const hadProviders = useRef(Boolean(state?.providers.length))
   useEffect(() => {
-    if (state && state.providers.length && view.page === 'provider' && !view.provider) {
-      setView({ page: 'list' })
+    const hasProviders = Boolean(state?.providers.length)
+    if (!hadProviders.current && hasProviders) {
+      setView((cur) =>
+        cur.page === 'provider' && !cur.provider ? { page: 'list' } : cur,
+      )
     }
+    hadProviders.current = hasProviders
   }, [state?.providers.length])
 
   useEffect(() => {
-    dialog.current?.querySelector('h2')?.focus()
-    dialog.current?.scrollTo(0, 0)
+    const el = dialog.current
+    if (!el) return
+    el.querySelector('h2')?.focus()
+    el.scrollTo(0, 0)
+    el.querySelector<HTMLElement>('.sheet-body, fieldset')?.scrollTo(0, 0)
   }, [view, tab])
 
   function go(next: SettingsView) {
