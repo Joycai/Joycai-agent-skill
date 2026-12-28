@@ -12,7 +12,7 @@ export function ArtworkPreviewCard({
 }) {
   const [error, setError] = useState(false)
   const url =
-    '/api/sync?' +
+    '/api/agent?' +
     new URLSearchParams({
       project: proposal.id,
       artwork: proposal.runId,

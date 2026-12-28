@@ -12,10 +12,10 @@
 | --- | --- | --- |
 | 打开项目 | 系统目录选择器或 pnpm connect，旧项目只读预览后显式升级，按文件变化增量扫描和索引，按需加载样本页 | 进一步降低本机读写完整清单的成本 |
 | 最近项目 | SQLite 索引，最近 10 项，连接目录自动重开，离线草稿需重选原图 | 持久化授权和规范路径，访问失效时提示重新定位 |
-| 组织图片 | 搜索、筛选、新建分类、单张及批量修改、20 步会话内撤销 | 增加分类重命名、合并、审计、持久撤销和冲突解决 |
+| 组织图片 | 搜索、筛选、新建/重命名/删除一级与二级分类、单张及批量修改、删除样本（含审计）、20 步会话内撤销 | 跨工具冲突三方合并与持久撤销 |
 | 与 Skill 共享 | Python 写入器、项目锁、指纹校验、原子替换、备份和静态页后台合并与增量发布 | 跨工具冲突处理和三方合并 |
-| 助手 | 多渠道与模型设置、流式 Chat Completions、范围内工具、视觉筛选、服务端提案审批、分批分析与缓存、本地规则 | 扩充协议、可恢复会话和批量历史管理 |
-| 排除项 | 不生成、覆盖、删除或迁移图片 | 首期同样排除，多人协作与云同步另行设计 |
+| 助手 | 多渠道与多协议（Chat Completions / Responses / Gemini）、流式工具、多轮分批看图（`inspect_images`）、本地回环 MCP 原生代理循环（Codex / agy）、剪贴板/拖拽上传导入与替换、多参考图生图方案与确认、批量视觉任务与缓存、本地规则 | 外部 MCP 工具源、风格记忆与更多生图后端 |
+| 排除项 | 暂不含云同步、多人实时协作及第三方生图 HTTP API | 多人协作与云同步另行设计 |
 
 ## 2. 数据归属
 
@@ -194,9 +194,25 @@ sequenceDiagram
 | 静态构建失败或落后 | 显示待更新或失败状态。发布前失败时保留上次 HTML，标记落后时按最新版本重建。浏览器已打开的静态页仍需刷新 |
 | 撤销时目标已改变 | 用反向 patch 发起新的校验操作，不回滚无关字段，不回退版本号 |
 
-### 应用接口草案
+### 应用接口与模块分层
 
-`POST /projects/open` 接受启动器发放的目录句柄。查询使用 `GET /projects/recent`、`GET /projects/:id/samples?category=&decision=&q=&cursor=`、`GET /projects/:id/samples/:sampleId`。提交使用 `POST /projects/:id/changes`，要求幂等键和基线。另提供 `/rescan`、`/rebuild` 与 `/operations/:op/undo`。助手通过 `POST /runs` 发起，SSE 订阅事件，`POST /proposals/:id/approve` 或 `/reject` 做决定，`POST /runs/:id/cancel` 取消。无权限、冲突、校验失败和环境缺失分别返回 403、409、422、503。
+重构后的代码按清晰的单向依赖分层：
+
+- **`dashboard/shared/`**：纯领域类型、常量与无副作用校验/变更函数（`library.ts`、`catalog.ts`、`agent.ts`、`batch.ts`、`providers.ts`、`model-presets.ts`）。`server/` 不再反向依赖 `app/`。
+- **`dashboard/server/`**：
+  - `core/`：`errors.ts`（`SyncError`）、`runtime-store.ts`（跨 HMR 的全局运行时状态）
+  - `storage/`：`db.ts`、`migrations.ts`（集中管理全部 15 张表与 10 个索引及 `PRAGMA user_version` 迁移）、`sample-index.ts`、`catalog.ts`、`browse.ts`、`undo.ts`、`rebuild.ts`
+  - `bridge/`：`python-cli.ts`（受信任的 Python CLI 调度与路径校验）
+  - `project/`：`watcher.ts`、`media.ts`、`repair.ts`、`sync.ts`
+  - `providers/protocols/`：`ProtocolAdapter` 注册表（`openai-chat.ts`、`openai-responses.ts`、`gemini.ts`）
+  - `media/backends/`：`ImageBackend` 注册表（默认 `local-cli-backend.ts`，逆序优先级支持自定义后端覆盖）
+  - `agent/`：`context.ts`（`ContextProvider`）、`prompts.ts`、`run-store.ts`、`orchestrator.ts`、`tools/`（异步声明式 `ToolRegistry` 与 `ToolSource`）、`proposals/`（可插拔 `ProposalRegistry` 与 `approveProposal` 管线）、`local/`（`mcp-server.ts`、`runner.ts` 与 `engines/` `LocalEngineAdapter` 注册表）
+  - `http/guard.ts`：统一的 `HttpOnly SameSite=Strict` 会话 Cookie、`X-Framebase`、同源校验、错误映射与 SSE 流 helper
+- **`dashboard/app/api/`**：按资源拆分为 `/api/projects`、`/api/agent`、`/api/providers`、`/api/batch`、`/api/uploads`（保留 `/api/sync` 作为向后兼容转发层，保留 `/api/library` 供离线草稿使用）。
+- **`dashboard/app/components/`**：按功能域拆分 `assistant/`（含可插拔提案卡片 UI 注册表 `proposals/ProposalCardRenderer.tsx`）、`workspace/`、`settings/`、`batch/`。
+- **Python Bridge（`plugins/reference-image-studio/skills/reference-image-dashboard/scripts/`）**：`dashboard.py`（CLI 与协调入口）、`asset_ops.py`（图片 magic/APNG 校验、导入、替换与备份）、`html_render.py`（缩略图、模板与增量 HTML 发布）、`studio_meta.py`、`scan_cache.py`、`repair.py`、`lifecycle.py`。
+
+无权限、冲突、校验失败和环境缺失分别返回 403、409、422、503。
 
 ## 6. AI 助手
 

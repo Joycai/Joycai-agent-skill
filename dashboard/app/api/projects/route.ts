@@ -1,0 +1,187 @@
+import { NextRequest } from 'next/server'
+import { SyncError } from '../../../server/core/errors'
+import {
+  failureResponse,
+  jsonOk,
+  readJsonBody,
+  setSessionCookie,
+  sessionExpiredResponse,
+  verifyGetOrigin,
+  verifySession,
+  noStore,
+} from '../../../server/http/guard'
+import { connect } from '../../../server/storage/db'
+import { browse, parseQuery } from '../../../server/storage/browse'
+import { undoMutation } from '../../../server/storage/undo'
+import {
+  buildStatus,
+  deleteSamples,
+  lookupPrompt,
+  recents,
+  retryBuild,
+  synchronize,
+  type Action,
+  type Mutation,
+} from '../../../server/project/sync'
+import {
+  chooseProject,
+  diagnoseProject,
+  repairProject,
+} from '../../../server/project/repair'
+import { imageFile } from '../../../server/project/media'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+export async function POST(req: NextRequest) {
+  const parsed = await readJsonBody(req)
+  if (!parsed.ok) return parsed.response
+  const params = parsed.data
+  const action = String(params.action ?? '')
+  if (action !== 'recent' && !verifySession(req)) {
+    return sessionExpiredResponse()
+  }
+  const db = connect()
+  try {
+    const id = typeof params.id === 'string' ? params.id : undefined
+    const known = typeof params.known === 'string' ? params.known : undefined
+    if (action === 'buildStatus' || action === 'retryBuild') {
+      if (!id) throw new SyncError('无效项目。', 400)
+      return jsonOk(
+        action === 'buildStatus' ? buildStatus(db, id) : retryBuild(db, id),
+      )
+    }
+    if (
+      ['page', 'refs', 'rows', 'scope', 'propose', 'warnings', 'export'].includes(
+        action,
+      )
+    ) {
+      return jsonOk(
+        browse(
+          db,
+          params as Parameters<typeof browse>[1],
+          lookupPrompt,
+        ),
+      )
+    }
+    const query = parseQuery(
+      params.query as Parameters<typeof parseQuery>[0],
+    )
+    if (action === 'undo') {
+      if (!id || !known || typeof params.undoId !== 'string')
+        throw new SyncError('无效撤销请求。', 400)
+      const inverse = undoMutation(db, id, known, params.undoId)
+      return jsonOk(
+        await synchronize(
+          db,
+          id,
+          'apply',
+          inverse,
+          known,
+          query,
+          params.undoId,
+        ),
+      )
+    }
+    if (action === 'recent') {
+      return setSessionCookie(jsonOk(recents(db)))
+    }
+    if (action === 'choose') {
+      return jsonOk(await chooseProject(db, query))
+    }
+    if (action === 'diagnose') {
+      return jsonOk(
+        await diagnoseProject(db, {
+          id,
+          repairToken:
+            typeof params.repairToken === 'string'
+              ? params.repairToken
+              : undefined,
+        }),
+      )
+    }
+    if (action === 'repair') {
+      return jsonOk(
+        await repairProject(
+          db,
+          {
+            id,
+            repairToken:
+              typeof params.repairToken === 'string'
+                ? params.repairToken
+                : undefined,
+          },
+          query,
+        ),
+      )
+    }
+    if (action === 'delete') {
+      if (!id) throw new SyncError('无效项目。', 400)
+      return jsonOk(
+        await deleteSamples(
+          db,
+          id,
+          params.paths,
+          params.reason,
+          known,
+          query,
+        ),
+      )
+    }
+    if (
+      !id ||
+      !['open', 'refresh', 'audit', 'apply', 'poll', 'initialize'].includes(
+        action,
+      )
+    ) {
+      throw new SyncError('无效请求。', 400)
+    }
+    try {
+      return jsonOk(
+        await synchronize(
+          db,
+          id,
+          action as Action,
+          params.mutation as Mutation | undefined,
+          known,
+          query,
+        ),
+      )
+    } catch (e) {
+      if (action === 'open' && e instanceof SyncError && e.status === 422) {
+        throw new SyncError(e.message, 422, { repairId: id })
+      }
+      throw e
+    }
+  } catch (e) {
+    return failureResponse(e)
+  } finally {
+    db.close()
+  }
+}
+
+export async function GET(req: NextRequest) {
+  if (!verifyGetOrigin(req)) return new Response(null, { status: 403 })
+  const q = req.nextUrl.searchParams
+  const db = connect()
+  try {
+    const { data, type } = await imageFile(
+      db,
+      q.get('project') || '',
+      q.get('sample') || '',
+      undefined,
+      q.get('preview') === '1',
+    )
+    return new Response(new Uint8Array(data), {
+      headers: {
+        ...noStore,
+        'Content-Type': type,
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      },
+    })
+  } catch (e) {
+    return failureResponse(e)
+  } finally {
+    db.close()
+  }
+}
