@@ -11,6 +11,7 @@ import { labels } from '../../../shared/library'
 import { previewUrl } from '../../browser-library'
 import { live } from '../../sync'
 import { useAssistantRows } from '../../use-assistant-rows'
+import { CheckboxLabel, useConfirm } from '../ui'
 import { batchMessage, isCurrentBatch, type BatchControls } from './types'
 
 const pageSize = 12
@@ -33,6 +34,7 @@ export function BatchReport({
   const [expired, setExpired] = useState(false)
   const [focused, focus] = useState(false)
   const [page, setPage] = useState(0)
+  const { confirm, confirmSheet } = useConfirm()
   const heading = useRef<HTMLDivElement>(null)
   const { id, job: key } = job
   const stale = !isCurrentBatch(job, snapshot)
@@ -183,9 +185,14 @@ export function BatchReport({
                 <button
                   className="btn"
                   disabled={disabled}
-                  onClick={() => {
-                    if (window.confirm('放弃本次结果和提案？本地缓存会保留。'))
-                      submit({ op: 'discard', id, job: key })
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: '放弃本次结果',
+                      message: '放弃本次结果和提案？本地缓存会保留。',
+                      confirmLabel: '放弃',
+                      danger: true,
+                    })
+                    if (ok) submit({ op: 'discard', id, job: key })
                   }}
                 >
                   放弃
@@ -218,17 +225,15 @@ export function BatchReport({
       <div className="actions batch-results" ref={heading}>
         <strong>逐图结果 · {visible.length}</strong>
         {canFocus && (
-          <label>
-            <input
-              type="checkbox"
-              checked={focused}
-              onChange={(e) => {
-                focus(e.target.checked)
-                setPage(0)
-              }}
-            />{' '}
+          <CheckboxLabel
+            checked={focused}
+            onChange={(e) => {
+              focus(e.target.checked)
+              setPage(0)
+            }}
+          >
             仅看{filter ? '匹配' : '变更'}
-          </label>
+          </CheckboxLabel>
         )}
       </div>
       {details.loading ? (
@@ -324,6 +329,7 @@ export function BatchReport({
           </button>
         </div>
       )}
+      {confirmSheet}
     </>
   )
 }

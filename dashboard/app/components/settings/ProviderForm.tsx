@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Server } from 'lucide-react'
 import type { Provider } from '../../../shared/providers'
 import { DEFAULT_PATHS } from '../../../shared/model-presets'
+import { Disclosure, PasswordField, SelectMenu } from '../ui'
 import type { SettingsSubmit } from './types'
 
 export function ProviderForm({
@@ -16,6 +17,7 @@ export function ProviderForm({
   const [auth, setAuth] = useState<Provider['auth']>(
     provider?.auth ?? (keychain ? 'keychain' : 'env'),
   )
+  const apiKeyId = useId()
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '')
   const [chatPath, setChatPath] = useState(provider?.chatPath ?? '')
   const [responsesPath, setResponsesPath] = useState(
@@ -64,6 +66,7 @@ export function ProviderForm({
       <label>
         渠道名称
         <input
+          className="ui-input"
           name="name"
           defaultValue={provider?.name}
           required
@@ -74,6 +77,7 @@ export function ProviderForm({
       <label>
         域名 / 基础地址
         <input
+          className="ui-input"
           type="url"
           name="baseUrl"
           value={baseUrl}
@@ -88,15 +92,18 @@ export function ProviderForm({
           https://generativelanguage.googleapis.com）。本机回环地址可用 HTTP。
         </small>
       </label>
-      <details
+      <Disclosure
         className="llm-paths"
-        open={Boolean(chatPath || responsesPath || geminiPath)}
+        defaultOpen={Boolean(
+          provider?.chatPath || provider?.responsesPath || provider?.geminiPath,
+        )}
+        summary="协议路径（可选，留空使用默认值）"
       >
-        <summary>协议路径（可选，留空使用默认值）</summary>
         <div className="llm-paths-body">
           <label>
             Chat Completions 路径
             <input
+              className="ui-input"
               name="chatPath"
               value={chatPath}
               onChange={(e) => setChatPath(e.target.value)}
@@ -108,6 +115,7 @@ export function ProviderForm({
           <label>
             Responses 路径
             <input
+              className="ui-input"
               name="responsesPath"
               value={responsesPath}
               onChange={(e) => setResponsesPath(e.target.value)}
@@ -119,6 +127,7 @@ export function ProviderForm({
           <label>
             Gemini 路径
             <input
+              className="ui-input"
               name="geminiPath"
               value={geminiPath}
               onChange={(e) => setGeminiPath(e.target.value)}
@@ -129,30 +138,38 @@ export function ProviderForm({
             <small>支持使用 {'{model}'} 占位符自动替换模型 ID。</small>
           </label>
         </div>
-      </details>
-      <label>
-        鉴权方式
-        <select
+      </Disclosure>
+      <div className="llm-field">
+        <label>鉴权方式</label>
+        <SelectMenu
           name="auth"
+          ariaLabel="鉴权方式"
+          fullWidth
+          align="left"
           value={auth}
-          onChange={(e) => setAuth(e.target.value as Provider['auth'])}
-        >
-          {(keychain || provider?.auth === 'keychain') && (
-            <option value="keychain" disabled={!keychain}>
-              macOS 钥匙串
-            </option>
-          )}
-          <option value="env">环境变量</option>
-          <option value="none">本机免鉴权</option>
-        </select>
-      </label>
+          options={[
+            ...(keychain || provider?.auth === 'keychain'
+              ? [
+                  {
+                    value: 'keychain',
+                    label: 'macOS 钥匙串',
+                    disabled: !keychain,
+                  },
+                ]
+              : []),
+            { value: 'env', label: '环境变量' },
+            { value: 'none', label: '本机免鉴权' },
+          ]}
+          onChange={(next) => setAuth(next as Provider['auth'])}
+        />
+      </div>
       {auth === 'keychain' && (
-        <label>
-          API 密钥
-          <input
+        <div className="llm-field">
+          <label htmlFor={apiKeyId}>API 密钥</label>
+          <PasswordField
+            id={apiKeyId}
             key={normalizedBase + '|' + chatPath}
             name="apiKey"
-            type="password"
             autoComplete="new-password"
             required={!reuseKey}
             maxLength={1024}
@@ -163,12 +180,13 @@ export function ProviderForm({
           <small>
             由本机服务写入系统钥匙串，项目和数据库中均不保存密钥明文。
           </small>
-        </label>
+        </div>
       )}
       {auth === 'env' && (
         <label>
           环境变量名
           <input
+            className="ui-input"
             key={normalizedBase}
             name="env"
             defaultValue={originChanged ? '' : provider?.env}

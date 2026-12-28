@@ -36,7 +36,7 @@ export default function Gallery(p: ViewProps) {
               >
                 <Art compact sample={s} media={p.media} />
               </button>
-              <SelectItem p={p} s={s} />
+              <SelectItem p={p} s={s} variant="overlay" />
             </div>
             <div className="caption">
               <button onClick={() => p.edit(s)}>

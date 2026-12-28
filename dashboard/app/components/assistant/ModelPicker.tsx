@@ -33,23 +33,38 @@ export function ModelMenu({
 }) {
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (disabled) setOpen(false)
+  }, [disabled])
   useEffect(() => {
     if (!open) return
     function onPointer(e: PointerEvent) {
       if (!wrap.current?.contains(e.target as Node)) setOpen(false)
     }
+    function onFocusIn(e: FocusEvent) {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+    }
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
     }
     document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [open])
   function pick(next: string) {
     setOpen(false)
+    triggerRef.current?.focus()
     if (next !== value) onSelect(next)
   }
   const TriggerIcon =
@@ -61,6 +76,7 @@ export function ModelMenu({
   return (
     <div className="model-picker" ref={wrap}>
       <button
+        ref={triggerRef}
         type="button"
         className="model-trigger"
         aria-label="助手模型"

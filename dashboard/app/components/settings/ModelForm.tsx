@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { Download, Eye, LoaderCircle, Server, Sparkles } from 'lucide-react'
 import type { FetchedModel, Model, Provider } from '../../../shared/providers'
 import {
@@ -10,57 +10,20 @@ import {
   PROTOCOL_LABELS,
   formatTokenCount,
   matchModelPreset,
-  nearestStopIndex,
   resolveProtocolEndpoint,
   type ModelPreset,
   type Protocol,
   type ReasoningEffort,
 } from '../../../shared/model-presets'
 import { live } from '../../sync'
+import {
+  RangeSlider,
+  SearchField,
+  SegmentedControl,
+  SelectMenu,
+  SwitchRow,
+} from '../ui'
 import type { SettingsSubmit } from './types'
-
-function TokenSlider({
-  label,
-  stops,
-  value,
-  onChange,
-}: {
-  label: string
-  stops: readonly number[]
-  value: number
-  onChange: (n: number) => void
-}) {
-  const idx = nearestStopIndex(stops, value)
-  return (
-    <div className="llm-slider">
-      <div className="llm-slider-head">
-        <span>{label}</span>
-        <strong>{formatTokenCount(value)}</strong>
-      </div>
-      <input
-        type="range"
-        min={0}
-        max={stops.length - 1}
-        step={1}
-        value={idx}
-        onChange={(e) => onChange(stops[Number(e.target.value)])}
-        aria-label={label}
-      />
-      <div className="llm-slider-stops">
-        {stops.map((stop) => (
-          <button
-            type="button"
-            key={stop}
-            className={stop === value ? 'active' : undefined}
-            onClick={() => onChange(stop)}
-          >
-            {formatTokenCount(stop)}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
 
 export function ModelForm({
   provider,
@@ -100,6 +63,7 @@ export function ModelForm({
   const [fetched, setFetched] = useState<FetchedModel[] | null>(null)
   const [filter, setFilter] = useState('')
   const autoApplied = useRef(Boolean(model))
+  const modelIdInput = useId()
 
   const resolvedUrl = resolveProtocolEndpoint(provider, protocol, modelId)
   const matchedPreset = useMemo(() => matchModelPreset(modelId), [modelId])
@@ -205,21 +169,24 @@ export function ModelForm({
       </div>
 
       <div className="llm-fetch-bar">
-        <select
-          aria-label="拉取标准"
+        <SelectMenu
+          ariaLabel="拉取标准"
+          fullWidth
+          align="left"
           value={fetchStd}
-          onChange={(e) => setFetchStd(e.target.value as 'openai' | 'gemini')}
-        >
-          <option value="openai">OpenAI 标准 (/v1/models)</option>
-          <option value="gemini">Gemini 标准 (/v1beta/models)</option>
-        </select>
+          options={[
+            { value: 'openai', label: 'OpenAI 标准 (/v1/models)' },
+            { value: 'gemini', label: 'Gemini 标准 (/v1beta/models)' },
+          ]}
+          onChange={(next) => setFetchStd(next as 'openai' | 'gemini')}
+        />
         <button
           type="button"
           className="btn"
           disabled={fetching}
           onClick={() => void loadModels()}
         >
-          {fetching ? <LoaderCircle size={14} /> : <Download size={14} />}
+          {fetching ? <LoaderCircle size={14} className="spin" /> : <Download size={14} />}
           {fetching ? '拉取中…' : '拉取模型'}
         </button>
       </div>
@@ -227,10 +194,11 @@ export function ModelForm({
       {fetched && (
         <div className="llm-fetched">
           <div className="actions">
-            <input
-              type="search"
+            <SearchField
+              className="grow"
               value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+              onChange={setFilter}
+              ariaLabel="筛选拉取到的模型"
               placeholder={`筛选 ${fetched.length} 个模型…`}
             />
             <button
@@ -265,24 +233,24 @@ export function ModelForm({
         </div>
       )}
 
-      <div className="llm-protocol-group" role="radiogroup" aria-label="协议">
-        {PROTOCOLS.map((p) => (
-          <button
-            type="button"
-            key={p}
-            role="radio"
-            aria-checked={protocol === p}
-            className={protocol === p ? 'active' : undefined}
-            onClick={() => setProtocol(p)}
-          >
-            {PROTOCOL_LABELS[p]}
-          </button>
-        ))}
+      <div className="llm-protocol-group">
+        <SegmentedControl
+          ariaLabel="协议"
+          fullWidth
+          value={protocol}
+          options={PROTOCOLS.map((p) => ({
+            value: p,
+            label: PROTOCOL_LABELS[p],
+          }))}
+          onChange={setProtocol}
+        />
       </div>
 
-      <label>
-        模型 ID
+      <div className="llm-field">
+        <label htmlFor={modelIdInput}>模型 ID</label>
         <input
+          id={modelIdInput}
+          className="ui-input"
           name="model"
           value={modelId}
           onChange={(e) => {
@@ -313,7 +281,7 @@ export function ModelForm({
             ）
           </small>
         )}
-      </label>
+      </div>
 
       <div className="llm-presets">
         <small>内置档位预设：</small>
@@ -343,6 +311,7 @@ export function ModelForm({
       <label>
         显示名称
         <input
+          className="ui-input"
           name="name"
           value={displayName}
           onChange={(e) => setDisplayName(e.target.value)}
@@ -352,71 +321,70 @@ export function ModelForm({
       </label>
 
       <div className="llm-efforts">
-        <small>推理 Effort 档位（勾选模型支持的档位）</small>
+        <small>推理 Effort 档位（点击选择模型支持的档位）</small>
         <div className="llm-effort-grid">
-          {EFFORT_LEVELS.map((level) => (
-            <label
-              key={level}
-              className={
-                efforts.includes(level) ? 'effort-pill active' : 'effort-pill'
-              }
-            >
-              <input
-                type="checkbox"
-                checked={efforts.includes(level)}
-                onChange={() => toggleEffort(level)}
-              />
-              {level}
-            </label>
-          ))}
+          {EFFORT_LEVELS.map((level) => {
+            const active = efforts.includes(level)
+            return (
+              <button
+                type="button"
+                key={level}
+                aria-pressed={active}
+                className={active ? 'effort-pill active' : 'effort-pill'}
+                onClick={() => toggleEffort(level)}
+              >
+                {level}
+              </button>
+            )
+          })}
         </div>
         {efforts.length > 0 && (
-          <label className="llm-default-effort">
-            默认发送档位
-            <select
+          <div className="llm-default-effort">
+            <label>默认发送档位</label>
+            <SelectMenu
+              ariaLabel="默认发送档位"
+              fullWidth
+              align="left"
               value={defaultEffort}
-              onChange={(e) =>
-                setDefaultEffort(e.target.value as ReasoningEffort | '')
+              options={[
+                { value: '', label: '不发送' },
+                ...efforts.map((level) => ({ value: level, label: level })),
+              ]}
+              onChange={(next) =>
+                setDefaultEffort(next as ReasoningEffort | '')
               }
-            >
-              <option value="">不发送</option>
-              {efforts.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
         )}
       </div>
 
-      <label className="llm-checkbox">
-        <input
-          type="checkbox"
-          checked={supportsVision}
-          onChange={(e) => setSupportsVision(e.target.checked)}
-        />
-        <span>
-          <Eye size={14} /> 支持图片输入（勾选后 AI 助手可直接读取图片）
-        </span>
-      </label>
+      <SwitchRow
+        icon={<Eye size={15} />}
+        title="支持图片输入"
+        description="开启后 AI 助手可在逐次授权下读取缩略图"
+        checked={supportsVision}
+        onChange={setSupportsVision}
+      />
 
-      <TokenSlider
+      <RangeSlider
         label="上下文大小"
         stops={CONTEXT_STOPS}
         value={contextWindow}
+        formatValue={formatTokenCount}
         onChange={setContextWindow}
       />
-      <TokenSlider
+      <RangeSlider
         label="最大输出大小"
         stops={OUTPUT_STOPS}
         value={maxTokens}
+        formatValue={formatTokenCount}
         onChange={setMaxTokens}
       />
 
       <label>
         温度（可选）
         <input
+          className="ui-input"
           name="temperature"
           type="number"
           step="any"

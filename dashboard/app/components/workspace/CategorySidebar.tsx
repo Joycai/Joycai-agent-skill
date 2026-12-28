@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   CircleCheck,
   CircleDashed,
   CircleMinus,
@@ -21,6 +22,7 @@ export type RecentWorkspace = {
 }
 
 export function CategorySidebar({
+  projectTitle,
   status,
   category,
   subcategory,
@@ -45,6 +47,7 @@ export function CategorySidebar({
   onOpenProjects,
   onOpenRecent,
 }: {
+  projectTitle: string
   status: Status | null
   category: string | null
   subcategory: string | null
@@ -70,8 +73,27 @@ export function CategorySidebar({
   onOpenRecent: (recent: RecentWorkspace) => void
 }) {
   return (
-    <aside className="rail">
-      <section>
+    <aside className="rail" aria-label="项目与分类导航">
+      <div className="rail-inner">
+        <div className="brand">
+          <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
+            <path fill="#a99bff" d="M2 10 15 3l14 7v6l-14-7L2 16z" />
+            <path fill="#7b61f2" d="M2 17 15 10l14 7v6l-14-7-13 7z" />
+            <path fill="#5b46e8" d="M2 24 15 17l14 7-14 7z" />
+          </svg>
+          <span>Framebase</span>
+        </div>
+        <button
+          type="button"
+          className="project-pill"
+          title="切换或打开项目"
+          onClick={onOpenProjects}
+        >
+          <FolderOpen size={15} />
+          <span>{projectTitle}</span>
+          <ChevronDown size={13} />
+        </button>
+        <section>
         <h3>样本库</h3>
         {([null, 'accepted', 'pending', 'rejected'] as const).map((key, i) => {
           const Icon = [Images, CircleCheck, CircleDashed, CircleMinus][i]
@@ -277,6 +299,7 @@ export function CategorySidebar({
           打开项目
         </button>
       </section>
+      </div>
     </aside>
   )
 }

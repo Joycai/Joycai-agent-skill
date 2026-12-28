@@ -1,9 +1,9 @@
 /* Extensions for Framebase AI Assistant: attachments, image plans, import & replace cards */
 
 .compose.dragging {
-  border-color: var(--violet);
-  background: var(--lilac);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--violet) 22%, transparent);
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  box-shadow: 0 0 0 3px var(--border-focus);
 }
 
 .attachment-strip {
@@ -13,7 +13,7 @@
   gap: 6px;
   margin-bottom: 6px;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .attachment-chip {
@@ -24,15 +24,15 @@
   max-width: 140px;
   padding: 2px 20px 2px 2px;
   border-radius: 7px;
-  background: var(--soft);
-  border: 1px solid var(--rule);
-  font-size: 11px;
-  color: var(--ink);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.6875rem;
+  color: var(--ink-1);
 }
 
 .attachment-chip img {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 5px;
   object-fit: cover;
   flex: none;
@@ -47,39 +47,40 @@
 
 .attachment-remove {
   position: absolute;
-  top: 50%;
+  top: 0;
+  bottom: 0;
   right: 3px;
-  transform: translateY(-50%);
+  margin: auto 0;
   width: 15px;
   height: 15px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--sub);
+  color: var(--ink-3);
   background: transparent;
   padding: 0;
 }
 
 .attachment-remove:hover:not(:disabled) {
-  background: var(--rule);
-  color: var(--ink);
+  background: var(--bg-hover);
+  color: var(--ink-1);
 }
 
 .dock-upload-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  color: var(--sub);
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+  color: var(--ink-2);
   flex: none;
 }
 
 .dock-upload-btn:hover:not(:disabled) {
-  background: var(--soft);
-  color: var(--violet);
+  background: var(--bg-hover);
+  color: var(--accent);
 }
 
 .turn-attachments {
@@ -92,9 +93,9 @@
 .turn-attachments img {
   width: 44px;
   height: 44px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   object-fit: cover;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-subtle);
 }
 
 .plan-card,
@@ -102,12 +103,12 @@
 .replace-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 9px 10px;
-  border-radius: 10px;
-  background: var(--soft);
-  border: 1px solid var(--rule);
-  font-size: 12px;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.75rem;
 }
 
 .plan-card-head,
@@ -117,30 +118,30 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  color: var(--ink);
+  color: var(--ink-1);
   font-weight: 600;
 }
 
 .plan-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--lilac);
-  color: var(--violet);
-  font-size: 11px;
-  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 0.6875rem;
+  font-weight: 550;
 }
 
 .plan-prompt {
   margin: 0;
-  padding: 6px 8px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--soft) 40%, white);
-  border: 1px solid var(--rule);
-  color: var(--ink);
-  font-size: 12px;
-  line-height: 1.45;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-1);
+  font-size: 0.75rem;
+  line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -152,26 +153,21 @@
 }
 
 .plan-refs img {
-  width: 42px;
-  height: 42px;
-  border-radius: 6px;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-xs);
   object-fit: cover;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-subtle);
 }
 
 .plan-engine-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
-.plan-engine-row .local-select,
-.plan-engine-row .local-input {
-  flex: 1 1 92px;
-  min-width: 0;
-  font-size: 11.5px;
-  padding: 3px 6px;
+.plan-model-input {
+  grid-column: 1 / -1;
 }
 
 .plan-actions {
@@ -188,11 +184,11 @@
 }
 
 .import-card-body img {
-  width: 52px;
-  height: 52px;
-  border-radius: 6px;
+  width: 50px;
+  height: 50px;
+  border-radius: var(--r-xs);
   object-fit: cover;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-subtle);
   flex: none;
 }
 
@@ -210,7 +206,7 @@
 }
 
 .import-card-meta small {
-  color: var(--sub);
+  color: var(--ink-2);
 }
 
 .replace-compare {
@@ -222,16 +218,16 @@
 .replace-pane {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 5px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--soft) 45%, white);
-  border: 1px solid var(--rule);
+  gap: 4px;
+  padding: 6px;
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
 }
 
 .replace-pane small {
-  font-size: 10.5px;
-  color: var(--sub);
+  font-size: 0.65625rem;
+  color: var(--ink-3);
   font-weight: 600;
 }
 
@@ -249,32 +245,25 @@
   justify-content: center;
   aspect-ratio: 1 / 1;
   border-radius: 5px;
-  background: var(--soft);
-  color: var(--sub);
-  font-size: 11px;
+  background: var(--bg-media);
+  color: var(--ink-3);
+  font-size: 0.6875rem;
 }
 
 .replace-meta {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 11.5px;
+  font-size: 0.72rem;
 }
 
 .replace-meta small {
-  color: var(--sub);
+  color: var(--ink-2);
   overflow-wrap: anywhere;
 }
 
 .replace-warn {
-  font-size: 11px;
-  color: var(--sub);
-  line-height: 1.4;
-}
-
-@media (prefers-color-scheme: dark) {
-  .plan-prompt,
-  .replace-pane {
-    background: color-mix(in srgb, var(--soft) 85%, black);
-  }
+  font-size: 0.6875rem;
+  color: var(--ink-3);
+  line-height: 1.45;
 }

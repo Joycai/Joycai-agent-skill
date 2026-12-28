@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { live, type Snapshot } from '../../sync'
+import { Disclosure } from '../ui'
 
 export function ProjectWarnings({ snapshot }: { snapshot: Snapshot }) {
   const { id, fingerprint: known } = snapshot
@@ -24,8 +25,7 @@ export function ProjectWarnings({ snapshot }: { snapshot: Snapshot }) {
     }
   }
   return (
-    <details className="sync-warnings">
-      <summary>{count} 条项目提示</summary>
+    <Disclosure className="sync-warnings" summary={`${count} 条项目提示`}>
       {warnings.map((text, n) => (
         <p key={n}>{text}</p>
       ))}
@@ -35,6 +35,6 @@ export function ProjectWarnings({ snapshot }: { snapshot: Snapshot }) {
           {loading ? '正在读取…' : '查看更多提示'}
         </button>
       )}
-    </details>
+    </Disclosure>
   )
 }
