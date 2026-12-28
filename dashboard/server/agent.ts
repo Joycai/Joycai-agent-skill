@@ -333,13 +333,21 @@ export async function runAgent(
         model?.verifiedAt !== input.verifiedAt
       )
         throw new SyncError('线路已更改，请刷新并重新确认接收方。')
-      if (visual && model.visionVerifiedAt !== visionVerifiedAt)
-        throw new SyncError(
-          '视觉检测未通过或已变化，请重新核对设置和图片授权。',
-        )
+      if (visual) {
+        const effectiveVision =
+          model.visionVerifiedAt ??
+          (model.supportsVision ? model.verifiedAt : null)
+        if (effectiveVision !== visionVerifiedAt)
+          throw new SyncError(
+            '视觉检测未通过或已变化，请重新核对设置和图片授权。',
+          )
+      }
       signal.throwIfAborted()
     }
-    let budget = limits.tokens
+    let budget = Math.max(
+      limits.tokens,
+      Math.min(route.contextWindow ?? 262144, route.maxTokens * 2),
+    )
     function account(current: Record<string, number>) {
       signal.throwIfAborted()
       for (const [k, v] of Object.entries(current))

@@ -22,6 +22,7 @@ import {
 } from './batch'
 import { labels, previewUrl, type Change, type Sample } from './library'
 import type { ProviderState } from './providers'
+import { resolveProtocolEndpoint } from './model-presets'
 import { live, type Snapshot } from './sync'
 import type { CatalogScope } from './catalog'
 import { useAssistantRows } from './use-assistant-rows'
@@ -70,13 +71,15 @@ function current(job: BatchSummary, snapshot: Snapshot) {
 function routes(providers: ProviderState | null) {
   return (providers?.models ?? []).flatMap((m) => {
     const provider = providers?.providers.find((p) => p.id === m.providerId)
-    if (!provider || !m.verifiedAt || !m.visionVerifiedAt) return []
+    const effectiveVision =
+      m.visionVerifiedAt ?? (m.supportsVision ? m.verifiedAt : null)
+    if (!provider || !m.verifiedAt || !effectiveVision) return []
     const target: BatchTarget = {
       modelId: m.id,
-      endpoint: provider.endpoint,
+      endpoint: resolveProtocolEndpoint(provider, m.protocol, m.model),
       model: m.model,
       verifiedAt: m.verifiedAt,
-      visionVerifiedAt: m.visionVerifiedAt,
+      visionVerifiedAt: effectiveVision,
     }
     return [{ name: provider.name + ' / ' + m.name, target }]
   })

@@ -25,6 +25,7 @@ import { askAgent, live, type Snapshot } from './sync'
 import type { CatalogScope } from './catalog'
 import { readTargets, useAssistantRows } from './use-assistant-rows'
 import type { ProviderState } from './providers'
+import { resolveProtocolEndpoint } from './model-presets'
 import {
   visionLimit,
   visionEdge,
@@ -382,6 +383,13 @@ export default function Assistant({
   const provider = providers?.providers.find((p) => p.id === model?.providerId)
   const route = model && provider
   const count = generate ? 0 : (catalog?.count ?? scope.length)
+  const modelEndpoint =
+    provider && model
+      ? resolveProtocolEndpoint(provider, model.protocol, model.model)
+      : ''
+  const effectiveVision = model
+    ? (model.visionVerifiedAt ?? (model.supportsVision ? model.verifiedAt : null))
+    : null
   // Large selections can only run in the batch panel. Never stringify
   // thousands of paths while the user types in the conversation composer.
   const disclosure =
@@ -398,10 +406,10 @@ export default function Assistant({
         ? JSON.stringify([
             model.id,
             model.verifiedAt,
-            model.visionVerifiedAt,
+            effectiveVision,
             model.model,
             provider.routeId,
-            provider.endpoint,
+            modelEndpoint,
             snapshot?.id,
             snapshot?.fingerprint,
             meta.revision,
@@ -412,7 +420,7 @@ export default function Assistant({
   const notes = !media && !!disclosure && disclosure === consent
   const vision =
     !media &&
-    (!!local || !!model?.visionVerifiedAt) &&
+    (!!local || !!effectiveVision) &&
     disclosure === visionConsent &&
     !!disclosure &&
     count > 0 &&
@@ -653,11 +661,11 @@ export default function Assistant({
             : {
                 modelId: model!.id,
                 model: model!.model,
-                endpoint: provider!.endpoint,
+                endpoint: modelEndpoint,
                 verifiedAt: model!.verifiedAt!,
                 ...(vision && {
                   sendImages: true,
-                  visionVerifiedAt: model!.visionVerifiedAt!,
+                  visionVerifiedAt: effectiveVision!,
                 }),
               }),
           revision: meta.revision,
@@ -1180,10 +1188,10 @@ export default function Assistant({
           </div>
         ) : route ? (
           <div className="disclosure">
-            <span title={provider.endpoint}>
+            <span title={modelEndpoint}>
               发送至{' '}
               <bdi>
-                {vision ? provider.endpoint : new URL(provider.endpoint).host}
+                {vision ? modelEndpoint : new URL(modelEndpoint).host}
               </bdi>{' '}
               · <bdi>{model.model}</bdi>
             </span>
@@ -1206,7 +1214,7 @@ export default function Assistant({
                   />
                   本次允许读取范围内的备注
                 </label>
-                {!model.visionVerifiedAt ? (
+                {!effectiveVision ? (
                   <button
                     className="vision-setup"
                     disabled={running}

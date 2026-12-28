@@ -22,6 +22,28 @@ export type BuildStatus = {
   }
 }
 
+export type RepairAction = {
+  code: string
+  file: string
+  summary: string
+  detail: string
+}
+
+export type RepairIssue = {
+  file: string
+  message: string
+}
+
+export type RepairReport = {
+  valid: boolean
+  applied: boolean
+  can_apply: boolean
+  actions: RepairAction[]
+  unfixable: RepairIssue[]
+  backups: string[]
+  folder?: string
+}
+
 export type Snapshot = BuildStatus & {
   page?: CatalogPage
   query?: CatalogQuery
@@ -37,6 +59,7 @@ export type Snapshot = BuildStatus & {
   inventory: (Media & { path: string })[]
   warnings?: string[]
   offline?: string
+  repair?: RepairReport
   scan?: {
     quick: boolean
     hashed: number
@@ -47,6 +70,20 @@ export type Snapshot = BuildStatus & {
   }
 }
 export class SyncConflict extends Error {}
+export class SyncRepairableError extends Error {
+  repairToken?: string
+  repairId?: string
+  folder?: string
+  constructor(
+    message: string,
+    info: { repairToken?: string; repairId?: string; folder?: string },
+  ) {
+    super(message)
+    this.repairToken = info.repairToken
+    this.repairId = info.repairId
+    this.folder = info.folder
+  }
+}
 export async function live<T = Snapshot>(
   action: string,
   params: object = {},
@@ -59,9 +96,15 @@ export async function live<T = Snapshot>(
     body: JSON.stringify({ action, ...params }),
   })
   if (!res.ok) {
-    const message =
-      (await res.json().catch(() => null))?.message ?? '请求失败，请重新同步。'
+    const data = await res.json().catch(() => null)
+    const message = data?.message ?? '请求失败，请重新同步。'
     if (res.status === 409) throw new SyncConflict(message)
+    if (data?.repairToken || data?.repairId)
+      throw new SyncRepairableError(message, {
+        repairToken: data.repairToken,
+        repairId: data.repairId,
+        folder: data.folder,
+      })
     throw Error(message)
   }
   const value = await res.json()

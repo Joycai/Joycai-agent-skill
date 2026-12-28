@@ -55,7 +55,13 @@ import Assistant from './assistant'
 import Picker from './picker'
 import { useCatalog } from './use-catalog'
 import { defaultQuery, type CatalogQuery, type CatalogPage } from './catalog'
-import { live, SyncConflict, type Snapshot } from './sync'
+import {
+  live,
+  SyncConflict,
+  SyncRepairableError,
+  type RepairReport,
+  type Snapshot,
+} from './sync'
 import { mergeBuild, useBuildStatus } from './use-build-status'
 
 type Recent = Omit<Project, 'meta'> & { opened?: number }
@@ -100,6 +106,13 @@ export default function Dashboard() {
   const [editing, setEditing] = useState<string[]>([])
   const [detail, setDetail] = useState<CatalogPage>()
   const [modal, setModal] = useState<Modal>(null)
+  const [repairTarget, setRepairTarget] = useState<{
+    repairToken?: string
+    repairId?: string
+    folder?: string
+    error: string
+  } | null>(null)
+  const [repairReport, setRepairReport] = useState<RepairReport | null>(null)
   const [providers, setProviders] = useState<ProviderState | null>(null)
   const [settings, setSettings] = useState(false)
   async function loadProviders(show = false) {
@@ -358,6 +371,8 @@ export default function Dashboard() {
       reset()
       setSort('default')
       setModal(null)
+      setRepairTarget(null)
+      setRepairReport(null)
       remember(next)
     }
     if (category && !meta.categories.includes(category)) setCategory(null)
@@ -385,6 +400,50 @@ export default function Dashboard() {
         )
     } catch (e) {
       if (e instanceof SyncConflict) setConflict(true)
+      if (e instanceof SyncRepairableError) {
+        setRepairTarget({
+          repairToken: e.repairToken,
+          repairId: e.repairId,
+          folder: e.folder,
+          error: e.message,
+        })
+        setRepairReport(null)
+        setModal('projects')
+      }
+      report(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function diagnoseRepair() {
+    if (busy || !repairTarget) return
+    setBusy(true)
+    try {
+      const reportData = await live<RepairReport>('diagnose', {
+        id: repairTarget.repairId,
+        repairToken: repairTarget.repairToken,
+      })
+      setRepairReport(reportData)
+    } catch (e) {
+      report(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function applyRepair() {
+    if (busy || !repairTarget) return
+    setBusy(true)
+    try {
+      const next = await live<Snapshot>('repair', {
+        id: repairTarget.repairId,
+        repairToken: repairTarget.repairToken,
+        query,
+      })
+      adopt(next, true)
+      setSession((s) => s + 1)
+      setPast([])
+      tell(`已备份并修复 ${next.repair?.actions.length ?? 0} 项，项目已打开`)
+    } catch (e) {
       report(e)
     } finally {
       setBusy(false)
@@ -1149,9 +1208,17 @@ export default function Dashboard() {
       {!modal && toast}
       <dialog
         ref={dialog}
-        onCancel={() => setModal(null)}
+        onCancel={() => {
+          setModal(null)
+          setRepairTarget(null)
+          setRepairReport(null)
+        }}
         onClick={(e) => {
-          if (e.target === dialog.current) setModal(null)
+          if (e.target === dialog.current) {
+            setModal(null)
+            setRepairTarget(null)
+            setRepairReport(null)
+          }
         }}
       >
         {modal && (
@@ -1173,7 +1240,11 @@ export default function Dashboard() {
               <button
                 className="icon"
                 aria-label="关闭"
-                onClick={() => setModal(null)}
+                onClick={() => {
+                  setModal(null)
+                  setRepairTarget(null)
+                  setRepairReport(null)
+                }}
               >
                 <X size={19} />
               </button>
@@ -1184,6 +1255,100 @@ export default function Dashboard() {
                   选择包含 .studio/project.json
                   的本机目录。连接后直接同步分类、采用状态和备注，并在后台更新静态页。旧项目可先只读预览。
                 </p>
+                {repairTarget && (
+                  <div className="repair-card">
+                    <strong>
+                      项目校验失败
+                      {repairTarget.folder ? `：${repairTarget.folder}` : ''}
+                    </strong>
+                    <p className="repair-error">{repairTarget.error}</p>
+                    {!repairReport && (
+                      <div className="repair-actions">
+                        <button
+                          className="btn primary"
+                          disabled={busy}
+                          onClick={() => void diagnoseRepair()}
+                        >
+                          诊断并查看修复方案
+                        </button>
+                        <button
+                          className="btn"
+                          disabled={busy}
+                          onClick={() => {
+                            setRepairTarget(null)
+                            setRepairReport(null)
+                          }}
+                        >
+                          取消
+                        </button>
+                      </div>
+                    )}
+                    {repairReport && (
+                      <>
+                        {repairReport.actions.length > 0 && (
+                          <>
+                            <small className="repair-heading">
+                              将执行以下修复（修改前自动备份到 .studio/backups/）：
+                            </small>
+                            <ul className="repair-list">
+                              {repairReport.actions.map((act, i) => (
+                                <li key={`${act.code}-${act.file}-${i}`}>
+                                  <strong>{act.summary}</strong>
+                                  <span>
+                                    {act.file} · {act.detail}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </>
+                        )}
+                        {repairReport.unfixable.length > 0 && (
+                          <div className="repair-unfixable">
+                            <small className="repair-heading">
+                              以下问题需要手工处理：
+                            </small>
+                            <ul className="repair-list">
+                              {repairReport.unfixable.map((issue, i) => (
+                                <li key={`${issue.file}-${i}`}>
+                                  <strong>{issue.file}</strong>
+                                  <span>{issue.message}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {repairReport.valid &&
+                          repairReport.actions.length === 0 && (
+                            <p className="repair-error">
+                              未发现结构异常，请尝试重新连接该目录。
+                            </p>
+                          )}
+                        <div className="repair-actions">
+                          {repairReport.can_apply &&
+                            repairReport.actions.length > 0 && (
+                              <button
+                                className="btn primary"
+                                disabled={busy}
+                                onClick={() => void applyRepair()}
+                              >
+                                备份并应用修复
+                              </button>
+                            )}
+                          <button
+                            className="btn"
+                            disabled={busy}
+                            onClick={() => {
+                              setRepairTarget(null)
+                              setRepairReport(null)
+                            }}
+                          >
+                            取消
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
                 <button
                   className="btn primary wide"
                   disabled={busy}
