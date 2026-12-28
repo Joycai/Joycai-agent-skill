@@ -24,6 +24,10 @@
 
 入口只加载当前任务所需资料。参考实现与带日期的证据需区分，历史记录不代表当前所有端点的保证。单纯使用已有工具生成图片不触发 API 工程 skill；图片创作使用独立的 reference-image-studio 插件。
 
+## 未发布知识更新（媒体 skill 1.1.12）
+
+补充 [Wan 3.0 编辑／延长与 Token Plan 上传](skills/ai-media-api-integration/references/video-generation.md#wan3-video)：普通 Key 文件管理 URL → Plan Key 生成／轮询的成功实测、临时 OSS 失败边界、内容去重与 Base64 MD5、429 查询恢复、输入／输出时长拆分。同步脱敏证据、矩阵与待核实项；修正声音开关加价旧判断。此处只更新知识内容，插件发布版本与生成清单保持不变。
+
 ## 4.0.12 更新
 
 依据 2026-12-18 核对的官方文档，补充 [GPT 6.3 Astra](skills/llm-api-integration/references/model-versions.md#gpt-63-astra)（及 Fast 档、272K/1.05M 分段上下文、Responses [Persistent Reasoning](skills/llm-api-integration/references/reasoning.md#gpt-63-astra) 与 `clock` 工具、原生音视频与 [`video_read`](skills/llm-api-integration/references/tools-and-server-tools.md#gpt-63-astra)、废弃 `pro`/`ultrafast` mode 及[分档价格](skills/llm-api-integration/references/errors-probing-observability.md#gpt-63-astra)），补齐 Gemini 4 全系（Carbon / Neon / Hydrogen / 已下线转路由的 Argon）在[平台渠道与隐式缓存](skills/llm-api-integration/references/platform-matrix.md#gemini-4-family)及[官方价格](skills/llm-api-integration/references/errors-probing-observability.md#gemini-4-family)中的对应说明，并在媒体 skill 补全 [Nano Banana 3](skills/ai-media-api-integration/references/image-generation.md#gemini-nano-banana-3)（`task`、`background` 枚举及分辨率/token 定价）与 [GPT Image 2.6](skills/ai-media-api-integration/references/image-generation.md#gpt-image-26)（沿用 2.5 计费与无附加费、默认 `complexity`）细节。LLM skill 内容版本为 2.2.13，媒体 skill 内容版本为 1.1.11；无 API 实测。

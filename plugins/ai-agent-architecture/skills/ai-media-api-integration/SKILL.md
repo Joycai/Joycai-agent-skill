@@ -3,8 +3,8 @@ name: ai-media-api-integration
 description: >-
   Integrate or debug image, video, and speech-transcription APIs: request formats, uploads, async jobs, polling, cancellation, downloads, and timestamps. Use for API engineering, not media creation with existing tools.
 metadata:
-  version: "1.1.11"
-  updated: "2026-12-18"
+  version: "1.1.12"
+  updated: "2026-12-28"
 ---
 
 # 媒体模型 API 接入
@@ -25,6 +25,7 @@ metadata:
 | Wan 2.7／Pro 编辑、选区、组图与异步任务 | [Wan 当前契约](references/image-generation.md#wan27-image-editing) |
 | Seedream 5.0 Pro / Flash 文生图、单／多参考图生图 | [普通图片生成契约](references/image-generation.md#seedream50-generation) |
 | Google Omni 1.2 Flash 视频生成、同步音频与多轮编辑 | [Omni 1.2 Flash 契约](references/video-generation.md#gemini-omni-12-flash) |
+| Wan 3.0 编辑／延长、Token Plan 文件上传与复用 | [Wan 3.0 契约与实测](references/video-generation.md#wan3-video) |
 | 视频提交、轮询、取消与产物 | [视频 API](references/video-generation.md) |
 | 录音上传、转写、说话人与时间码 | [ASR API](references/speech-recognition.md) |
 | 平台鉴权、套餐和网关变体 | [共享平台索引](../llm-api-integration/references/platform-matrix.md) |

@@ -52,12 +52,7 @@
 | 保留期 | task_id 24h | **任务记录 7 天** | — | — | — |
 | 取消 | — | `DELETE /v2/video_generation/{id}`，**仅 `queued` 可取消**（免扣费），succeeded/failed 变删除记录，running 不可操作 | — | — | — |
 
-千问 wan3.0 提交 body：`input.prompt`（≤2 万字符，可用「图1」指代素材）+
-`input.media[]{type, url}`；`parameters`：`resolution`（480P/720P/1080P，
-默认 1080P）、`ratio`（adaptive/16:9/…）、`duration`（2–30s，`-1` 智能）、
-**`audio` 默认 true**、`prompt_extend` 默认 true。usage 报秒数/fps/分辨率，
-无 token（字段 `video_count`(=1) / `duration` / `fps` / `SR` / `ratio`）。**创建 → 轮询 → 取结果**
-【实测 2026-08-29，Joycai 用户账号】跑通；失败态与取消分支未走到。
+千问 Wan 3.0 当前字段、编辑／延长与 Token Plan 上传见 [§2.2](#wan3-video)（FACT-WAN3-VIDEO-001–004）。历史【实测 2026-08-29，Joycai 用户账号】仅跑通成功链路；当时未验证失败态或取消，不因此刷新历史证据日期。
 
 火山方舟 Seedance：订阅套餐 base 上 `/contents/generations/tasks` 对 `doubao-seedance-1-0-pro-250528`、`-1.0-pro`、`-2.0`、
 `-1-0-lite-t2v-250428` 全回 `404 UnsupportedModel`【实测 2026-09-18】——要按量 key，协议形状本库未覆盖。
@@ -179,6 +174,40 @@ MiniMax H3 当前契约与实测见 [§2.1](#minimax-h3-v2)（FACT-MINIMAX-VIDEO
 - 抽查首帧/中间帧/尾帧：首尾人物姿态对应两张输入，中间出现转身过渡。仅三个采样帧，不能保证整段动作一致性或音频质量。
 - 按当日标价估算 **¥2.00**（4×0.50，2 张图在免费5张内）；**实际扣费未核实**。未测其他型号、参考模式、取消、webhook、Context-IR 与再生成；待核实项见 OQ-041。
 
+<a id="wan3-video"></a>
+### 2.2 Wan 3.0：视频编辑、延长与 Token Plan 文件 URL
+
+**FACT-WAN3-VIDEO-001 — 操作由素材类型和提示词表达。** 📄【文档 2026-11-19】[Wan 3.0 API](https://help.aliyun.com/zh/model-studio/wan3-video-generation-api-reference)、[使用指南](https://help.aliyun.com/zh/model-studio/wan3-video-generation-guide)。目标 `wan3.0-video`；`input.media[]` 使用 `{type,url}`，编辑源视频也是 `reference_video`。源视频作为第一段参考视频供提示词中的“视频1”指代，编辑／延长意图写入 prompt；不要将客户端的 `videoTask`、`sourceVideo`、`extendDirection` 等状态字段当成官方 wire 参数。编辑／延长建议 `ratio:adaptive,duration:-1`；`adaptive` 是默认而非必须锁定。
+
+- `resolution`: 480P／720P／1080P；`ratio` 含 adaptive、21:9 等；固定时长 2–30 秒，有参考视频时输入＋输出不超过 30 秒，`-1` 为智能时长。`audio` 默认 true，`watermark` 默认 false。
+- 首尾帧与参考素材互斥，单尾帧不能独立提交。参考图片／视频／音频上限分别为 10／5／5，总素材最多 20 项。图片 240–8000 px、比例不超过 8:1、≤20 MB，PNG 不接受透明通道；视频每段 1–15 秒、合计≤15秒、240–4096 px、≥16 fps、≤100 MB；音频合计≤15秒、单文件≤15 MB。具体组合按 API 核对。
+- 文档还支持 file／link，但不把本次视频编辑样本当作其验证；它们的输入和改写约束需另查。
+- **声音开关控制产物音轨，当前文档明确开关同价**；不能沿用旧“audio=true 会额外加价”的判断。当前参数契约与旧结论分开，见 [结论历史](../../llm-api-integration/references/conclusion-history.md#hist-wan3-video-001)。
+
+**FACT-WAN3-VIDEO-002 — 区分两种上传资源，套餐不能靠换 Key 推断可用性。** ✅／❌【实测 2026-11-19，Joycai 用户账号，北京，`wan3.0-video`；编辑接受并成功 1 次，另有临时 OSS 提交拒绝 1 次】。官方 [Token Plan 视频入口](https://help.aliyun.com/zh/model-studio/token-plan-video-generation) 给出原生 video-synthesis／tasks 端点；这不同于文本生成的 compatible／Anthropic 端点。将 Skill／Slash Command 当作调用原生媒体接口的接入手段，不当作另一种视频 wire 协议。可复核报文见 [脱敏证据](wan3-token-plan-evidence.json)。
+
+| 步骤／路径 | 本次凭据 | 观测与边界 |
+| --- | --- | --- |
+| 普通 `dashscope.aliyuncs.com/api/v1/uploads` 获取 policy，再签名上传 OSS | 普通 API Key 获取 policy；存储 POST 不带 API Key | 均 HTTP 200，但后续套餐提交 `oss://` 返回 HTTP 400 `BadRequest.ResourceNotExist`，素材 404；未返回 task_id |
+| 套餐 `token-plan.cn-beijing.maas.aliyuncs.com/api/v1/uploads` | Plan Key | HTTP 404；Plan Key 调普通上传接口为 401 InvalidApiKey；只证明这些请求失败 |
+| 普通 `dashscope.aliyuncs.com/api/v1/files` 文件上传与元数据查询 | 普通 API Key | 均 200；下载 URL 无鉴权 Range 读取 206 |
+| 套餐域名 `/api/v1/services/aigc/video-generation/video-synthesis` 与 `/api/v1/tasks/{task_id}` | Plan Key（Bearer） | 使用 files 的下载 URL，提交 200 → PENDING／RUNNING／SUCCEEDED → 结果成功下载 |
+
+文件管理的 URL 与临时上传的 `oss://dashscope-instant/...` 不是同一种引用。后者需 OSS 解析头且受模型／主账号约束，见 [临时上传文档](https://help.aliyun.com/zh/model-studio/get-temporary-file-url/)。本次两把 Key 的主账号归属未独立核实，不能推断所有同账号组合都无法解析临时 OSS，也不能宣称任意跨账号 files 共享可用。切勿自动将套餐生成改走普通按量付费 Key。
+
+**FACT-WAN3-VIDEO-003 — files URL 刷新与内容去重。** 📄【文档 2026-11-19】[上传文件](https://help.aliyun.com/zh/model-studio/upload-file-api)、[文件管理](https://help.aliyun.com/zh/model-studio/get-file-api)；✅【同日实测】一次视频上传／查询成功，App 新代码连续两次只读复用成功（硬性禁止 POST，含一次查询 429 后恢复）。
+
+- 普通 Key：`POST /api/v1/files`，multipart 字段 **files**（不是临时 OSS 的 file），本次 `purpose=file-extract`；从 `data.uploaded_files[].file_id` 取 ID，检查 `failed_uploads`。原生 files 文档主要兼容历史场景，官方另推荐 OpenAI-compatible File；本次未验证替换接口，不能直接视为等价。
+- `GET /api/v1/files?page_no=1&page_size=100` 分页列举，`data.total/files`；`GET /api/v1/files/{file_id}` 刷新元数据／签名 URL；`DELETE /api/v1/files/{file_id}` 为官方删除接口（本轮未调用删除）。文件管理文档范围为北京；不能照搬临时上传的北京／新加坡支持范围。
+- 文档 MD5 示例为十六进制，本账号实际返回 **Base64 编码的 MD5 摘要**，不是另一种哈希算法。内容比较需兼容二者并复核 size；只比较文件名会误判，直接拿本地 hex 和远端 Base64 字符串比较会重复上传。MD5＋大小是此 API 的复用判据，不是抵御恶意碰撞的强完整性证明。
+- 本次返回的是带签名的 HTTP URL，约 24 小时有效；同一 URL 改为 HTTPS 的 Range 读取也成功，但不泛化成“任意签名 URL 可改写”。推理请求传返回 URL，**不附 OSS 解析头**；下载不附 API Key。签名 URL 不入共享日志或长期缓存，复用前重新查询。
+- 【实现】Joycai App PR #421：同上传端点／凭据作用域串行查询和上传；匹配候选后按 ID 重新核对内容，404／内容变化跳过，列表失败不盲目上传。只读 GET 的 429 有限退避／可取消；上传 POST 不自动重试。不要将本地重试次数当成厂商限额；进程内去重不保证跨设备原子性。
+- 文件资源与下载签名的有效期不同，不能套用临时 OSS 的 48 小时自动清理。保留以复用，异步任务读完前不删除；文件管理／保留政策由产品明确决定，不能承诺永久保存。上传支持≤150 MB（file-extract）不覆盖 Wan 更严格的输入限制。
+
+**FACT-WAN3-VIDEO-004 — duration 是输入＋输出，不能重复记为输出。** 📄 API usage 定义＋✅【实测 2026-11-19，1 个成功编辑任务】返回 `input_video_duration:5.0,output_video_duration:5.0,duration:10.0,SR:720,fps:30,ratio:16:9`。协议应保留输入／输出秒数与 SR；旧响应若只有 duration，需标记回退来源，不能在有输入时既当总量又当输出相加。实扣未核对，不能从字段之和推导套餐金额，归一化结算见 [核算规则](../../ai-usage-accounting/references/pricing-rules.md)。
+
+本次参数 `audio:true,resolution:720P,ratio:adaptive,duration:-1`，提示词要求保留画面并修改环境音。约 182 秒完成；下载完整解码为 H.264 1280×720／30 fps、AAC 44.1 kHz 双声道、约 5.038 秒。抽查五帧主场景相符；**未听审音效，也不保证逐像素画面不变**。容器时长不替代 API 报告的 5 秒输出量。延长方向、多源视频、其他账号／地域、远端取消、长期 URL 刷新和删除均未由该单样本验证。
+
 <a id="gemini-omni-12-flash"></a>
 ### Google Omni 1.2 Flash（Interactions API）
 
@@ -210,8 +239,7 @@ MiniMax H3 当前契约与实测见 [§2.1](#minimax-h3-v2)（FACT-MINIMAX-VIDEO
 5. **取消要分两层语义。** 本地放弃轮询 ≠ 上游停止计费。有取消端点的
    （MiniMax）作为可选能力接上：用户取消时先试上游取消（仅排队态有效），
    失败时明确告知上游仍可能继续执行，再停止本地轮询；没有取消端点的家，UI 文案别承诺"已取消"。
-6. **计费相关的默认值显式下发。** `audio: true`（千问）、`n: 4`（wan 图片，
-   见 [image-generation](image-generation.md)）这类服务端默认直接乘在账单上——不吃默认，全部显式发。
+6. **显式控制产物开关与数量。** Wan 3.0 的 `audio` 控制音轨，当前文档为声音开关同价（FACT-WAN3-VIDEO-001）；图片 `n` 默认值按具体型号核对，见 [image-generation](image-generation.md)。不要因字段有默认值就推断它是独立加价项。
 7. **必填参数由模型能力表声明。** MiniMax H3 缺 resolution/duration 的 400 为历史观测；当前各型号按 §2.1 校验并显式发送，adapter 不猜测服务端默认。
 8. **usage 多种计量并存时先辨明是否独立收费**，只相加独立计费项；MiniMax H3 视频 token 是折算展示，不与秒数重复收费（FACT-MINIMAX-VIDEO-004）。例外是**上游直接报钱**的面（[image-generation](image-generation.md) §7 的 `cost_in_usd_ticks`）：报价含全部（含参考图），替换不叠加。
    xAI 视频面也报它，但**只在 done 的轮询回包里**【实测 2026-09-22】——提交时按请求的秒数先记一行，终态再用报价改写；

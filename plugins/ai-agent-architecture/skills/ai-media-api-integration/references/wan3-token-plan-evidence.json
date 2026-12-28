@@ -1,0 +1,135 @@
+{
+  "observed_on": "2026-11-19",
+  "platform": "Alibaba Cloud Token Plan, Beijing, user account",
+  "scope": {
+    "accepted_video_edit_tasks": 1,
+    "rejected_temporary_oss_submissions": 1,
+    "new_paid_tasks_during_knowledge_update": 0,
+    "billing_reconciled": false,
+    "key_primary_account_relationship_verified": false
+  },
+  "sources": {
+    "app_commit": "https://github.com/Joycai/Joycai-Image-Ai-Toolkits/commit/d9e583cd3394dce319153150bc97f0ff6bb0124f",
+    "app_pr": "https://github.com/Joycai/Joycai-Image-Ai-Toolkits/pull/421"
+  },
+  "upload": {
+    "endpoint": "https://dashscope.aliyuncs.com/api/v1/files",
+    "credential_role": "ordinary API key (redacted)",
+    "method": "POST",
+    "multipart": {
+      "files": "[user-supplied MP4 bytes omitted]",
+      "purpose": "file-extract"
+    },
+    "http_status": 200,
+    "file_id": "[redacted]",
+    "metadata_http_status": 200,
+    "metadata_md5_encoding": "base64",
+    "download_url": "[signed URL omitted]",
+    "url_scheme_observed": "http",
+    "unauthenticated_range_http_status": 206,
+    "https_variant_range_http_status": 206,
+    "observed_signature_validity_hours": 24
+  },
+  "submit": {
+    "endpoint": "https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+    "credential_role": "Plan key (redacted)",
+    "headers": {
+      "X-DashScope-Async": "enable",
+      "Content-Type": "application/json"
+    },
+    "oss_resolve_header_sent": false,
+    "body": {
+      "model": "wan3.0-video",
+      "input": {
+        "prompt": "[redacted]",
+        "media": [
+          {
+            "type": "reference_video",
+            "url": "[files metadata signed URL omitted]"
+          }
+        ]
+      },
+      "parameters": {
+        "audio": true,
+        "resolution": "720P",
+        "ratio": "adaptive",
+        "duration": -1
+      }
+    },
+    "http_status": 200,
+    "response": {
+      "output": {
+        "task_id": "[task-1]",
+        "task_status": "PENDING"
+      },
+      "request_id": "[request-1]"
+    }
+  },
+  "poll": {
+    "endpoint": "https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1/tasks/{task_id}",
+    "credential_role": "Plan key (redacted)",
+    "http_status": 200,
+    "output": {
+      "task_id": "[task-1]",
+      "task_status": "SUCCEEDED"
+    },
+    "video_url": "[signed result URL omitted]",
+    "usage": {
+      "video_count": 1,
+      "duration": 10.0,
+      "SR": 720,
+      "output_video_duration": 5.0,
+      "input_video_duration": 5.0,
+      "fps": 30,
+      "ratio": "16:9"
+    },
+    "approx_elapsed_seconds": 182
+  },
+  "artifact": {
+    "full_decode": "passed",
+    "video_codec": "h264",
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "audio_codec": "aac",
+    "audio_sample_rate_hz": 44100,
+    "audio_channels": 2,
+    "container_seconds": 5.038005,
+    "visual_review": "five sampled frames preserve the main scene; no pixel-identical guarantee",
+    "audio_review": "audio stream is present and non-silent; sound quality was not audited"
+  },
+  "failed_temporary_path": {
+    "policy_and_storage_http_status": [
+      200,
+      200
+    ],
+    "plan_video_submit_http_status": 400,
+    "code": "BadRequest.ResourceNotExist",
+    "message": "[temporary OSS object path redacted] not found or inaccessible: resource not found, status: 404",
+    "request_id": "[request-2]",
+    "task_id_returned": false,
+    "plan_host_uploads_get_http_status": 404,
+    "ordinary_host_uploads_with_plan_key_http_status": 401,
+    "ordinary_host_error_code": "InvalidApiKey",
+    "direct_temporary_object_https_get_http_status": 403
+  },
+  "app_read_only_reuse": {
+    "successful_calls": 2,
+    "total_get_requests": 5,
+    "post_requests": 0,
+    "one_get_rate_limit_http_status": 429,
+    "result": "recovered and returned refreshed metadata URLs; fixture strictly blocked POST"
+  },
+  "not_verified": [
+    "remote cancellation",
+    "failed/canceled async terminal bodies",
+    "extension directions",
+    "multiple source media",
+    "other accounts/regions",
+    "direct files use with Plan key",
+    "deletion",
+    "long-term URL refresh",
+    "account debits",
+    "sound-effect quality"
+  ]
+}

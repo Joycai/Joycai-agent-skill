@@ -175,3 +175,7 @@ OrcaRouter Messages 上 Sonnet/Opus 4.6 在 adaptive+low、反向提示下，具
 ## HIST-SEEDREAM50-GEN-001
 
 旧结论：Flash 流式能力仍未知；普通生图选比例必须只查预设像素表；水印示例全部为 false。2026-11-03 官方 API 已明确 Pro / Flash 均不支持流式，尺寸映射仅常见参考值，当前教程有 watermark:true。分别改为按能力省略字段、校验面积与比例、按产品选择水印。旧套餐模型别名／400 观测保留其日期和渠道，不外推当前按量。来源与当前事实见 [FACT-SEEDREAM50-GEN-001](../../ai-media-api-integration/references/image-generation.md#seedream50-generation)。无新增 API 实测。
+
+## HIST-WAN3-VIDEO-001
+
+旧正文／媒体矩阵称 Wan 3.0 的 audio=true 会额外增加账单，并将它列为“默认值直接乘在账单上”的示例（旧记录来源待补）。2026-11-19 核对当前官方 API，声音开关同价；同日 Token Plan 编辑成功样本只返回视频 usage，未核对账户实扣，不能把它当作额外收费证据。当前正文与来源见 [FACT-WAN3-VIDEO-001／004](../../ai-media-api-integration/references/video-generation.md#wan3-video)。本条归档旧判断，不追溯改写旧账单或推断其他 Wan 型号价格。
