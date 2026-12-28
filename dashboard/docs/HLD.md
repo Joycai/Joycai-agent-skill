@@ -226,15 +226,15 @@ sequenceDiagram
 
 ### 6.1 已落地的调用链
 
-支持 Chat Completions 流式线路和 [本机代理](#64-本机代理和图片入库)。下文先说明 API 渠道。每个渠道绑定一个完整请求地址和一个凭据引用，按独立渠道表示不同区域或部署。一个渠道可配置多个模型。设置页面见 [桌面](providers.png) 和 [窄屏](providers-mobile.png)，使用步骤见 [README](../README.md#配置-ai-助手)。
+支持 Chat Completions / Responses / Gemini 流式线路和 [本机代理](#64-本机代理和图片入库)。下文先说明 API 渠道。每个渠道绑定一个完整请求地址和一个凭据引用，按独立渠道表示不同区域或部署。一个渠道可配置多个模型。设置页面见 [桌面](providers.png) 和 [窄屏](providers-mobile.png)，使用步骤见 [README](../README.md#配置-ai-助手)。
 
 | 组件 | 负责内容 |
 | --- | --- |
 | [设置](../app/settings.tsx) 与 [供应商存储](../server/providers.ts) | `provider_routes` 保存渠道、稳定线路 ID、协议、端点与钥匙串引用或受限环境变量名。`models` 保存模型身份、参数、配置版本、验证时间和默认选项。检测固定线路与上游型号，通过两轮随机校验码测试工具调用和回传，配置版本一致才记为已验证 |
-| [协议适配器](../server/chat.ts) | 服务端 Bearer 请求，回环可免鉴权。严格处理流式调用分片、同路线上下轮所需的不透明字段、业务错误、用量白名单和终止帧。禁止跳转和不完整工具历史 |
-| [运行时](../server/agent.ts) 与 [工具](../server/tools.ts) | 发送前重新只读检查实例、版本、指纹和活动样本。只给模型本轮序号，标题截取前 200 个字符。读取原备注需每次单独授权，最多读取前 1000 个字符。禁止原图和生成 prompt。工具只在内存暂存建议，非法调用、中断或超限丢弃整轮建议 |
-| [服务入口](../app/api/sync/route.ts) 与 [助手面板](../app/assistant.tsx) | 复用同源会话和 `POST /api/sync`。操作 `providers` 管理配置及检测，`agent` 通过 SSE 返回 vision、round、text、tool、result、usage、observations、matches、proposal、done 或 error，`cancelRun` 停止或拒绝，`approve` 只认服务端存档的差异 |
-| [同步服务](../server/sync.ts) | 批准时再次核对范围和项目。SQLite 条件更新保证一次批准只有一个请求能取得写入权，runId 同时用作 operation_id。随后复用人工编辑的指纹校验、备份、写入与重建路径，失败时通过 operations 和磁盘记录核对结果 |
+| [协议适配器](../server/providers/protocols/registry.ts) | 服务端 Bearer 请求，回环可免鉴权。严格处理流式调用分片、同路线上下轮所需的不透明字段、业务错误、用量白名单和终止帧。禁止跳转和不完整工具历史 |
+| [运行时](../server/agent/orchestrator.ts) 与 [工具](../server/agent/tools/registry.ts) | 发送前重新只读检查实例、版本、指纹和活动样本。只给模型本轮序号，标题截取前 200 个字符。读取原备注需每次单独授权，最多读取前 1000 个字符。禁止原图和生成 prompt。工具只在内存暂存建议，非法调用、中断或超限丢弃整轮建议 |
+| [服务入口](../app/api/agent/route.ts) 与 [助手面板](../app/assistant.tsx) | 复用同源会话和 `/api/agent`（及 `/api/providers`、`/api/sync` 兼容转发层）。`providers` 管理配置及检测，`agent` 通过 SSE 返回 vision、round、text、tool、result、usage、observations、matches、proposal、done 或 error，`cancelRun` 停止或拒绝，`approve` 只认服务端存档的差异 |
+| [同步服务](../server/project/sync.ts) | 批准时再次核对范围和项目。SQLite 条件更新保证一次批准只有一个请求能取得写入权，runId 同时用作 operation_id。随后复用人工编辑的指纹校验、备份、写入与重建路径，失败时通过 operations 和磁盘记录核对结果 |
 
 **会话隔离**　`agent_runs` 每次运行一行，关联项目实例、会话、模型、上下文摘要、问答、工具调用标识、脱敏用量和可选提案。只有同一会话、模型、接收地址、验证时间、项目指纹、有序目标集、视觉授权与检测时间、备注授权完全一致，才会重建最多三轮简短文本上下文。工具消息和推理载体仅在本次运行内原样配对。新对话和页面重开不恢复旧上下文。未提供跨重启会话浏览与删除界面。
 
@@ -254,7 +254,7 @@ sequenceDiagram
 
 ### 6.3 可续跑的批量视觉任务
 
-[批量面板](../app/batch-panel.tsx) 通过同源 `POST /api/sync` 的 `action=batch` 调用[本机任务服务](../server/batch.ts)。[请求与返回类型](../app/batch.ts) 覆盖 start、status、pause、resume、discard 和 report。执行由常驻 Node 进程持有独立 SQLite 连接。面板在运行期间每秒读取一次摘要，关闭后停止轮询。此实现依赖本机长驻进程和持久文件系统。
+[批量面板](../app/batch-panel.tsx) 通过同源 `POST /api/batch` 调用[本机任务服务](../server/batch.ts)。[请求与返回类型](../shared/batch.ts) 覆盖 start、status、pause、resume、discard 和 report。执行由常驻 Node 进程持有独立 SQLite 连接。面板在运行期间每秒读取一次摘要，关闭后停止轮询。此实现依赖本机长驻进程和持久文件系统。
 
 1. **冻结范围**　一个项目实例同时保留一项任务，最多 10,000 个不重复样本 ID。开始和续跑均须授权。只读 inspect 优先检查授权图片、必要的保留来源、目录结构和项目记录，缓存失效再枚举项目。服务核对项目身份、修订、指纹、活动范围和两项模型验证记录。每批复核登记文件和 meta 的文件标记、SQLite 记录、缩略图的来源与字节摘要、接收方配置。范围外的图片变化由同步轮询和审批时的项目级检查发现。
 2. **复用结果**　缓存上下文对处理版本、模型 ID、配置版本、端点、上游型号、任务类型与去除首尾空白的要求取摘要。再按项目实例和源文件 SHA-256 查表。未命中图片按内容分组，按首次出现顺序每批 1 至 8 张串行发送。进度按样本计数，同内容的额外样本计入复用。普通对话依赖跨图关系，不参与这套独立逐图缓存。
@@ -267,8 +267,8 @@ sequenceDiagram
 ### 6.4 本机代理和图片入库
 
 - **入口和凭据**　`localStatus` 仅检查可执行文件并返回身份摘要，调用时重新核对。通过 `agent` 发送带明确授权的 `local` 请求，与远程模型参数互斥。CLI 由服务端固定选择，通过环境变量白名单传递登录所需的本机目录等信息。浏览器无法指定程序路径、参数、工作目录或环境变量。可用性检查不调用模型。
-- **执行**　[本机适配器](../server/local-cli.ts) 在独立临时目录中使用无 shell 的 spawn。Codex exec 使用 stdin 和 --image，临时会话禁用网页搜索和子代理。整理使用 read-only，生成和修改使用 workspace-write。agy 使用 --print、--sandbox、--no-server 和固定参数，从临时文件读取请求。授权图片以顺序编号或 source.png 命名，不传项目根路径。CLI 拥有自身工具与账号权限，隔离程度取决于本机 CLI 实现和配置。单次调用上限 10 分钟，沿用助手的并发、断流、停止与审计机制，无自动重放。
-- **整理**　[本机运行逻辑](../server/local-agent.ts) 按授权组装有界文本和可选缩略图。只重建同一版本、代理、模式、权限和目标集的最近三轮文本。解析最终 JSON 答复，将筛选和标注请求送回同一工具注册表校验。任一非法操作导致本轮失败，变更仍需审批。
+- **执行**　[本机适配器](../server/agent/local/engines/registry.ts) 在独立临时目录中使用无 shell 的 spawn。Codex exec 使用 stdin 和 --image，临时会话禁用网页搜索和子代理。整理使用 read-only，生成和修改使用 workspace-write。agy 使用 --print、--sandbox、--no-server 和固定参数，从临时文件读取请求。授权图片以顺序编号或 source.png 命名，不传项目根路径。CLI 拥有自身工具与账号权限，隔离程度取决于本机 CLI 实现和配置。单次调用上限 10 分钟，沿用助手的并发、断流、停止与审计机制，无自动重放。
+- **整理**　[本机运行逻辑](../server/agent/local/runner.ts) 按授权组装有界文本和可选缩略图。只重建同一版本、代理、模式、权限和目标集的最近三轮文本。解析最终 JSON 答复，将筛选和标注请求送回同一工具注册表校验。任一非法操作导致本轮失败，变更仍需审批。
 - **图像**　生成使用零样本，改图使用一张经过指纹校验的原尺寸静态图，不附带历史和项目备注。Codex 的 --image 指向临时副本的绝对路径。优先读取工作区固定文件 result.png。agy 1.6 也会把 JPEG 留在原生会话目录，此时从 CLI 的 JSON 信封验证 SUCCESS 和 conversation_id，仅在本轮新建的 `~/.gemini/antigravity-cli/brain/<UUID>/` 顶层读取新图片。内置 image-generator 可能尝试多次，存在多个候选时只允许用最终答复末行的完整文件名在已枚举的候选中精确选择。忽略模型正文中的路径和 URL。拒绝链接、非普通文件、动画、超限或无法解码的内容。重新编码为 PNG，预览和导入使用相同字节。单进程最多暂存 96 MiB，有效期 10 分钟。浏览器用同源会话、项目、线程、运行 ID 和提案摘要读取预览。取消、过期、审批或服务重启后释放。待确认图片不写入 SQLite。
 - **批准**　审批摘要绑定来源、任务类型、指令摘要、结果 SHA-256、项目指纹和修订。通过版本校验和 SQLite 单次审批后，内部调用 Skill 的 `meta-init --scan-json` 携带可信 artwork。Python 在 dashboard.lock 内再次核对基线，在 .studio 暂存并将完整任务目录一次性移动至 tasks/ai-<runId>。task.json 登记 CLI、用户指令、原图关系和输出，原文件不变。正常扫描合并 meta，增量更新 SQLite，再排队重建静态页。若任务已发布而索引未完成，重新同步即可发现任务。图片入库不进入标注撤销栈。
 

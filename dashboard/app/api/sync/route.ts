@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server'
+import { verifyJsonOrigin } from '../../../server/http/guard'
 import { GET as agentGet, POST as agentPost } from '../agent/route'
 import { POST as batchPost } from '../batch/route'
 import { GET as projectsGet, POST as projectsPost } from '../projects/route'
@@ -23,10 +24,13 @@ export async function POST(req: NextRequest) {
   if (contentType.startsWith('multipart/form-data')) {
     return uploadsPost(req)
   }
+  if (!verifyJsonOrigin(req)) return new Response(null, { status: 403 })
   const cloned = req.clone()
   let action = ''
   try {
-    const data = JSON.parse(await cloned.text())
+    const raw = await cloned.text()
+    if (raw.length > 8_000_000) return new Response(null, { status: 413 })
+    const data = JSON.parse(raw)
     if (typeof data?.action === 'string') action = data.action
   } catch {
     return projectsPost(req)
