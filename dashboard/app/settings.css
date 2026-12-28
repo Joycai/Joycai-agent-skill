@@ -1,0 +1,186 @@
+dialog.llm-settings {
+  width: min(610px, 93vw);
+  overflow-wrap: anywhere;
+}
+.llm-head {
+  position: sticky;
+  top: 0;
+  background: white;
+  border-bottom: 1px solid var(--rule);
+  padding: 18px 23px;
+}
+.llm-head h2 {
+  outline: none;
+}
+.llm-settings fieldset {
+  margin: 0;
+  border: none;
+  padding: 20px 24px 24px;
+  min-width: 0;
+}
+.llm-settings form {
+  margin: 0;
+}
+.llm-settings form small {
+  margin: 5px 0;
+}
+.llm-settings form .primary {
+  margin-top: 14px;
+  width: 100%;
+  height: 39px;
+}
+.llm-settings p,
+.llm-intro {
+  font-size: 13px;
+  line-height: 1.75;
+  color: #656878;
+}
+.llm-settings p + p {
+  margin-top: 10px;
+}
+.llm-settings .llm-info,
+.llm-settings .llm-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  margin-bottom: 17px;
+  background: var(--soft);
+  color: #53576a;
+  font-size: 13px;
+}
+.llm-settings .llm-warn {
+  background: #fff8e9;
+  color: #90610e;
+  margin-bottom: 2px;
+}
+.llm-info small {
+  margin: 2px 0 0;
+}
+.llm-info svg,
+.llm-add {
+  color: var(--violet);
+}
+.llm-channel {
+  margin-top: 15px;
+  padding: 16px 16px 0;
+  border: 1px solid #e1e2ec;
+  border-radius: 13px;
+}
+.llm-mark {
+  display: grid;
+  place-items: center;
+  background: var(--lilac);
+  color: var(--violet);
+  border-radius: 10px;
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+.llm-endpoint {
+  margin: 10px 0 14px;
+  background: var(--soft);
+  padding: 8px 10px;
+  border-radius: 7px;
+  color: #626778;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+}
+.llm-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 0;
+  font-size: 13px;
+  border-top: 1px solid var(--rule);
+}
+.llm-default {
+  margin-left: 8px;
+  color: var(--violet);
+  background: var(--lilac);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.llm-model small {
+  margin-top: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.llm-model small svg {
+  flex: none;
+}
+.llm-verified {
+  color: #128360;
+}
+.llm-model .actions {
+  gap: 6px;
+}
+.llm-model .btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.llm-add {
+  width: 100%;
+  height: 44px;
+  border-top: 1px solid var(--rule);
+  font-weight: 550;
+  font-size: 13px;
+}
+.llm-add:hover {
+  color: #4b26bb;
+}
+.llm-confirm {
+  margin-top: 22px;
+  justify-content: flex-end;
+}
+.llm-settings .btn.llm-remove {
+  color: white;
+  border-color: #c83442;
+  background: #c83442;
+}
+.llm-settings .btn.llm-remove:hover:not(:disabled) {
+  background: #b32431;
+}
+.llm-settings > [role='status'],
+.llm-settings > [role='alert'] {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 24px;
+  font-size: 13px;
+  background: var(--soft);
+  color: var(--violet);
+}
+.llm-settings > [role='alert'] {
+  color: #b22738;
+  background: #fff2f3;
+}
+.llm-settings [role='status'] .btn {
+  margin-left: auto;
+}
+@media (max-width: 640px) {
+  .llm-head,
+  .llm-settings fieldset {
+    padding: 15px;
+  }
+  .llm-channel {
+    padding: 12px 12px 0;
+  }
+  .llm-model {
+    display: block;
+  }
+  .llm-model .actions {
+    margin-top: 10px;
+    flex-wrap: wrap;
+  }
+  .llm-model .btn {
+    margin-right: 2px;
+  }
+}

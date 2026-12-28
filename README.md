@@ -81,6 +81,8 @@ claude plugin update ai-agent-architecture@joycai-agent-skill
 | `reference-image-studio` | `reference-image-cosplay-photo` | 按服装设计图或角色原画生成真人 cosplay 照片，可选模特面部参考、场景与天气材质 |
 | `sakura-translator` | `sakura-jp-zh` | 调用本地或远程 SakuraLLM（OpenAI 兼容接口）进行日文到简体中文翻译，支持术语表（GPT 字典）、按 `n_ctx` 分块、上下文衔接与退化重试 |
 
+独立的 [Framebase 工作台](dashboard/README.md) 可连接本机项目，通过共享元数据同步分类、采用状态与备注。
+
 参考图插件的调用方式与工作区初始化说明见 [reference-image-studio](plugins/reference-image-studio/README.md)。
 
 ## 目录与维护
@@ -98,7 +100,7 @@ scripts/sync-plugin-manifests.ps1    同步与检查双平台清单
 
 新增 skill 放进对应插件的 `skills/<skill>/`。新增独立插件时，先添加 Claude 插件清单与市场条目，再生成 Codex 清单。Codex 市场的 `source.path` 相对仓库根目录，而非 `.agents/plugins/` 目录。不要手改生成的 JSON。
 
-插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.1.0、参考图 1.9.1、Sakura 翻译 1.0.0。
+插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.1.0、参考图 1.10.0、Sakura 翻译 1.0.0。
 
 需要 PowerShell 7（Windows / macOS / Linux 均可安装）：
 

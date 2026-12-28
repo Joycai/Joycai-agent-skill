@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reference Image Studio · 样本整理清单 v1",
+  "description": "扩展字段可保留。分类引用、样本路径及 ID 的唯一性和真实目录边界另由写入器校验。",
+  "type": "object",
+  "required": ["schema_version", "project_id", "revision", "categories", "samples"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "project_id": { "$ref": "#/$defs/name" },
+    "revision": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "last_operation_id": { "$ref": "#/$defs/name" },
+    "last_operation_sha256": { "$ref": "#/$defs/sha256" },
+    "categories": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/name", "not": { "const": "未分类" } }
+    },
+    "samples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "title", "category", "decision", "note"],
+        "properties": {
+          "sample_id": { "$ref": "#/$defs/name", "description": "旧草案可缺省，首次调和时自动分配。" },
+          "path": { "$ref": "#/$defs/name", "description": "项目根相对 POSIX 路径，禁止越界、空段和保留的输出目录。" },
+          "title": { "type": "string" },
+          "category": { "type": "string" },
+          "decision": { "enum": ["pending", "accepted", "rejected"] },
+          "note": { "type": "string" },
+          "content_sha256": { "$ref": "#/$defs/sha256" },
+          "review_required": { "type": "boolean" },
+          "tile": false
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "\\S" },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+  }
+}

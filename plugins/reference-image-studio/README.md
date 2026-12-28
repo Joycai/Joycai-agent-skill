@@ -4,6 +4,10 @@
 
 插件包含八个 skill，既可直接出图，也可共用工作区内的可信参考索引。
 
+## 1.10.0 更新
+
+Dashboard 与 [Framebase 工作台](../../dashboard/README.md) 通过项目内的 `.studio/meta.json` 共享样本分类、采用状态和备注。已有项目执行一次 `build` 即可升级，不需要搬移图片。离线页新增“样本库”，可以按分类和采用状态筛选、搜索备注。服装与形态分组仍由 `.studio/categories.json` 独立保存。
+
 ## 1.9.1 更新
 
 移除指定图片时默认直接删除文件，明确要求归档或只隐藏时才保留原图。删除前检查引用，删除后保留任务记录与 prompt。
@@ -126,12 +130,14 @@ skills/
 
 初始化即提供本地 Dashboard：可信参考及限定说明、每次任务的输入/职责/实际传图、模型参数、prompt、输出和检查，以及用户明确保留的结果与来源链。失败尝试保留记录；手工新增但未登记的图片单列，不自动成为标准。
 
-页面支持搜索、模型筛选、原图放大、2–4 张并排对比和复制选择编号。网页勾选仅供挑选，正式保留或更新参考由用户在对话中确认后登记。所有素材留在项目内，无账户、网络服务或 CDN 依赖。
+页面支持搜索、样本分类与采用状态筛选、模型筛选、原图放大、2–4 张并排对比和复制选择编号。网页勾选仅供挑选，正式保留或更新参考由用户在对话中确认后登记。所有素材留在项目内，无账户、网络服务或 CDN 依赖。
 
-除独立训练集外，各创作 skill 在每次产出/失败后更新 task.json 并构建页面，已打开页面刷新即可查看。页面是快照，不实时监控磁盘。已有项目保持原目录，按记录协议接入；未知的历史 prompt 或输入如实留空。完整目录、JSON 和命令见 [记录协议](skills/reference-image-dashboard/references/workspace-contract.md)。
+除独立训练集外，各创作 skill 在每次产出/失败后更新 task.json 并构建页面，已打开页面刷新即可查看。离线页是快照，不实时监控磁盘。已有项目保持原目录，按记录协议接入；未知的历史 prompt 或输入如实留空。完整目录、JSON 和命令见 [记录协议](skills/reference-image-dashboard/references/workspace-contract.md)。
 
 ```bash
 python3 plugins/reference-image-studio/skills/reference-image-dashboard/scripts/dashboard.py build /path/to/workspace
 ```
+
+用 `inspect <项目目录> --json` 只读查看待同步状态。使用 `meta-apply` 修改分类、采用状态或备注后再执行 `build`，已打开的离线页面需刷新。命令和冲突处理见 [样本整理记录协议](skills/reference-image-dashboard/references/workspace-contract.md#样本整理记录)。样本的“已采用”仅用于挑选，可信参考、明确保留和归档记录仍按原流程维护。
 
 要求移除图片或清理指定试稿时，Dashboard 技能默认检查引用并直接删除图片文件，保留任务履历和 prompt，在“已删除”栏显示记录。明确要求归档或只隐藏时才原位保留图片，可从“已归档”恢复。见 [清理与归档流程](skills/reference-image-dashboard/references/cleanup-and-archive.md)。
