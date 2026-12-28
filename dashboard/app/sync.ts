@@ -78,12 +78,29 @@ export class SyncRepairableError extends Error {
     this.folder = info.folder
   }
 }
+const AGENT_ACTIONS = new Set([
+  'localStatus',
+  'localModels',
+  'agent',
+  'cancelRun',
+  'executePlan',
+  'approve',
+])
+
+function endpointForAction(action: string): string {
+  if (action === 'discardUpload') return '/api/uploads'
+  if (action === 'batch') return '/api/batch'
+  if (action === 'providers') return '/api/providers'
+  if (AGENT_ACTIONS.has(action)) return '/api/agent'
+  return '/api/projects'
+}
+
 export async function live<T = Snapshot>(
   action: string,
   params: object = {},
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch('/api/sync', {
+  const res = await fetch(endpointForAction(action), {
     signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Framebase': '1' },
@@ -136,7 +153,7 @@ export async function askAgent(
   signal: AbortSignal,
   emit: (e: AgentEvent) => void,
 ) {
-  const response = await fetch('/api/sync', {
+  const response = await fetch('/api/agent', {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json', 'X-Framebase': '1' },
@@ -178,7 +195,7 @@ export async function uploadAttachment(
   form.append('project', projectId)
   form.append('thread', thread)
   form.append('file', file)
-  const res = await fetch('/api/sync', {
+  const res = await fetch('/api/uploads', {
     method: 'POST',
     signal,
     headers: { 'X-Framebase': '1' },
