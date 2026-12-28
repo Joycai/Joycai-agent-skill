@@ -3,10 +3,14 @@ import { writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import type { AgentEvent } from '../shared/agent.ts'
-import { SyncError } from './core/errors.ts'
-import type { toolRegistry } from './tools.ts'
-import { prepareVisionImages } from './vision-images.ts'
+import type { AgentEvent } from '../../../shared/agent.ts'
+import { SyncError } from '../../core/errors.ts'
+import { prepareVisionImages } from '../../vision-images.ts'
+import type {
+  ImageInspectContentBlock,
+  ImageInspectRequest,
+  ToolRegistry,
+} from '../tools/registry.ts'
 
 const MAX_BODY_BYTES = 1024 * 1024
 const DEFAULT_MAX_CALLS = 64
@@ -26,6 +30,9 @@ export type LocalMcpServer = {
   port: number
   calls: { name: string; id: string }[]
   setWorkDir: (dir: string) => void
+  inspectImages: (req: ImageInspectRequest) => Promise<{
+    content: ImageInspectContentBlock[]
+  }>
   close: () => Promise<void>
 }
 
@@ -81,7 +88,7 @@ function rpcError(id: string | number | null, code: number, message: string) {
 export async function startLocalMcpServer(opts: {
   db: DatabaseSync
   projectId: string
-  registry: ReturnType<typeof toolRegistry>
+  registry: ToolRegistry
   signal: AbortSignal
   emit?: (event: AgentEvent) => void
   maxCalls?: number
@@ -117,100 +124,99 @@ export async function startLocalMcpServer(opts: {
     return next
   }
 
+  async function inspectImages(req: ImageInspectRequest): Promise<{
+    content: ImageInspectContentBlock[]
+  }> {
+    if (
+      visionBatches >= maxVisionBatches ||
+      inspectedTotal + req.samples.length > maxInspectedImages
+    ) {
+      throw new SyncError('本次看图批次或总张数已达上限，请缩小范围后重试。')
+    }
+    emit?.({ type: 'vision', stage: 'prepare', count: req.samples.length })
+    const urls = await prepareVisionImages(db, projectId, req.samples, signal)
+    emit?.({ type: 'vision', stage: 'analyze', count: req.samples.length })
+    visionBatches++
+    const batchIndex = visionBatches
+    inspectedTotal += req.samples.length
+
+    const imageBlocks: { type: 'image'; data: string; mimeType: string }[] = []
+    const metaRows: {
+      ref_id: string
+      title: string
+      category: string
+      subcategory?: string
+      file?: string
+    }[] = []
+    for (const [i, url] of urls.entries()) {
+      const base64 = url.split(',')[1]
+      const s = req.samples[i]
+      let file: string | undefined
+      if (workDir) {
+        file = `inspect-b${batchIndex}-${i + 1}.jpg`
+        try {
+          await writeFile(
+            join(workDir, file),
+            Buffer.from(base64, 'base64'),
+            { flag: 'wx', mode: 0o600 },
+          )
+        } catch {
+          file = undefined
+        }
+      }
+      metaRows.push({
+        ref_id: req.refIds[i],
+        title: s.title.slice(0, 200),
+        category: s.category,
+        ...(s.subcategory ? { subcategory: s.subcategory } : {}),
+        ...(file ? { file } : {}),
+      })
+      imageBlocks.push({
+        type: 'image',
+        data: base64,
+        mimeType: 'image/jpeg',
+      })
+    }
+    return {
+      content: [
+        { type: 'text', text: JSON.stringify(metaRows) },
+        ...imageBlocks,
+      ],
+    }
+  }
+
   async function callTool(
     name: string,
     args: Record<string, unknown>,
   ): Promise<{
-    content: Array<
-      | { type: 'text'; text: string }
-      | { type: 'image'; data: string; mimeType: string }
-    >
+    content: ImageInspectContentBlock[]
     isError?: boolean
   }> {
     if (calls.length >= maxCalls) {
       return {
         isError: true,
-        content: [{ type: 'text', text: '工具调用次数已达上限，请直接总结当前结果。' }],
+        content: [
+          { type: 'text', text: '工具调用次数已达上限，请直接总结当前结果。' },
+        ],
       }
     }
     const callId = `mcp-${calls.length + 1}`
     emit?.({ type: 'tool', name, callId })
     try {
-      if (name === 'inspect_images') {
-        registry.execute(name, JSON.stringify(args))
+      const out = await registry.executeAsync(name, JSON.stringify(args))
+      // Support registries created without an injected inspectImages callback.
+      if (name === 'inspect_images' && !out.content) {
         const req = registry.consumeInspect()
-        if (!req) {
-          throw new SyncError('未指定要查看的样本。')
-        }
-        if (
-          visionBatches >= maxVisionBatches ||
-          inspectedTotal + req.samples.length > maxInspectedImages
-        ) {
-          throw new SyncError('本次看图批次或总张数已达上限，请缩小范围后重试。')
-        }
-        emit?.({ type: 'vision', stage: 'prepare', count: req.samples.length })
-        const urls = await prepareVisionImages(
-          db,
-          projectId,
-          req.samples,
-          signal,
-        )
-        emit?.({ type: 'vision', stage: 'analyze', count: req.samples.length })
-        visionBatches++
-        const batchIndex = visionBatches
-        inspectedTotal += req.samples.length
-
-        const imageBlocks: { type: 'image'; data: string; mimeType: string }[] =
-          []
-        const metaRows: {
-          ref_id: string
-          title: string
-          category: string
-          subcategory?: string
-          file?: string
-        }[] = []
-        for (const [i, url] of urls.entries()) {
-          const base64 = url.split(',')[1]
-          const s = req.samples[i]
-          let file: string | undefined
-          if (workDir) {
-            file = `inspect-b${batchIndex}-${i + 1}.jpg`
-            try {
-              await writeFile(
-                join(workDir, file),
-                Buffer.from(base64, 'base64'),
-                { flag: 'wx', mode: 0o600 },
-              )
-            } catch {
-              file = undefined
-            }
-          }
-          metaRows.push({
-            ref_id: req.refIds[i],
-            title: s.title.slice(0, 200),
-            category: s.category,
-            ...(s.subcategory ? { subcategory: s.subcategory } : {}),
-            ...(file ? { file } : {}),
-          })
-          imageBlocks.push({
-            type: 'image',
-            data: base64,
-            mimeType: 'image/jpeg',
-          })
-        }
+        if (!req) throw new SyncError('未指定要查看的样本。')
+        const inspected = await inspectImages(req)
         calls.push({ name, id: callId })
         emit?.({ type: 'result', name, callId })
-        return {
-          content: [
-            { type: 'text', text: JSON.stringify(metaRows) },
-            ...imageBlocks,
-          ],
-        }
+        return inspected
       }
-      const output = registry.execute(name, JSON.stringify(args))
       calls.push({ name, id: callId })
       emit?.({ type: 'result', name, callId })
-      return { content: [{ type: 'text', text: output }] }
+      if (out.content) return { content: out.content }
+      return { content: [{ type: 'text', text: out.text }] }
     } catch (e) {
       calls.push({ name, id: callId })
       emit?.({ type: 'result', name, callId })
@@ -228,7 +234,6 @@ export async function startLocalMcpServer(opts: {
     }
     const hasId = Object.hasOwn(msg, 'id') && msg.id !== undefined
     if (!hasId) {
-      // Notification (e.g. notifications/initialized, notifications/cancelled)
       return undefined
     }
     const id = msg.id ?? null
@@ -251,17 +256,7 @@ export async function startLocalMcpServer(opts: {
       return rpcResult(id, {})
     }
     if (method === 'tools/list') {
-      const tools = registry.definitions.map((d) => ({
-        name: d.function.name,
-        description: d.function.description,
-        inputSchema: d.function.parameters,
-        annotations: {
-          readOnlyHint: true,
-          destructiveHint: false,
-          openWorldHint: false,
-        },
-      }))
-      return rpcResult(id, { tools })
+      return rpcResult(id, { tools: registry.toMcpTools() })
     }
     if (method === 'tools/call') {
       const toolName = params.name
@@ -298,16 +293,8 @@ export async function startLocalMcpServer(opts: {
       res.end()
       return
     }
-    if (req.method === 'GET') {
+    if (req.method === 'GET' || req.method !== 'POST') {
       res.writeHead(405, { Allow: 'POST, DELETE', 'Cache-Control': 'no-store' })
-      res.end()
-      return
-    }
-    if (req.method !== 'POST') {
-      res.writeHead(405, {
-        Allow: 'POST, DELETE',
-        'Cache-Control': 'no-store',
-      })
       res.end()
       return
     }
@@ -389,6 +376,7 @@ export async function startLocalMcpServer(opts: {
     setWorkDir(dir: string) {
       workDir = dir
     },
+    inspectImages,
     close,
   }
 }

@@ -1,4 +1,4 @@
-import type { Media, Sample, Status } from './library'
+import type { Media, Sample, Status } from './library.ts'
 
 export const pageSize = 64
 export type CatalogQuery = {

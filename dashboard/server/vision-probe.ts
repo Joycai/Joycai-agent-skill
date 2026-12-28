@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
-import { chat, ChatError } from './chat.ts'
+import { chat, ChatError } from './providers/protocols/registry.ts'
 import { providerAction, recordVisionProbe, resolveModel } from './providers.ts'
 import { SyncError } from './core/errors.ts'
 

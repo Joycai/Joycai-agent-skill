@@ -1,7 +1,7 @@
 import { visionEdge, visionLimit } from '../shared/agent.ts'
 import type { BatchMode, BatchResult } from '../shared/batch.ts'
 import { states, uncategorized } from '../shared/library.ts'
-import { chat, type ChatRoute } from './chat.ts'
+import { chat, type ChatRoute } from './providers/protocols/registry.ts'
 import { SyncError } from './core/errors.ts'
 
 // Bump when changing the prompt, result semantics or thumbnail preprocessing.

@@ -19,8 +19,8 @@ import { imageFile } from '../../../server/project/media'
 
 import { browse, parseQuery } from '../../../server/storage/browse'
 import { undoMutation } from '../../../server/storage/undo'
-import { listLocalModels, localStatus } from '../../../server/local-cli'
-import { pendingImage } from '../../../server/local-agent'
+import { listLocalModels, localStatus } from '../../../server/agent/local/engines/registry'
+import { pendingImage } from '../../../server/media/backends/local-cli-backend'
 import { fetchProviderModels, providerAction } from '../../../server/providers'
 import { batchAction } from '../../../server/batch'
 import { probeVision } from '../../../server/vision-probe'
@@ -31,7 +31,7 @@ import {
   executePlan,
   probe,
   safeFailure,
-} from '../../../server/agent'
+} from '../../../server/agent/orchestrator'
 import {
   storeUpload,
   getUpload,

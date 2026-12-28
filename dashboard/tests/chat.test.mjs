@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chat, ChatError } from '../server/chat.ts'
+import { chat, ChatError } from '../server/providers/protocols/registry.ts'
 
 const route = {
   endpoint: 'https://example.invalid/v1/chat/completions',

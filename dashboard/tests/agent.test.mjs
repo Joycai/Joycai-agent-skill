@@ -11,8 +11,8 @@ import {
   markVerified,
   recordVisionProbe,
 } from '../server/providers.ts'
-import { runAgent, cancelRun, approve, probe } from '../server/agent.ts'
-import { toolRegistry } from '../server/tools.ts'
+import { runAgent, cancelRun, approve, probe } from '../server/agent/orchestrator.ts'
+import { toolRegistry } from '../server/agent/tools/registry.ts'
 
 const endpoint = 'http://127.0.0.1:1234/v1/chat/completions'
 const model = 'fake'

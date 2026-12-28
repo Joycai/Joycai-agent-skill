@@ -4,7 +4,7 @@ import { access, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setup } from './fixture.mjs'
 import { deleteSamples } from '../server/project/sync.ts'
-import { toolRegistry } from '../server/tools.ts'
+import { toolRegistry } from '../server/agent/tools/registry.ts'
 import { defaultQuery } from '../shared/catalog.ts'
 
 test('toolRegistry propose_delete validates scope and collects deletions', () => {

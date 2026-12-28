@@ -5,13 +5,13 @@ import { join } from 'node:path'
 import { readFile, writeFile, symlink, readdir, stat } from 'node:fs/promises'
 import sharp from 'sharp'
 import { setup, publish } from './fixture.mjs'
-import { approve, cancelRun, executePlan, runAgent } from '../server/agent.ts'
-import { localStatus, listLocalModels } from '../server/local-cli.ts'
+import { approve, cancelRun, executePlan, runAgent } from '../server/agent/orchestrator.ts'
+import { localStatus, listLocalModels } from '../server/agent/local/engines/registry.ts'
 import {
   executeImagePlan,
   pendingImage,
   validateLocal,
-} from '../server/local-agent.ts'
+} from '../server/agent/local/runner.ts'
 import { defaultQuery } from '../shared/catalog.ts'
 
 async function session(t, engine = 'codex') {

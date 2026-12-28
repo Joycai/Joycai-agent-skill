@@ -1,4 +1,4 @@
-import type { Change, Status } from './library'
+import type { Change, Status } from './library.ts'
 
 export const visionLimit = 8
 export const visionEdge = 768

@@ -1,5 +1,5 @@
-import type { Protocol, ReasoningEffort } from './model-presets'
-export type { Protocol, ReasoningEffort } from './model-presets'
+import type { Protocol, ReasoningEffort } from './model-presets.ts'
+export type { Protocol, ReasoningEffort } from './model-presets.ts'
 
 // The browser receives credential references only. A new key is submitted once
 // to the local service and is never part of ProviderState.

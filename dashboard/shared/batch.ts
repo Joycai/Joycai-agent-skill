@@ -1,5 +1,5 @@
-import type { Change, Status } from './library'
-import type { Proposal } from './agent'
+import type { Change, Status } from './library.ts'
+import type { Proposal } from './agent.ts'
 
 export const batchLimit = 10000
 export type BatchMode =
