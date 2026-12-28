@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -529,7 +530,10 @@ def _import_artwork(root, artwork, expected):
         raise ValueError('Missing artwork approval')
     run = str(uuid.UUID(artwork['run']))
     engine, prompt = artwork['engine'], artwork['prompt']
-    if engine not in ('codex', 'agy') or not isinstance(prompt, str) or not 0 < len(prompt) <= 4000:
+    if (not isinstance(engine, str)
+            or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,31}', engine)
+            or not isinstance(prompt, str)
+            or not 0 < len(prompt) <= 4000):
         raise ValueError('Invalid artwork source')
     png = base64.b64decode(artwork['png'], validate=True)
     if (not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png) > 32 * 1024 * 1024

@@ -14,8 +14,8 @@ import {
   getUpload,
   storeUpload,
 } from '../server/uploads.ts'
-import { toolRegistry } from '../server/tools.ts'
-import { approve, runAgent } from '../server/agent.ts'
+import { toolRegistry } from '../server/agent/tools/registry.ts'
+import { approve, runAgent } from '../server/agent/orchestrator.ts'
 import {
   markVerified,
   providerAction,

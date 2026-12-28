@@ -7,7 +7,7 @@ import sharp from 'sharp'
 import { setup, invoke, publish } from './fixture.mjs'
 import { connect } from '../server/storage/db.ts'
 import { batchAction } from '../server/batch.ts'
-import { approve } from '../server/agent.ts'
+import { approve } from '../server/agent/orchestrator.ts'
 import {
   providerAction,
   markVerified,

@@ -1,4 +1,4 @@
-import { chat, type ChatRoute } from './chat.ts'
+import { chat, type ChatRoute } from './providers/protocols/registry.ts'
 import { SyncError } from './core/errors.ts'
 
 // No tool authority, project metadata, or history crosses into this request.

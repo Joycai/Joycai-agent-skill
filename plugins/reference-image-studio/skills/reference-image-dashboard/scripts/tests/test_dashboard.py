@@ -258,6 +258,28 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(sample['subcategory'], '常服')
         self.assertEqual(updated['meta']['subcategories'], {'角色': ['常服']})
 
+    def test_import_artwork_engine_identifier_validation(self):
+        state = dashboard.sync(self.root)
+        custom_run = str(uuid.uuid4())
+        artwork = {
+            'run': custom_run,
+            'engine': 'custom-cli_1.0',
+            'mode': 'generate',
+            'prompt': 'custom engine art',
+            'png': base64.b64encode(PNG).decode('ascii'),
+            'sha256': sha256(PNG).hexdigest(),
+        }
+        dashboard.sync(self.root, expected_fingerprint=state['fingerprint'], artwork=artwork)
+        self.assertTrue((self.root / f'tasks/ai-{custom_run}/result.png').is_file())
+        fresh = dashboard.sync(self.root)
+        for bad_engine in ('', '../evil', 'UPPER', 'bad engine', 'a' * 33, '-leading'):
+            with self.assertRaises(ValueError):
+                dashboard.sync(
+                    self.root,
+                    expected_fingerprint=fresh['fingerprint'],
+                    artwork={**artwork, 'run': str(uuid.uuid4()), 'engine': bad_engine},
+                )
+
     def test_import_file_and_validations(self):
         state = dashboard.sync(self.root)
         spec = {

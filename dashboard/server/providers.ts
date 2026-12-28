@@ -1,7 +1,7 @@
 import childProcess from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { ChatRoute } from './chat'
+import type { ChatRoute } from './providers/protocols/types.ts'
 import type { FetchedModel, Model, Provider, ProviderState } from '../shared/providers.ts'
 import { EFFORT_LEVELS, PROTOCOLS, matchModelPreset, resolveProtocolEndpoint, type Protocol, type ReasoningEffort } from '../shared/model-presets.ts'
 import { SyncError } from './core/errors.ts'

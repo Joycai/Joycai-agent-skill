@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { createServer } from 'node:http'
-import { chat } from '../server/chat.ts'
+import { chat } from '../server/providers/protocols/registry.ts'
 import {
   fetchProviderModels,
   markVerified,

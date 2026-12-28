@@ -4,8 +4,8 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setup } from './fixture.mjs'
-import { toolRegistry } from '../server/tools.ts'
-import { startLocalMcpServer } from '../server/local-mcp.ts'
+import { toolRegistry } from '../server/agent/tools/registry.ts'
+import { startLocalMcpServer } from '../server/agent/local/mcp-server.ts'
 
 async function rpc(url, token, body, method = 'POST') {
   return fetch(url, {
