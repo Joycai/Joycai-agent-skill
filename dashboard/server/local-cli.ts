@@ -16,17 +16,8 @@ import {
 } from 'node:fs/promises'
 import { tmpdir, homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
-import {
-  engines,
-  engineEfforts,
-  codexModelPresets,
-  localModelPattern,
-  type Engine,
-  type LocalModelOption,
-  type LocalStatus,
-  type LocalRoute,
-} from '../app/agent.ts'
-import { SyncError } from './sync-error.ts'
+import { engines, engineEfforts, codexModelPresets, localModelPattern, type Engine, type LocalModelOption, type LocalStatus, type LocalRoute } from '../shared/agent.ts'
+import { SyncError } from './core/errors.ts'
 
 const limit = 32 * 1024 * 1024
 

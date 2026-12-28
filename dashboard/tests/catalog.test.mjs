@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { defaultQuery } from '../app/catalog.ts'
+import { defaultQuery } from '../shared/catalog.ts'
 import {
   ensureSampleIndex,
   updateSampleIndex,
   mediaId,
-} from '../server/sample-index.ts'
+} from '../server/storage/sample-index.ts'
 import {
   counts,
   ensureCatalog,
@@ -14,7 +14,7 @@ import {
   queryRefs,
   queryRows,
   querySamples,
-} from '../server/catalog.ts'
+} from '../server/storage/catalog.ts'
 
 function library(t) {
   const db = new DatabaseSync(':memory:')

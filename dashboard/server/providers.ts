@@ -2,78 +2,13 @@ import childProcess from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ChatRoute } from './chat'
-import type {
-  FetchedModel,
-  Model,
-  Provider,
-  ProviderState,
-} from '../app/providers'
-import {
-  EFFORT_LEVELS,
-  PROTOCOLS,
-  matchModelPreset,
-  resolveProtocolEndpoint,
-  type Protocol,
-  type ReasoningEffort,
-} from '../app/model-presets.ts'
-import { SyncError } from './sync.ts'
+import type { FetchedModel, Model, Provider, ProviderState } from '../shared/providers.ts'
+import { EFFORT_LEVELS, PROTOCOLS, matchModelPreset, resolveProtocolEndpoint, type Protocol, type ReasoningEffort } from '../shared/model-presets.ts'
+import { SyncError } from './core/errors.ts'
 
-function hasColumn(db: DatabaseSync, table: string, column: string) {
-  return !!db
-    .prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`)
-    .get(column)
-}
-
-function ensureColumn(
-  db: DatabaseSync,
-  table: string,
-  column: string,
-  definition: string,
-) {
-  if (!hasColumn(db, table, column))
-    transaction(db, () => {
-      if (!hasColumn(db, table, column))
-        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
-    })
-}
-
+import { runMigrations } from './storage/migrations.ts'
 function schema(db: DatabaseSync) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS provider_routes (
-      id TEXT PRIMARY KEY, name TEXT NOT NULL, routeId TEXT NOT NULL UNIQUE,
-      endpoint TEXT NOT NULL, auth TEXT NOT NULL, env TEXT, keyRef TEXT,
-      version TEXT NOT NULL,
-      protocol TEXT NOT NULL DEFAULT 'chat-completions-stream',
-      baseUrl TEXT, chatPath TEXT, responsesPath TEXT, geminiPath TEXT
-    );
-    CREATE TABLE IF NOT EXISTS models (
-      id TEXT PRIMARY KEY, providerId TEXT NOT NULL REFERENCES provider_routes(id) ON DELETE CASCADE,
-      name TEXT NOT NULL, model TEXT NOT NULL, temperature REAL, maxTokens INTEGER NOT NULL,
-      stamp TEXT NOT NULL, verifiedAt INTEGER, chosen INTEGER NOT NULL DEFAULT 0,
-      visionVerifiedAt INTEGER,
-      protocol TEXT NOT NULL DEFAULT 'chat-completions',
-      supportsVision INTEGER NOT NULL DEFAULT 0,
-      contextWindow INTEGER NOT NULL DEFAULT 262144,
-      reasoningEfforts TEXT NOT NULL DEFAULT '[]',
-      defaultEffort TEXT
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS default_model ON models(chosen) WHERE chosen=1;
-  `)
-  ensureColumn(db, 'models', 'visionVerifiedAt', 'INTEGER')
-  ensureColumn(db, 'provider_routes', 'baseUrl', 'TEXT')
-  ensureColumn(db, 'provider_routes', 'chatPath', 'TEXT')
-  ensureColumn(db, 'provider_routes', 'responsesPath', 'TEXT')
-  ensureColumn(db, 'provider_routes', 'geminiPath', 'TEXT')
-  ensureColumn(
-    db,
-    'models',
-    'protocol',
-    "TEXT NOT NULL DEFAULT 'chat-completions'",
-  )
-  ensureColumn(db, 'models', 'supportsVision', 'INTEGER NOT NULL DEFAULT 0')
-  ensureColumn(db, 'models', 'contextWindow', 'INTEGER NOT NULL DEFAULT 262144')
-  ensureColumn(db, 'models', 'reasoningEfforts', "TEXT NOT NULL DEFAULT '[]'")
-  ensureColumn(db, 'models', 'defaultEffort', 'TEXT')
+  runMigrations(db)
 }
 
 function transaction(db: DatabaseSync, apply: () => void) {

@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
-import { visionEdge, visionLimit } from '../app/agent.ts'
-import type { Sample } from '../app/library'
-import { batchImageReader, imageFile, SyncError } from './sync.ts'
+import { visionEdge, visionLimit } from '../shared/agent.ts'
+import type { Sample } from '../shared/library.ts'
+import { batchImageReader, imageFile } from './project/media.ts'
+import { SyncError } from './core/errors.ts'
 
 const maxBytes = 32 * 1024 * 1024
 const maxPixels = 40_000_000

@@ -4,7 +4,8 @@ import { readFile, rename, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
 import { setup } from './fixture.mjs'
-import { connect, inspectScope } from '../server/sync.ts'
+import { connect } from '../server/storage/db.ts'
+import { inspectScope } from '../server/project/media.ts'
 import { prepareBatchImages } from '../server/vision-images.ts'
 
 const signal = new AbortController().signal

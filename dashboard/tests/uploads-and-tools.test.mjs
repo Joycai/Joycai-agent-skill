@@ -22,7 +22,7 @@ import {
   recordVisionProbe,
   resolveModel,
 } from '../server/providers.ts'
-import { defaultQuery } from '../app/catalog.ts'
+import { defaultQuery } from '../shared/catalog.ts'
 
 async function makePng(color = { r: 20, g: 120, b: 220 }, w = 24, h = 18) {
   return sharp({

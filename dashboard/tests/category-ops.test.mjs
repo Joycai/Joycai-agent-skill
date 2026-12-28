@@ -2,17 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setup } from './fixture.mjs'
-import { synchronize } from '../server/sync.ts'
-import { undoMutation } from '../server/undo.ts'
-import { defaultQuery } from '../app/catalog.ts'
-import {
-  renameCategory,
-  deleteCategory,
-  addSubcategory,
-  renameSubcategory,
-  deleteSubcategory,
-  uncategorized,
-} from '../app/library.ts'
+import { synchronize } from '../server/project/sync.ts'
+import { undoMutation } from '../server/storage/undo.ts'
+import { defaultQuery } from '../shared/catalog.ts'
+import { renameCategory, deleteCategory, addSubcategory, renameSubcategory, deleteSubcategory, uncategorized } from '../shared/library.ts'
 
 test('library renameCategory and deleteCategory validate and transform metadata', () => {
   const base = {

@@ -1,19 +1,10 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import {
-  engines,
-  engineEfforts,
-  localModelPattern,
-  visionLimit,
-  type AgentEvent,
-  type Artwork,
-  type RunInput,
-  type LocalRoute,
-  type Proposal,
-} from '../app/agent.ts'
-import type { Sample } from '../app/library'
+import { engines, engineEfforts, localModelPattern, visionLimit, type AgentEvent, type Artwork, type RunInput, type LocalRoute, type Proposal } from '../shared/agent.ts'
+import type { Sample } from '../shared/library.ts'
 import { toolRegistry, type ToolContext } from './tools.ts'
-import { SyncError } from './sync-error.ts'
+import { SyncError } from './core/errors.ts'
+import { getRuntimeStore } from './core/runtime-store.ts'
 import { getUpload } from './uploads.ts'
 import {
   prepareVisionImages,
@@ -163,10 +154,7 @@ function decode(text: string, registry: ReturnType<typeof toolRegistry>) {
 }
 
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex')
-const pending = new Map<
-  string,
-  { png: Buffer; expires: number; timer: NodeJS.Timeout }
->()
+const pending = getRuntimeStore().pendingArtwork
 export function discardImage(run: string) {
   clearTimeout(pending.get(run)?.timer)
   pending.delete(run)

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { access, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setup } from './fixture.mjs'
-import { deleteSamples } from '../server/sync.ts'
+import { deleteSamples } from '../server/project/sync.ts'
 import { toolRegistry } from '../server/tools.ts'
-import { defaultQuery } from '../app/catalog.ts'
+import { defaultQuery } from '../shared/catalog.ts'
 
 test('toolRegistry propose_delete validates scope and collects deletions', () => {
   const scope = [

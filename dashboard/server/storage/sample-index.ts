@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { Meta, Sample } from '../app/library'
+import type { Meta, Sample } from '../../shared/library.ts'
 
 export type Projection = {
   fingerprint?: string

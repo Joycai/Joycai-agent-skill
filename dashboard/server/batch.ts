@@ -1,20 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { visionLimit } from '../app/agent.ts'
-import {
-  batchLimit,
-  type BatchRequest,
-  type BatchSummary,
-  type BatchTarget,
-  type BatchStart,
-  type BatchReport,
-  type BatchResult,
-} from '../app/batch.ts'
-import type { Meta, Sample } from '../app/library'
+import { visionLimit } from '../shared/agent.ts'
+import { batchLimit, type BatchRequest, type BatchSummary, type BatchTarget, type BatchStart, type BatchReport, type BatchResult } from '../shared/batch.ts'
+import type { Meta, Sample } from '../shared/library.ts'
 import { batchProposal, safeFailure } from './agent.ts'
 import { analyzeBatch, batchVersion } from './batch-model.ts'
 import { providerAction, resolveModel } from './providers.ts'
-import { connect, inspectScope, SyncError } from './sync.ts'
+import { connect } from './storage/db.ts'
+import { inspectScope } from './project/media.ts'
+import { SyncError } from './core/errors.ts'
 import { toolRegistry } from './tools.ts'
 import { prepareBatchImages } from './vision-images.ts'
 
@@ -29,19 +23,9 @@ type Group = { sample: Sample; count: number }
 const conflict = () =>
   new SyncError('任务状态已变化，请重新打开批量视觉。', 409)
 
+import { runMigrations } from './storage/migrations.ts'
 function schema(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS batch_jobs(
-    project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, job TEXT UNIQUE NOT NULL,
-    config TEXT NOT NULL, context TEXT NOT NULL, state TEXT NOT NULL, error TEXT,
-    total INTEGER NOT NULL, done INTEGER NOT NULL, cached INTEGER NOT NULL,
-    calls INTEGER NOT NULL DEFAULT 0, tokens INTEGER NOT NULL DEFAULT 0,
-    owner TEXT NOT NULL, pid INTEGER NOT NULL, heartbeat INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS batch_items(
-    job TEXT REFERENCES batch_jobs(job) ON DELETE CASCADE, ordinal INTEGER, sample TEXT NOT NULL,
-    sha TEXT NOT NULL, PRIMARY KEY(job,ordinal));
-  CREATE TABLE IF NOT EXISTS batch_cache(
-    project TEXT REFERENCES projects(id) ON DELETE CASCADE, context TEXT, sha TEXT,
-    result TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(project,context,sha));`)
+  runMigrations(db)
 }
 function transaction<T>(db: DatabaseSync, fn: () => T): T {
   db.exec('BEGIN IMMEDIATE')

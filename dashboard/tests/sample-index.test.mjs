@@ -5,7 +5,7 @@ import {
   ensureSampleIndex,
   mediaId,
   updateSampleIndex,
-} from '../server/sample-index.ts'
+} from '../server/storage/sample-index.ts'
 
 function fixture(t) {
   const db = new DatabaseSync(':memory:')

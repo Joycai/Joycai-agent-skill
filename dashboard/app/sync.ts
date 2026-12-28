@@ -1,12 +1,6 @@
-import type { AgentEvent, AttachmentRef, RunInput } from './agent'
-import type { CatalogCounts, CatalogPage, CatalogQuery } from './catalog'
-import {
-  type Meta,
-  type Media,
-  type Change,
-  type Patch,
-  validateMeta,
-} from './library'
+import type { AgentEvent, AttachmentRef, RunInput } from '../shared/agent'
+import type { CatalogCounts, CatalogPage, CatalogQuery } from '../shared/catalog'
+import { type Meta, type Media, type Change, type Patch, validateMeta } from '../shared/library'
 
 export type BuildStatus = {
   fingerprint: string

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { SyncError } from './sync-error.ts'
+import { SyncError } from './core/errors.ts'
+import { getRuntimeStore, type UploadEntryBase } from './core/runtime-store.ts'
 
 export const MAX_TOTAL_BYTES = 96 * 1024 * 1024
 export const UPLOAD_TTL_MS = 15 * 60 * 1000
@@ -19,12 +20,9 @@ export type StoredUpload = {
   buffer: Buffer
 }
 
-type UploadEntry = StoredUpload & { timer: NodeJS.Timeout }
+type UploadEntry = UploadEntryBase
 
-const runtime = globalThis as typeof globalThis & {
-  framebaseUploads?: Map<string, UploadEntry>
-}
-const uploads = (runtime.framebaseUploads ??= new Map<string, UploadEntry>())
+const uploads = getRuntimeStore().uploads
 
 function pruneExpired(now = Date.now()) {
   for (const [id, entry] of uploads) {

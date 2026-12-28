@@ -1,4 +1,4 @@
-import { validateMeta } from '../../library'
+import { validateMeta } from '../../../shared/library'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'

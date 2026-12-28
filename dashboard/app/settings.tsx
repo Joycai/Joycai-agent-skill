@@ -15,29 +15,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type {
-  FetchedModel,
-  Model,
-  Provider,
-  ProviderRequest,
-  ProviderState,
-} from './providers'
-import {
-  CONTEXT_STOPS,
-  DEFAULT_PATHS,
-  EFFORT_LEVELS,
-  MODEL_PRESETS,
-  OUTPUT_STOPS,
-  PROTOCOLS,
-  PROTOCOL_LABELS,
-  formatTokenCount,
-  matchModelPreset,
-  nearestStopIndex,
-  resolveProtocolEndpoint,
-  type ModelPreset,
-  type Protocol,
-  type ReasoningEffort,
-} from './model-presets'
+import type { FetchedModel, Model, Provider, ProviderRequest, ProviderState } from '../shared/providers'
+import { CONTEXT_STOPS, DEFAULT_PATHS, EFFORT_LEVELS, MODEL_PRESETS, OUTPUT_STOPS, PROTOCOLS, PROTOCOL_LABELS, formatTokenCount, matchModelPreset, nearestStopIndex, resolveProtocolEndpoint, type ModelPreset, type Protocol, type ReasoningEffort } from '../shared/model-presets'
 import { live } from './sync'
 import './settings.css'
 

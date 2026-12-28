@@ -1,12 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import {
-  defaultQuery,
-  pageSize,
-  type CatalogPage,
-  type CatalogRow,
-  type CatalogQuery,
-} from '../app/catalog.ts'
-import { propose, states, type Meta } from '../app/library.ts'
+import { defaultQuery, pageSize, type CatalogPage, type CatalogRow, type CatalogQuery } from '../../shared/catalog.ts'
+import { propose, states, type Meta } from '../../shared/library.ts'
 import {
   counts,
   queryPage,
@@ -14,7 +8,7 @@ import {
   queryRows,
   querySamples,
 } from './catalog.ts'
-import { SyncError } from './sync-error.ts'
+import { SyncError } from '../core/errors.ts'
 
 function invalid(): never {
   throw new SyncError('请检查筛选条件、样本范围和分页参数。', 400)

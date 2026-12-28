@@ -5,13 +5,8 @@ import { copyFile, cp, readFile, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
-import {
-  buildStatus,
-  connect,
-  register,
-  runRebuild,
-  synchronize,
-} from '../server/sync.ts'
+import { buildStatus, register, runRebuild, synchronize } from '../server/project/sync.ts'
+import { connect } from '../server/storage/db.ts'
 import { invoke, publish, setup } from './fixture.mjs'
 
 function edit(state, note) {

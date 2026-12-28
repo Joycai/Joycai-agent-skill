@@ -3,13 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import {
-  buildStatus,
-  connect,
-  register,
-  runRebuild,
-  synchronize,
-} from '../server/sync.ts'
+import { buildStatus, register, runRebuild, synchronize } from '../server/project/sync.ts'
+import { connect } from '../server/storage/db.ts'
 const cli = resolve(
   '../plugins/reference-image-studio/skills/reference-image-dashboard/scripts/dashboard.py',
 )

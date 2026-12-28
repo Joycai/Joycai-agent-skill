@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CatalogCounts, CatalogQuery, CatalogRow } from '../app/catalog'
-import type { Sample, Status } from '../app/library'
+import type { CatalogCounts, CatalogQuery, CatalogRow } from '../../shared/catalog.ts'
+import type { Sample, Status } from '../../shared/library.ts'
 import { updateSampleIndex, type Projection } from './sample-index.ts'
 
 // A library can have a valid pre-pagination scan, including an offline or

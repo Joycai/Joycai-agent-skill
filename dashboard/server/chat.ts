@@ -1,4 +1,4 @@
-import type { Protocol, ReasoningEffort } from '../app/model-presets.ts'
+import type { Protocol, ReasoningEffort } from '../shared/model-presets.ts'
 
 // One streaming LLM turn supporting Chat Completions, Responses, and Gemini.
 // Only the runtime keeps the assistant message for the next tool round.
