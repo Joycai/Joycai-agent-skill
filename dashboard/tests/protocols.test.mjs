@@ -9,11 +9,7 @@ import {
   providerAction,
   resolveModel,
 } from '../server/providers.ts'
-import {
-  matchModelPreset,
-  resolveProtocolEndpoint,
-  formatTokenCount,
-} from '../app/model-presets.ts'
+import { matchModelPreset, resolveProtocolEndpoint, formatTokenCount } from '../shared/model-presets.ts'
 
 function sseResponse(frames) {
   const text = frames.map((f) => 'data: ' + JSON.stringify(f) + '\n\n').join('')

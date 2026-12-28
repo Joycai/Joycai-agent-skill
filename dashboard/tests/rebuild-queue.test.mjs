@@ -9,7 +9,7 @@ import {
   nextProject,
   pageStatus,
   targetPage,
-} from '../server/rebuild.ts'
+} from '../server/storage/rebuild.ts'
 
 function queue(t) {
   const db = new DatabaseSync(':memory:')

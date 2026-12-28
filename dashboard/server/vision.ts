@@ -1,5 +1,5 @@
 import { chat, type ChatRoute } from './chat.ts'
-import { SyncError } from './sync.ts'
+import { SyncError } from './core/errors.ts'
 
 // No tool authority, project metadata, or history crosses into this request.
 // The text-only tool loop gets validated observations, never these messages.

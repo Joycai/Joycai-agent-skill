@@ -1,8 +1,8 @@
-import { visionEdge, visionLimit } from '../app/agent.ts'
-import type { BatchMode, BatchResult } from '../app/batch'
-import { states, uncategorized } from '../app/library.ts'
+import { visionEdge, visionLimit } from '../shared/agent.ts'
+import type { BatchMode, BatchResult } from '../shared/batch.ts'
+import { states, uncategorized } from '../shared/library.ts'
 import { chat, type ChatRoute } from './chat.ts'
-import { SyncError } from './sync.ts'
+import { SyncError } from './core/errors.ts'
 
 // Bump when changing the prompt, result semantics or thumbnail preprocessing.
 export const batchVersion = 'independent-v1-jpeg80-' + visionEdge

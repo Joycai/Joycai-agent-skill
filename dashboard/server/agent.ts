@@ -1,19 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { extname } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import type {
-  AgentEvent,
-  RunInput,
-  RunKey,
-  Proposal,
-  Artwork,
-  Deletion,
-  ImagePlan,
-  ImportProposal,
-  ReplaceProposal,
-  LocalRoute,
-  AttachmentRef,
-} from '../app/agent'
+import type { AgentEvent, RunInput, RunKey, Proposal, Artwork, Deletion, ImagePlan, ImportProposal, ReplaceProposal, LocalRoute, AttachmentRef } from '../shared/agent.ts'
 import {
   localTurn,
   validateLocal,
@@ -22,7 +10,7 @@ import {
   pendingImage,
   executeImagePlan,
 } from './local-agent.ts'
-import { visionLimit } from '../app/agent.ts'
+import { visionLimit } from '../shared/agent.ts'
 import {
   prepareVisionImages,
   thumbnailBuffer,
@@ -30,9 +18,11 @@ import {
 } from './vision-images.ts'
 import { getUpload, discardUpload } from './uploads.ts'
 import { observations, observeImages } from './vision.ts'
-import type { CatalogQuery } from '../app/catalog'
-import type { Change } from '../app/library'
-import { deleteSamples, inspectScope, SyncError, synchronize } from './sync.ts'
+import type { CatalogQuery } from '../shared/catalog.ts'
+import type { Change } from '../shared/library.ts'
+import { deleteSamples, synchronize } from './project/sync.ts'
+import { inspectScope } from './project/media.ts'
+import { SyncError } from './core/errors.ts'
 import { toolRegistry } from './tools.ts'
 import { chat, ChatError, type ChatMessage } from './chat.ts'
 import { markVerified, resolveModel, providerAction } from './providers.ts'
@@ -58,16 +48,9 @@ const limits = {
   localMs: 600000,
   approval: 600000,
 }
+import { runMigrations } from './storage/migrations.ts'
 function schema(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS agent_runs(
-    run TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects(id), thread TEXT NOT NULL,
-    model TEXT NOT NULL, context TEXT NOT NULL, started INTEGER NOT NULL, state TEXT NOT NULL,
-    question TEXT NOT NULL, answer TEXT, usage TEXT, calls TEXT, proposal TEXT, digest TEXT, expires INTEGER);
-    CREATE TABLE IF NOT EXISTS vision_requests(
-      run TEXT PRIMARY KEY REFERENCES agent_runs(run) ON DELETE CASCADE,
-      verified_at INTEGER NOT NULL, image_count INTEGER NOT NULL, requested_at INTEGER NOT NULL);
-    CREATE INDEX IF NOT EXISTS agent_history ON agent_runs(project,thread,started);
-    CREATE UNIQUE INDEX IF NOT EXISTS agent_busy ON agent_runs(project,thread) WHERE state='running';`)
+  runMigrations(db)
   db.prepare(
     `UPDATE agent_runs SET state='expired' WHERE (state='pending' AND expires<=?) OR
       (state='running' AND started < CASE WHEN model LIKE 'local:%' THEN ? ELSE ? END)`,

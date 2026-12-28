@@ -11,20 +11,14 @@ import {
   RefreshCw,
   Settings2,
 } from 'lucide-react'
-import { visionEdge, visionLimit, type Proposal } from './agent'
-import {
-  batchLimit,
-  type BatchMode,
-  type BatchReport,
-  type BatchRequest,
-  type BatchSummary,
-  type BatchTarget,
-} from './batch'
-import { labels, previewUrl, type Change, type Sample } from './library'
-import type { ProviderState } from './providers'
-import { resolveProtocolEndpoint } from './model-presets'
+import { visionEdge, visionLimit, type Proposal } from '../shared/agent'
+import { batchLimit, type BatchMode, type BatchReport, type BatchRequest, type BatchSummary, type BatchTarget } from '../shared/batch'
+import { labels, type Change, type Sample } from '../shared/library'
+import { previewUrl } from './browser-library'
+import type { ProviderState } from '../shared/providers'
+import { resolveProtocolEndpoint } from '../shared/model-presets'
 import { live, type Snapshot } from './sync'
-import type { CatalogScope } from './catalog'
+import type { CatalogScope } from '../shared/catalog'
 import { useAssistantRows } from './use-assistant-rows'
 import './batch.css'
 

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
-import type { Meta, Change, CategoryOp, Patch } from '../app/library'
-import { SyncError } from './sync-error.ts'
+import type { Meta, Change, CategoryOp, Patch } from '../../shared/library.ts'
+import { SyncError } from '../core/errors.ts'
 
 type Edit = {
   operation_id: string

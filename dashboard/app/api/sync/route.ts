@@ -1,22 +1,24 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { SyncError } from '../../../server/core/errors'
+import { connect } from '../../../server/storage/db'
 import {
   buildStatus,
   retryBuild,
-  chooseProject,
-  connect,
   deleteSamples,
-  diagnoseProject,
-  imageFile,
   lookupPrompt,
   recents,
-  repairProject,
-  SyncError,
   synchronize,
-} from '../../../server/sync'
+} from '../../../server/project/sync'
+import {
+  chooseProject,
+  diagnoseProject,
+  repairProject,
+} from '../../../server/project/repair'
+import { imageFile } from '../../../server/project/media'
 
-import { browse, parseQuery } from '../../../server/browse'
-import { undoMutation } from '../../../server/undo'
+import { browse, parseQuery } from '../../../server/storage/browse'
+import { undoMutation } from '../../../server/storage/undo'
 import { listLocalModels, localStatus } from '../../../server/local-cli'
 import { pendingImage } from '../../../server/local-agent'
 import { fetchProviderModels, providerAction } from '../../../server/providers'
@@ -37,7 +39,7 @@ import {
   MAX_UPLOAD_BYTES,
 } from '../../../server/uploads'
 import { validateUploadBuffer } from '../../../server/vision-images'
-import type { AgentEvent, RunInput } from '../../agent'
+import type { AgentEvent, RunInput } from '../../../shared/agent'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'

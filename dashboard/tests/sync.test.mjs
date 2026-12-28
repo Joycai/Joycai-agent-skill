@@ -11,14 +11,8 @@ import {
   rm,
 } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  register,
-  imageFile,
-  recents,
-  buildStatus,
-  retryBuild,
-  runRebuild,
-} from '../server/sync.ts'
+import { register, recents, buildStatus, retryBuild, runRebuild } from '../server/project/sync.ts'
+import { imageFile } from '../server/project/media.ts'
 import { setup, invoke, publish } from './fixture.mjs'
 function patch(s, note) {
   return {
@@ -137,7 +131,7 @@ test('initial upgrade refuses a stale preview', async (t) => {
 
 test('both readers accept the shipped example and reject malformed protocol fields', async (t) => {
   const { root } = await setup(t)
-  const { validateMeta } = await import('../app/library.ts')
+  const { validateMeta } = await import('../shared/library.ts')
   const file = join(root, '.studio/meta.json')
   const stored = JSON.parse(await readFile('docs/meta.example.json', 'utf8'))
   await writeFile(file, JSON.stringify(stored))

@@ -7,14 +7,8 @@ import {
   Square,
   SquareCheck,
 } from 'lucide-react'
-import {
-  type Sample,
-  type MediaMap,
-  type Status,
-  labels,
-  previewUrl,
-  uncategorized,
-} from './library'
+import { type Sample, type MediaMap, type Status, labels, uncategorized } from '../shared/library'
+import { previewUrl } from './browser-library'
 
 export type ViewProps = {
   items: (Sample | undefined)[]

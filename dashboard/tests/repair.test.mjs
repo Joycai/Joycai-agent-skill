@@ -3,13 +3,9 @@ import test from 'node:test'
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import {
-  connect,
-  diagnoseProject,
-  register,
-  rememberRepair,
-  repairProject,
-} from '../server/sync.ts'
+import { connect } from '../server/storage/db.ts'
+import { diagnoseProject, rememberRepair, repairProject } from '../server/project/repair.ts'
+import { register } from '../server/project/sync.ts'
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=',

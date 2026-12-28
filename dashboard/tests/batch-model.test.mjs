@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { analyzeBatch } from '../server/batch-model.ts'
-import { SyncError } from '../server/sync.ts'
+import { SyncError } from '../server/core/errors.ts'
 
 const route = {
   endpoint: 'https://example.invalid/v1/chat/completions',

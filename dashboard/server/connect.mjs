@@ -1,4 +1,5 @@
-import { connect, register } from './sync.ts'
+import { connect } from './storage/db.ts'
+import { register } from './project/sync.ts'
 if (process.argv.length !== 3) throw Error('用法：pnpm connect "项目根目录"')
 const db = connect()
 try {

@@ -13,14 +13,9 @@ import {
   mkdir,
 } from 'node:fs/promises'
 import sharp from 'sharp'
-import {
-  connect,
-  synchronize,
-  inspectScope,
-  lookupPrompt,
-  register,
-  imageFile,
-} from '../server/sync.ts'
+import { connect } from '../server/storage/db.ts'
+import { synchronize, lookupPrompt, register } from '../server/project/sync.ts'
+import { inspectScope, imageFile } from '../server/project/media.ts'
 import { setup, invoke, publish } from './fixture.mjs'
 
 const quick = (reused) => ({

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CatalogPage, CatalogScope } from './catalog'
+import type { CatalogPage, CatalogScope } from '../shared/catalog'
 import { live, type Snapshot } from './sync'
 
 type Target = { ids: string[] } | { paths: string[] } | CatalogScope

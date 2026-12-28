@@ -5,7 +5,7 @@ import { copyFile, readFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import sharp from 'sharp'
 import { setup, invoke, publish } from './fixture.mjs'
-import { connect } from '../server/sync.ts'
+import { connect } from '../server/storage/db.ts'
 import { batchAction } from '../server/batch.ts'
 import { approve } from '../server/agent.ts'
 import {

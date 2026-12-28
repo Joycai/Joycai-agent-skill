@@ -33,35 +33,16 @@ import {
 } from 'lucide-react'
 import './assistant-ext.css'
 import BatchPanel from './batch-panel'
-import { Sample, Meta, Change, propose, labels, previewUrl } from './library'
+import { Sample, Meta, Change, propose, labels } from '../shared/library'
+import { previewUrl } from './browser-library'
 
 import { askAgent, live, uploadAttachment, type Snapshot } from './sync'
-import type { CatalogScope } from './catalog'
+import type { CatalogScope } from '../shared/catalog'
 import { readTargets, useAssistantRows } from './use-assistant-rows'
-import type { ProviderState } from './providers'
-import { PROTOCOL_LABELS } from './model-presets'
-import { resolveProtocolEndpoint } from './model-presets'
-import {
-  visionLimit,
-  visionEdge,
-  engines,
-  engineEfforts,
-  localEffortLabels,
-  localModelPattern,
-  type Engine,
-  type LocalEffort,
-  type LocalModelOption,
-  type LocalStatus,
-  type Artwork,
-  type LocalMode,
-  type RunKey,
-  type Proposal,
-  type Deletion,
-  type AttachmentRef,
-  type ImagePlan,
-  type ImportProposal,
-  type ReplaceProposal,
-} from './agent'
+import type { ProviderState } from '../shared/providers'
+import { PROTOCOL_LABELS } from '../shared/model-presets'
+import { resolveProtocolEndpoint } from '../shared/model-presets'
+import { visionLimit, visionEdge, engines, engineEfforts, localEffortLabels, localModelPattern, type Engine, type LocalEffort, type LocalModelOption, type LocalStatus, type Artwork, type LocalMode, type RunKey, type Proposal, type Deletion, type AttachmentRef, type ImagePlan, type ImportProposal, type ReplaceProposal } from '../shared/agent'
 
 const ALLOWED_IMAGE_TYPES = new Set([
   'image/png',

@@ -1,19 +1,7 @@
-import { visionLimit } from '../app/agent.ts'
-import type {
-  AttachmentRef,
-  Deletion,
-  ImagePlan,
-  ImportProposal,
-  ReplaceProposal,
-} from '../app/agent'
-import {
-  states,
-  type Sample,
-  type Patch,
-  type Change,
-  type Meta,
-} from '../app/library.ts'
-import { SyncError } from './sync.ts'
+import { visionLimit } from '../shared/agent.ts'
+import type { AttachmentRef, Deletion, ImagePlan, ImportProposal, ReplaceProposal } from '../shared/agent.ts'
+import { states, type Sample, type Patch, type Change, type Meta } from '../shared/library.ts'
+import { SyncError } from './core/errors.ts'
 
 type Args = Record<string, unknown>
 type Field = keyof Patch

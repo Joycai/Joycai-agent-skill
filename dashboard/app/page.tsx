@@ -30,39 +30,19 @@ import {
   Trash2,
   ImageOff,
 } from 'lucide-react'
-import {
-  Meta,
-  Project,
-  MediaMap,
-  Sample,
-  Status,
-  Change,
-  CategoryOp,
-  Patch,
-  applyChanges,
-  addSubcategory,
-  renameCategory,
-  deleteCategory,
-  renameSubcategory,
-  deleteSubcategory,
-  demo,
-  readFolder,
-  labels,
-  states,
-  uncategorized,
-  validateMeta,
-} from './library'
+import { Meta, Project, MediaMap, Sample, Status, Change, CategoryOp, Patch, applyChanges, addSubcategory, renameCategory, deleteCategory, renameSubcategory, deleteSubcategory, labels, states, uncategorized, validateMeta } from '../shared/library'
+import { demo, readFolder } from './browser-library'
 import { Art, AssetCode, Dot, ViewProps } from './shared'
 import Gallery from './gallery'
 import List from './list'
 import Review from './review'
 import Settings from './settings'
-import type { ProviderState } from './providers'
-import type { Proposal } from './agent'
+import type { ProviderState } from '../shared/providers'
+import type { Proposal } from '../shared/agent'
 import Assistant from './assistant'
 import Picker from './picker'
 import { useCatalog } from './use-catalog'
-import { defaultQuery, type CatalogQuery, type CatalogPage } from './catalog'
+import { defaultQuery, type CatalogQuery, type CatalogPage } from '../shared/catalog'
 import {
   live,
   SyncConflict,

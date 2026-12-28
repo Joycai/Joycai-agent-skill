@@ -1,13 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  demo,
-  propose,
-  applyChanges,
-  readFolder,
-  safePath,
-  validateMeta,
-} from '../app/library.ts'
+import { propose, applyChanges, safePath, validateMeta } from '../shared/library.ts'
+import { demo, readFolder } from '../app/browser-library.ts'
 
 function file(path, data) {
   const file = new File(

@@ -12,7 +12,7 @@ import {
   pendingImage,
   validateLocal,
 } from '../server/local-agent.ts'
-import { defaultQuery } from '../app/catalog.ts'
+import { defaultQuery } from '../shared/catalog.ts'
 
 async function session(t, engine = 'codex') {
   const f = await setup(t)

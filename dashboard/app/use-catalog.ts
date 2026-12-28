@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
-import {
-  defaultQuery,
-  pageSize,
-  type CatalogPage,
-  type CatalogQuery,
-} from './catalog'
-import type { MediaMap, Sample } from './library'
+import { defaultQuery, pageSize, type CatalogPage, type CatalogQuery } from '../shared/catalog'
+import type { MediaMap, Sample } from '../shared/library'
 import { live, type Snapshot } from './sync'
 
 const maxPages = 8

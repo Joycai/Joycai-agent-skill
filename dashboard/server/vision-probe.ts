@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
 import { chat, ChatError } from './chat.ts'
 import { providerAction, recordVisionProbe, resolveModel } from './providers.ts'
-import { SyncError } from './sync.ts'
+import { SyncError } from './core/errors.ts'
 
 // The expected code appears only in the pixel data. A gateway that silently
 // drops image_url should not pass by echoing a constant in the user prompt.
