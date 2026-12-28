@@ -51,6 +51,8 @@ test('Custom routes isolate evidence, default choice and upstream parameters by 
     apiKey: '',
     model: model.model,
     maxTokens: model.maxTokens,
+    protocol: 'chat-completions',
+    contextWindow: 262144,
   })
   markVerified(db, first.id, stamp)
   assert.equal((await list()).defaultModelId, first.id)
@@ -171,7 +173,7 @@ test('Reject unsafe endpoints, invalid auth, malformed IDs and out-of-range para
     { temperature: -1 },
     { maxTokens: 1.1 },
     { maxTokens: 0 },
-    { maxTokens: 32769 },
+    { maxTokens: 262145 },
   ]) {
     await assert.rejects(act({ ...model, providerId, ...patch }), {
       status: 422,

@@ -1,10 +1,17 @@
+import type { Protocol, ReasoningEffort } from './model-presets'
+export type { Protocol, ReasoningEffort } from './model-presets'
+
 // The browser receives credential references only. A new key is submitted once
 // to the local service and is never part of ProviderState.
 export type Provider = {
   id: string
   name: string
   routeId: string
+  baseUrl: string
   endpoint: string
+  chatPath?: string
+  responsesPath?: string
+  geminiPath?: string
   auth: 'keychain' | 'env' | 'none'
   env?: string
 }
@@ -14,10 +21,26 @@ export type Model = {
   providerId: string
   name: string
   model: string
+  protocol: Protocol
+  supportsVision: boolean
+  contextWindow: number
+  reasoningEfforts: ReasoningEffort[]
+  defaultEffort?: ReasoningEffort
   temperature?: number
   maxTokens: number
   verifiedAt: number | null
   visionVerifiedAt: number | null
+}
+
+export type FetchedModel = {
+  id: string
+  name?: string
+  protocol?: Protocol
+  contextWindow?: number
+  maxTokens?: number
+  supportsVision?: boolean
+  reasoningEfforts?: ReasoningEffort[]
+  defaultEffort?: ReasoningEffort
 }
 
 export type ProviderState = {
@@ -30,14 +53,33 @@ export type ProviderState = {
 
 export type ProviderRequest =
   | { op: 'list' }
-  | ({ op: 'saveProvider'; id?: string; apiKey?: string } & Omit<
-      Provider,
-      'id' | 'routeId'
-    >)
-  | ({ op: 'saveModel'; id?: string } & Omit<
-      Model,
-      'id' | 'verifiedAt' | 'visionVerifiedAt'
-    >)
+  | {
+      op: 'saveProvider'
+      id?: string
+      apiKey?: string
+      name: string
+      baseUrl?: string
+      endpoint?: string
+      chatPath?: string
+      responsesPath?: string
+      geminiPath?: string
+      auth: 'keychain' | 'env' | 'none'
+      env?: string
+    }
+  | {
+      op: 'saveModel'
+      id?: string
+      providerId: string
+      name: string
+      model: string
+      protocol?: Protocol
+      supportsVision?: boolean
+      contextWindow?: number
+      reasoningEfforts?: ReasoningEffort[]
+      defaultEffort?: ReasoningEffort
+      temperature?: number
+      maxTokens: number
+    }
   | { op: 'default' | 'deleteModel'; modelId: string }
   | {
       op: 'probe' | 'probeVision'
@@ -46,3 +88,4 @@ export type ProviderRequest =
       model: string
     }
   | { op: 'deleteProvider'; providerId: string }
+  | { op: 'fetchModels'; providerId: string; standard: 'openai' | 'gemini' }

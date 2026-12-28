@@ -112,13 +112,15 @@ async function recipient(db: DatabaseSync, config: Config) {
   const { route, stamp } = await resolveModel(db, modelId)
   const state = await providerAction(db, { op: 'list' })
   const m = state.models.find((m) => m.id === modelId)
+  const effectiveVision =
+    m?.visionVerifiedAt ?? (m?.supportsVision ? m.verifiedAt : null)
   if (
     !verifiedAt ||
     !visionVerifiedAt ||
     route.endpoint !== endpoint ||
     route.model !== model ||
     m?.verifiedAt !== verifiedAt ||
-    m.visionVerifiedAt !== visionVerifiedAt
+    effectiveVision !== visionVerifiedAt
   )
     throw new SyncError(
       '视觉线路或检测状态已变化，请核对接收方并重新创建任务。',

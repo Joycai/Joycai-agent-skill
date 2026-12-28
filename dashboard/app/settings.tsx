@@ -1,23 +1,43 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
   CircleDashed,
+  Download,
+  Eye,
   LoaderCircle,
   Pencil,
   Plus,
   RadioTower,
   Server,
   ShieldCheck,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
 import type {
-  Provider,
+  FetchedModel,
   Model,
-  ProviderState,
+  Provider,
   ProviderRequest,
+  ProviderState,
 } from './providers'
+import {
+  CONTEXT_STOPS,
+  DEFAULT_PATHS,
+  EFFORT_LEVELS,
+  MODEL_PRESETS,
+  OUTPUT_STOPS,
+  PROTOCOLS,
+  PROTOCOL_LABELS,
+  formatTokenCount,
+  matchModelPreset,
+  nearestStopIndex,
+  resolveProtocolEndpoint,
+  type ModelPreset,
+  type Protocol,
+  type ReasoningEffort,
+} from './model-presets'
 import { live } from './sync'
 import './settings.css'
 
@@ -62,9 +82,24 @@ function ProviderForm({
   const [auth, setAuth] = useState<Provider['auth']>(
     provider?.auth ?? (keychain ? 'keychain' : 'env'),
   )
-  const [endpoint, setEndpoint] = useState(provider?.endpoint ?? '')
-  const changed = !!provider && endpoint.trim() !== provider.endpoint
-  const reuseKey = provider?.auth === 'keychain' && !changed
+  const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? '')
+  const [chatPath, setChatPath] = useState(provider?.chatPath ?? '')
+  const [responsesPath, setResponsesPath] = useState(
+    provider?.responsesPath ?? '',
+  )
+  const [geminiPath, setGeminiPath] = useState(provider?.geminiPath ?? '')
+  const normalizedBase = baseUrl.trim().replace(/\/+$/, '')
+  const changed =
+    !!provider &&
+    (normalizedBase !== provider.baseUrl ||
+      (chatPath.trim() || undefined) !== provider.chatPath ||
+      (responsesPath.trim() || undefined) !== provider.responsesPath ||
+      (geminiPath.trim() || undefined) !== provider.geminiPath)
+  const originChanged = !!provider && normalizedBase !== provider.baseUrl
+  const reuseKey =
+    provider?.auth === 'keychain' &&
+    !originChanged &&
+    (chatPath.trim() || undefined) === provider.chatPath
   return (
     <form
       autoComplete="off"
@@ -76,7 +111,12 @@ function ProviderForm({
           op: 'saveProvider',
           id: provider?.id,
           auth,
-          endpoint: endpoint.trim(),
+          baseUrl: normalizedBase,
+          ...(chatPath.trim() ? { chatPath: chatPath.trim() } : {}),
+          ...(responsesPath.trim()
+            ? { responsesPath: responsesPath.trim() }
+            : {}),
+          ...(geminiPath.trim() ? { geminiPath: geminiPath.trim() } : {}),
           name: String(data.get('name')).trim(),
           ...(auth === 'env' ? { env: String(data.get('env')).trim() } : {}),
           ...(auth === 'keychain' && key ? { apiKey: String(key) } : {}),
@@ -85,7 +125,7 @@ function ProviderForm({
     >
       <p className="llm-info">
         <Server size={17} />
-        OpenAI 兼容 · Chat Completions · 流式
+        支持 Chat Completions · Responses · Gemini 三种流式协议
       </p>
       <label>
         渠道名称
@@ -94,25 +134,65 @@ function ProviderForm({
           defaultValue={provider?.name}
           required
           maxLength={80}
-          placeholder="例如，工作室网关"
+          placeholder="例如，OpenAI / Gemini / 工作室网关"
         />
       </label>
       <label>
-        完整请求地址
+        域名 / 基础地址
         <input
           type="url"
-          name="endpoint"
-          value={endpoint}
-          onChange={(e) => setEndpoint(e.target.value)}
+          name="baseUrl"
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
           required
           maxLength={2048}
           spellCheck={false}
-          placeholder="https://api.example.com/v1/chat/completions"
+          placeholder="https://api.openai.com"
         />
         <small>
-          请填写可信的 HTTPS 地址，包含完整路径。本机回环地址也可用 HTTP。
+          只需填写域名（如 https://api.openai.com 或
+          https://generativelanguage.googleapis.com）。本机回环地址可用 HTTP。
         </small>
       </label>
+      <details className="llm-paths" open={Boolean(chatPath || responsesPath || geminiPath)}>
+        <summary>协议路径（可选，留空使用默认值）</summary>
+        <div className="llm-paths-body">
+          <label>
+            Chat Completions 路径
+            <input
+              name="chatPath"
+              value={chatPath}
+              onChange={(e) => setChatPath(e.target.value)}
+              spellCheck={false}
+              maxLength={512}
+              placeholder={DEFAULT_PATHS['chat-completions']}
+            />
+          </label>
+          <label>
+            Responses 路径
+            <input
+              name="responsesPath"
+              value={responsesPath}
+              onChange={(e) => setResponsesPath(e.target.value)}
+              spellCheck={false}
+              maxLength={512}
+              placeholder={DEFAULT_PATHS.responses}
+            />
+          </label>
+          <label>
+            Gemini 路径
+            <input
+              name="geminiPath"
+              value={geminiPath}
+              onChange={(e) => setGeminiPath(e.target.value)}
+              spellCheck={false}
+              maxLength={512}
+              placeholder={DEFAULT_PATHS.gemini}
+            />
+            <small>支持使用 {'{model}'} 占位符自动替换模型 ID。</small>
+          </label>
+        </div>
+      </details>
       <label>
         鉴权方式
         <select
@@ -133,7 +213,7 @@ function ProviderForm({
         <label>
           API 密钥
           <input
-            key={endpoint}
+            key={normalizedBase + '|' + chatPath}
             name="apiKey"
             type="password"
             autoComplete="new-password"
@@ -152,9 +232,9 @@ function ProviderForm({
         <label>
           环境变量名
           <input
-            key={endpoint}
+            key={normalizedBase}
             name="env"
-            defaultValue={changed ? '' : provider?.env}
+            defaultValue={originChanged ? '' : provider?.env}
             required
             spellCheck={false}
             maxLength={94}
@@ -170,16 +250,61 @@ function ProviderForm({
       )}
       {changed && (
         <p className="llm-warn">
-          更换地址后需重新检测模型。
+          更换域名或路径后需重新检测模型。
           {auth === 'keychain'
-            ? '请重新输入密钥。'
-            : auth === 'env' && '请使用新的环境变量名。'}
+            ? '如修改了 Chat Completions 地址，请重新输入密钥。'
+            : originChanged && auth === 'env'
+              ? '请使用新的环境变量名。'
+              : ''}
         </p>
       )}
       <button className="btn primary" type="submit">
         保存渠道
       </button>
     </form>
+  )
+}
+
+function TokenSlider({
+  label,
+  stops,
+  value,
+  onChange,
+}: {
+  label: string
+  stops: readonly number[]
+  value: number
+  onChange: (n: number) => void
+}) {
+  const idx = nearestStopIndex(stops, value)
+  return (
+    <div className="llm-slider">
+      <div className="llm-slider-head">
+        <span>{label}</span>
+        <strong>{formatTokenCount(value)}</strong>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={stops.length - 1}
+        step={1}
+        value={idx}
+        onChange={(e) => onChange(stops[Number(e.target.value)])}
+        aria-label={label}
+      />
+      <div className="llm-slider-stops">
+        {stops.map((stop) => (
+          <button
+            type="button"
+            key={stop}
+            className={stop === value ? 'active' : undefined}
+            onClick={() => onChange(stop)}
+          >
+            {formatTokenCount(stop)}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -192,22 +317,127 @@ function ModelForm({
   model?: Model
   submit: Submit
 }) {
+  const [modelId, setModelId] = useState(model?.model ?? '')
+  const [displayName, setDisplayName] = useState(model?.name ?? '')
+  const [protocol, setProtocol] = useState<Protocol>(
+    model?.protocol ?? 'chat-completions',
+  )
+  const [supportsVision, setSupportsVision] = useState(
+    model?.supportsVision ?? false,
+  )
+  const [contextWindow, setContextWindow] = useState(
+    model?.contextWindow ?? 262144,
+  )
+  const [maxTokens, setMaxTokens] = useState(model?.maxTokens ?? 16384)
+  const [efforts, setEfforts] = useState<ReasoningEffort[]>(
+    model?.reasoningEfforts ?? [],
+  )
+  const [defaultEffort, setDefaultEffort] = useState<ReasoningEffort | ''>(
+    model?.defaultEffort ?? '',
+  )
+  const [temperature, setTemperature] = useState(
+    model?.temperature !== undefined ? String(model.temperature) : '',
+  )
+  const [fetchStd, setFetchStd] = useState<'openai' | 'gemini'>(
+    protocol === 'gemini' ? 'gemini' : 'openai',
+  )
+  const [fetching, setFetching] = useState(false)
+  const [fetchError, setFetchError] = useState('')
+  const [fetched, setFetched] = useState<FetchedModel[] | null>(null)
+  const [filter, setFilter] = useState('')
+  const autoApplied = useRef(Boolean(model))
+
+  const resolvedUrl = resolveProtocolEndpoint(provider, protocol, modelId)
+  const matchedPreset = useMemo(() => matchModelPreset(modelId), [modelId])
+
+  function applyPreset(preset: ModelPreset) {
+    setProtocol(preset.protocol)
+    setFetchStd(preset.protocol === 'gemini' ? 'gemini' : 'openai')
+    setSupportsVision(preset.supportsVision)
+    setContextWindow(preset.contextWindow)
+    setMaxTokens(preset.maxTokens)
+    setEfforts([...preset.reasoningEfforts])
+    setDefaultEffort(preset.defaultEffort)
+  }
+
+  function pickFetched(item: FetchedModel) {
+    setModelId(item.id)
+    setDisplayName(item.name || item.id.slice(0, 80))
+    if (item.protocol) setProtocol(item.protocol)
+    if (item.contextWindow) setContextWindow(item.contextWindow)
+    if (item.maxTokens) setMaxTokens(item.maxTokens)
+    if (typeof item.supportsVision === 'boolean')
+      setSupportsVision(item.supportsVision)
+    if (item.reasoningEfforts) setEfforts([...item.reasoningEfforts])
+    if (item.defaultEffort) setDefaultEffort(item.defaultEffort)
+    autoApplied.current = true
+    setFetched(null)
+  }
+
+  function toggleEffort(level: ReasoningEffort) {
+    setEfforts((prev) => {
+      const has = prev.includes(level)
+      const next = has
+        ? prev.filter((item) => item !== level)
+        : EFFORT_LEVELS.filter((l) => l === level || prev.includes(l))
+      if (has && defaultEffort === level) setDefaultEffort(next[0] ?? '')
+      if (!has && !defaultEffort) setDefaultEffort(level)
+      return next
+    })
+  }
+
+  async function loadModels() {
+    if (fetching) return
+    setFetching(true)
+    setFetchError('')
+    try {
+      const data = await live<{ models: FetchedModel[] }>('providers', {
+        request: {
+          op: 'fetchModels',
+          providerId: provider.id,
+          standard: fetchStd,
+        },
+      })
+      setFetched(data.models)
+      setFilter('')
+    } catch (e) {
+      setFetchError(e instanceof Error ? e.message : '拉取模型失败。')
+    } finally {
+      setFetching(false)
+    }
+  }
+
+  const visibleFetched = useMemo(() => {
+    if (!fetched) return []
+    const q = filter.trim().toLowerCase()
+    return fetched.filter(
+      (m) =>
+        !q ||
+        m.id.toLowerCase().includes(q) ||
+        (m.name && m.name.toLowerCase().includes(q)),
+    )
+  }, [fetched, filter])
+
   return (
     <form
       autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault()
-        const data = new FormData(e.currentTarget)
-        const upstream = String(data.get('model')).trim()
+        const upstream = modelId.trim()
         submit({
           op: 'saveModel',
           providerId: provider.id,
           id: model?.id,
           model: upstream,
-          name: String(data.get('name')).trim() || upstream.slice(0, 80),
-          maxTokens: Number(data.get('maxTokens')),
-          ...(data.get('temperature')
-            ? { temperature: Number(data.get('temperature')) }
+          name: displayName.trim() || upstream.slice(0, 80),
+          protocol,
+          supportsVision,
+          contextWindow,
+          maxTokens,
+          reasoningEfforts: efforts,
+          ...(defaultEffort ? { defaultEffort } : {}),
+          ...(temperature.trim() !== ''
+            ? { temperature: Number(temperature) }
             : {}),
         })
       }}
@@ -216,58 +446,241 @@ function ModelForm({
         <Server size={17} />
         <span>
           {provider.name}
-          <small>{provider.endpoint}</small>
+          <small>{resolvedUrl || provider.baseUrl}</small>
         </span>
       </div>
+
+      <div className="llm-fetch-bar">
+        <select
+          aria-label="拉取标准"
+          value={fetchStd}
+          onChange={(e) =>
+            setFetchStd(e.target.value as 'openai' | 'gemini')
+          }
+        >
+          <option value="openai">OpenAI 标准 (/v1/models)</option>
+          <option value="gemini">Gemini 标准 (/v1beta/models)</option>
+        </select>
+        <button
+          type="button"
+          className="btn"
+          disabled={fetching}
+          onClick={() => void loadModels()}
+        >
+          {fetching ? <LoaderCircle size={14} /> : <Download size={14} />}
+          {fetching ? '拉取中…' : '拉取模型'}
+        </button>
+      </div>
+      {fetchError && <p className="llm-warn">{fetchError}</p>}
+      {fetched && (
+        <div className="llm-fetched">
+          <div className="actions">
+            <input
+              type="search"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder={`筛选 ${fetched.length} 个模型…`}
+            />
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setFetched(null)}
+            >
+              收起
+            </button>
+          </div>
+          <div className="llm-fetched-list">
+            {visibleFetched.slice(0, 120).map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                onClick={() => pickFetched(item)}
+              >
+                <strong>{item.id}</strong>
+                <span>
+                  {item.name && item.name !== item.id ? `${item.name} · ` : ''}
+                  {item.contextWindow
+                    ? `${formatTokenCount(item.contextWindow)} 上下文`
+                    : ''}
+                  {item.maxTokens
+                    ? ` / ${formatTokenCount(item.maxTokens)} 输出`
+                    : ''}
+                </span>
+              </button>
+            ))}
+            {!visibleFetched.length && <small>无匹配模型。</small>}
+          </div>
+        </div>
+      )}
+
+      <div className="llm-protocol-group" role="radiogroup" aria-label="协议">
+        {PROTOCOLS.map((p) => (
+          <button
+            type="button"
+            key={p}
+            role="radio"
+            aria-checked={protocol === p}
+            className={protocol === p ? 'active' : undefined}
+            onClick={() => setProtocol(p)}
+          >
+            {PROTOCOL_LABELS[p]}
+          </button>
+        ))}
+      </div>
+
       <label>
         模型 ID
         <input
           name="model"
-          defaultValue={model?.model}
+          value={modelId}
+          onChange={(e) => {
+            const val = e.target.value
+            setModelId(val)
+            if (!autoApplied.current) {
+              const preset = matchModelPreset(val)
+              if (preset) applyPreset(preset)
+            }
+          }}
           required
           maxLength={200}
           spellCheck={false}
           pattern="\S+"
           title="模型 ID 中不能有空白字符"
-          placeholder="填写供应商提供的模型 ID"
+          placeholder="例如 gpt-6-pro / gemini-4-pro / claude-opus-5"
         />
+        {matchedPreset && (
+          <small className="llm-preset-hint">
+            <Sparkles size={12} /> 匹配预设：{matchedPreset.label}（
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => applyPreset(matchedPreset)}
+            >
+              套用推荐档位
+            </button>
+            ）
+          </small>
+        )}
       </label>
+
+      <div className="llm-presets">
+        <small>内置档位预设：</small>
+        <div className="llm-preset-chips">
+          {MODEL_PRESETS.map((preset) => (
+            <button
+              type="button"
+              key={preset.id}
+              className={
+                matchedPreset?.id === preset.id ? 'chip active' : 'chip'
+              }
+              onClick={() => {
+                if (!modelId.trim()) {
+                  setModelId(preset.id)
+                  if (!displayName.trim()) setDisplayName(preset.label)
+                }
+                applyPreset(preset)
+                autoApplied.current = true
+              }}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <label>
         显示名称
         <input
           name="name"
-          defaultValue={model?.name}
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
           maxLength={80}
           placeholder="默认使用模型 ID"
         />
       </label>
-      <div className="fields">
-        <label>
-          最大输出 Token
-          <input
-            name="maxTokens"
-            type="number"
-            defaultValue={model?.maxTokens ?? 2048}
-            min={1}
-            max={32768}
-            required
-          />
-        </label>
-        <label>
-          温度
-          <input
-            name="temperature"
-            type="number"
-            step="any"
-            defaultValue={model?.temperature}
-            min={0}
-            max={2}
-            placeholder="留空不发送"
-          />
-        </label>
+
+      <div className="llm-efforts">
+        <small>推理 Effort 档位（勾选模型支持的档位）</small>
+        <div className="llm-effort-grid">
+          {EFFORT_LEVELS.map((level) => (
+            <label
+              key={level}
+              className={
+                efforts.includes(level)
+                  ? 'effort-pill active'
+                  : 'effort-pill'
+              }
+            >
+              <input
+                type="checkbox"
+                checked={efforts.includes(level)}
+                onChange={() => toggleEffort(level)}
+              />
+              {level}
+            </label>
+          ))}
+        </div>
+        {efforts.length > 0 && (
+          <label className="llm-default-effort">
+            默认发送档位
+            <select
+              value={defaultEffort}
+              onChange={(e) =>
+                setDefaultEffort(e.target.value as ReasoningEffort | '')
+              }
+            >
+              <option value="">不发送</option>
+              {efforts.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
+
+      <label className="llm-checkbox">
+        <input
+          type="checkbox"
+          checked={supportsVision}
+          onChange={(e) => setSupportsVision(e.target.checked)}
+        />
+        <span>
+          <Eye size={14} /> 支持图片输入（勾选后 AI 助手可直接读取图片）
+        </span>
+      </label>
+
+      <TokenSlider
+        label="上下文大小"
+        stops={CONTEXT_STOPS}
+        value={contextWindow}
+        onChange={setContextWindow}
+      />
+      <TokenSlider
+        label="最大输出大小"
+        stops={OUTPUT_STOPS}
+        value={maxTokens}
+        onChange={setMaxTokens}
+      />
+
+      <label>
+        温度（可选）
+        <input
+          name="temperature"
+          type="number"
+          step="any"
+          value={temperature}
+          onChange={(e) => setTemperature(e.target.value)}
+          min={0}
+          max={2}
+          placeholder="留空不发送（推理模型建议留空）"
+        />
+      </label>
+
       <small>
-        参数仅用于当前线路。先检测流式响应与工具调用。如需分析图片，可再单独检测视觉输入。
+        先检测流式响应与工具调用。勾选「支持图片输入」且通过工具检测后，AI
+        助手即可在逐次授权下读取图片，也可再单独检测视觉色块题。
       </small>
       <button className="btn primary" type="submit">
         保存模型
@@ -327,7 +740,9 @@ function Overview({
   return (
     <>
       <div className="actions llm-intro">
-        <span className="grow">每个渠道共用一份凭据和一个请求地址。</span>
+        <span className="grow">
+          每个渠道共用一个域名和一份凭据，模型可按需切换协议。
+        </span>
         <button
           className="btn primary"
           onClick={() => go({ page: 'provider' })}
@@ -347,20 +762,33 @@ function Overview({
               <div className="grow">
                 <strong>{provider.name}</strong>
                 <small>
-                  Chat Completions · 流式 · {authLabels[provider.auth]}
+                  三协议 · {authLabels[provider.auth]}
                 </small>
               </div>
               <RowActions provider={provider} go={go} />
             </div>
-            <div className="llm-endpoint">{provider.endpoint}</div>
+            <div className="llm-endpoint">{provider.baseUrl}</div>
             {models.map((model) => {
               const active = model.id === state.defaultModelId
               return (
                 <div className="llm-model" key={model.id}>
                   <div className="grow">
-                    <strong>{model.name}</strong>
-                    {active && <span className="llm-default">默认</span>}
+                    <strong>
+                      {model.name}
+                      <span className="llm-proto-tag">
+                        {PROTOCOL_LABELS[model.protocol]}
+                      </span>
+                      {active && <span className="llm-default">默认</span>}
+                    </strong>
                     {model.name !== model.model && <small>{model.model}</small>}
+                    <small>
+                      {formatTokenCount(model.contextWindow)} 上下文 ·{' '}
+                      {formatTokenCount(model.maxTokens)} 输出
+                      {model.defaultEffort
+                        ? ` · effort: ${model.defaultEffort}`
+                        : ''}
+                      {model.supportsVision ? ' · 支持图片' : ''}
+                    </small>
                     {model.verifiedAt ? (
                       <small className="llm-verified">
                         <CheckCircle2 size={13} /> 工具已验证 ·{' '}
@@ -378,6 +806,10 @@ function Overview({
                           {new Date(model.visionVerifiedAt).toLocaleString(
                             'zh-CN',
                           )}
+                        </small>
+                      ) : model.supportsVision ? (
+                        <small className="llm-verified">
+                          <Eye size={13} /> 已启用图片输入（可选做色块检测）
                         </small>
                       ) : (
                         <small>
@@ -502,7 +934,6 @@ export default function Settings({
             ? e.message
             : '配置操作失败，请重试。',
       )
-      // An incorrect visual answer revokes the previous capability.
       if (request.op === 'probeVision' && !controller?.signal.aborted)
         await live<ProviderState>('providers', { request: { op: 'list' } })
           .then(onChange)
@@ -512,6 +943,14 @@ export default function Settings({
       setBusy(false)
     }
   }
+  const probeEndpoint =
+    view.page === 'probe'
+      ? resolveProtocolEndpoint(
+          view.provider,
+          view.model.protocol,
+          view.model.model,
+        )
+      : ''
   return (
     <dialog
       className="llm-settings"
@@ -575,8 +1014,9 @@ export default function Settings({
             <div className="llm-info">
               <RadioTower size={18} />
               <span>
-                {view.provider.name} · {view.model.model}
-                <small>POST {view.provider.endpoint}</small>
+                {view.provider.name} · {view.model.model} (
+                {PROTOCOL_LABELS[view.model.protocol]})
+                <small>POST {probeEndpoint}</small>
               </span>
             </div>
             <p>
@@ -599,7 +1039,7 @@ export default function Settings({
                   submit({
                     op: view.vision ? 'probeVision' : 'probe',
                     modelId: view.model.id,
-                    endpoint: view.provider.endpoint,
+                    endpoint: probeEndpoint,
                     model: view.model.model,
                   })
                 }

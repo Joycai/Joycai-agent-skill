@@ -104,6 +104,238 @@ dialog.llm-settings {
   padding: 2px 6px;
   font-size: 11px;
 }
+.llm-proto-tag {
+  margin-left: 6px;
+  color: #4f5467;
+  background: var(--soft);
+  border: 1px solid #e1e2ec;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.llm-paths {
+  margin: 4px 0 14px;
+  border: 1px solid #e1e2ec;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--soft);
+}
+.llm-paths summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: #53576a;
+  font-weight: 500;
+}
+.llm-paths-body {
+  margin-top: 10px;
+}
+.llm-fetch-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.llm-fetch-bar select {
+  flex: 1;
+  margin: 0;
+}
+.llm-fetch-bar .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.llm-fetched {
+  margin-bottom: 14px;
+  border: 1px solid #e1e2ec;
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--soft);
+}
+.llm-fetched .actions {
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.llm-fetched input[type='search'] {
+  flex: 1;
+  margin: 0;
+}
+.llm-fetched-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.llm-fetched-list button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #fff;
+  border: 1px solid #e6e7f0;
+  font-size: 12px;
+  cursor: pointer;
+}
+.llm-fetched-list button:hover {
+  border-color: var(--violet);
+  background: #faf9ff;
+}
+.llm-fetched-list button span {
+  font-size: 11px;
+  color: #6c7080;
+}
+.llm-protocol-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 4px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.llm-protocol-group button {
+  padding: 7px 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #5a5e70;
+  cursor: pointer;
+}
+.llm-protocol-group button.active {
+  background: #fff;
+  color: var(--violet);
+  box-shadow: 0 1px 3px #18152a18;
+}
+.llm-preset-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--violet);
+}
+.link-btn {
+  color: var(--violet);
+  text-decoration: underline;
+  font-size: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.llm-presets {
+  margin-bottom: 12px;
+}
+.llm-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+.llm-preset-chips .chip {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid #dcdeea;
+  background: #fff;
+  font-size: 11.5px;
+  color: #53576a;
+  cursor: pointer;
+}
+.llm-preset-chips .chip.active {
+  border-color: var(--violet);
+  background: var(--lilac);
+  color: var(--violet);
+}
+.llm-efforts {
+  margin-bottom: 12px;
+}
+.llm-effort-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.effort-pill {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  margin: 0 !important;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #dcdeea;
+  background: #fff;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: #53576a;
+  cursor: pointer;
+}
+.effort-pill.active {
+  border-color: var(--violet);
+  background: var(--lilac);
+  color: var(--violet);
+}
+.effort-pill input {
+  width: auto !important;
+  margin: 0 !important;
+}
+.llm-default-effort {
+  margin-top: 8px;
+}
+.llm-checkbox {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid #e1e2ec;
+  border-radius: 9px;
+  background: var(--soft);
+  cursor: pointer;
+}
+.llm-checkbox input {
+  width: auto !important;
+  margin: 0 !important;
+}
+.llm-checkbox span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.llm-slider {
+  margin: 12px 0 14px;
+}
+.llm-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 550;
+  margin-bottom: 4px;
+}
+.llm-slider-head strong {
+  color: var(--violet);
+  font-variant-numeric: tabular-nums;
+}
+.llm-slider input[type='range'] {
+  width: 100%;
+  margin: 4px 0;
+  accent-color: var(--violet);
+}
+.llm-slider-stops {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+}
+.llm-slider-stops button {
+  font-size: 11px;
+  color: #6c7080;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.llm-slider-stops button.active {
+  color: var(--violet);
+  background: var(--lilac);
+  font-weight: 600;
+}
 .llm-model small {
   margin-top: 3px;
   display: flex;

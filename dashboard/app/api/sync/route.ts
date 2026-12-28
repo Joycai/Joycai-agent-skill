@@ -3,12 +3,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import {
   buildStatus,
   retryBuild,
-  chooseDirectory,
+  chooseProject,
   connect,
+  diagnoseProject,
   imageFile,
   lookupPrompt,
   recents,
-  register,
+  repairProject,
   SyncError,
   synchronize,
 } from '../../../server/sync'
@@ -17,7 +18,7 @@ import { browse, parseQuery } from '../../../server/browse'
 import { undoMutation } from '../../../server/undo'
 import { localStatus } from '../../../server/local-cli'
 import { pendingImage } from '../../../server/local-agent'
-import { providerAction } from '../../../server/providers'
+import { fetchProviderModels, providerAction } from '../../../server/providers'
 import { batchAction } from '../../../server/batch'
 import { probeVision } from '../../../server/vision-probe'
 import {
@@ -54,7 +55,11 @@ function failure(error: unknown) {
         ? '无法访问目录，请检查项目位置和 .studio/project.json。'
         : '服务异常，请重新载入以核对磁盘记录。'
   if (status === 503 && !(error instanceof SyncError)) console.error(error)
-  return NextResponse.json({ message }, { status, headers: noStore })
+  const payload =
+    error instanceof SyncError && error.extra
+      ? { message, ...error.extra }
+      : { message }
+  return NextResponse.json(payload, { status, headers: noStore })
 }
 
 function stream(input: RunInput, client: AbortSignal) {
@@ -138,7 +143,9 @@ export async function POST(req: NextRequest) {
           ? await probe(db, request, req.signal)
           : request?.op === 'probeVision'
             ? await probeVision(db, request, req.signal)
-            : await providerAction(db, request)
+            : request?.op === 'fetchModels'
+              ? await fetchProviderModels(db, request, req.signal)
+              : await providerAction(db, request)
       return NextResponse.json(value, { headers: noStore })
     }
     if (action === 'cancelRun')
@@ -193,12 +200,20 @@ export async function POST(req: NextRequest) {
       return response
     }
     if (action === 'choose') {
-      const id = await register(db, await chooseDirectory())
+      return NextResponse.json(await chooseProject(db, query), {
+        headers: noStore,
+      })
+    }
+    if (action === 'diagnose') {
       return NextResponse.json(
-        await synchronize(db, id, 'open', undefined, undefined, query),
-        {
-          headers: noStore,
-        },
+        await diagnoseProject(db, { id, repairToken: params.repairToken }),
+        { headers: noStore },
+      )
+    }
+    if (action === 'repair') {
+      return NextResponse.json(
+        await repairProject(db, { id, repairToken: params.repairToken }, query),
+        { headers: noStore },
       )
     }
     if (
@@ -208,8 +223,15 @@ export async function POST(req: NextRequest) {
       )
     )
       throw new SyncError('无效请求。', 400)
-    const snapshot = await synchronize(db, id, action, mutation, known, query)
-    return NextResponse.json(snapshot, { headers: noStore })
+    try {
+      const snapshot = await synchronize(db, id, action, mutation, known, query)
+      return NextResponse.json(snapshot, { headers: noStore })
+    } catch (e) {
+      if (action === 'open' && e instanceof SyncError && e.status === 422) {
+        throw new SyncError(e.message, 422, { repairId: id })
+      }
+      throw e
+    }
   } catch (e) {
     if (action === 'providers' && !(e instanceof SyncError))
       return NextResponse.json(

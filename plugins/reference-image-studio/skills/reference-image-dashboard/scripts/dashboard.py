@@ -748,23 +748,33 @@ def _record(root, kind, filename):
         raise
 
 
+def repair(root, apply=False):
+    spec = importlib.util.spec_from_file_location('studio_repair', SCRIPT.with_name('repair.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.diagnose_and_repair(sys.modules[__name__], root, apply=apply)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['init', 'build', 'check', 'record', 'inspect', 'meta-init', 'meta-apply'])
+    parser.add_argument('command', choices=['init', 'build', 'check', 'record', 'inspect', 'meta-init', 'meta-apply', 'repair'])
     parser.add_argument('workspace', type=Path)
     parser.add_argument('--title')
     parser.add_argument('--kind', choices=['reference', 'task', 'retained'])
     parser.add_argument('--file', help='JSON record path relative to workspace')
     parser.add_argument('--json', action='store_true', help='Emit the workspace state as one JSON value')
+    parser.add_argument('--apply', action='store_true', help='Back up and apply repair actions')
     parser.add_argument('--scan-json', action='store_true', help='Use trusted local app scan state from stdin')
     parser.add_argument('--stdin-json', action='store_true', help='Read the meta-apply operation from stdin')
     parser.add_argument('--expected-fingerprint', help='Only initialize or build the inspected project version')
     args = parser.parse_args()
+    if args.apply and args.command != 'repair':
+        parser.error('--apply is only valid for repair')
     if args.expected_fingerprint is not None and args.command not in ('meta-init', 'build'):
         parser.error('--expected-fingerprint is only valid for meta-init and build')
     root = args.workspace.expanduser().resolve()
     if args.json and args.command in ('init', 'record'):
-        parser.error('--json is for inspect, check, meta-init, meta-apply or build')
+        parser.error('--json is for inspect, check, meta-init, meta-apply, build or repair')
     if args.scan_json and (args.stdin_json or not args.json or args.command not in (
             'inspect', 'build', 'meta-init', 'meta-apply')):
         parser.error('--scan-json requires --json and replaces --stdin-json for the local app')
@@ -772,6 +782,22 @@ def main():
         parser.error('meta-apply requires --stdin-json, no other command accepts it')
     scan = token = None
     try:
+        if args.command == 'repair':
+            result = repair(root, apply=args.apply)
+            if args.json:
+                print(json.dumps(result, ensure_ascii=True, allow_nan=False))
+            else:
+                if result['valid'] and not result['applied']:
+                    print('Project records valid')
+                elif result['applied']:
+                    print(f"Repaired {len(result['actions'])} issue(s); backups: {', '.join(result['backups']) or 'none'}")
+                else:
+                    print(f"Found {len(result['actions'])} repairable action(s), {len(result['unfixable'])} unfixable issue(s)")
+                for action in result['actions']:
+                    print(f"  [{action['code']}] {action['file']}: {action['summary']}")
+                for issue in result['unfixable']:
+                    print(f"  [unfixable] {issue['file']}: {issue['message']}")
+            return
         if args.scan_json:
             body = json.load(sys.stdin.buffer)
             if not isinstance(body, dict):
