@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import type {
   Artwork,
   Engine,
@@ -81,6 +81,11 @@ export function registerProposalCard(entry: ProposalCardEntry) {
   else sectionRegistry.push(entry)
 }
 
+export function unregisterProposalCard(id: string) {
+  const idx = sectionRegistry.findIndex((item) => item.id === id)
+  if (idx >= 0) sectionRegistry.splice(idx, 1)
+}
+
 export function ProposalCardRenderer({
   turn,
   index,
@@ -95,7 +100,6 @@ export function ProposalCardRenderer({
   previewed,
   onPreviewReady,
   onCancel,
-  onCancelAndClear,
   onApprove,
   onExecutePlan,
 }: {
@@ -112,7 +116,6 @@ export function ProposalCardRenderer({
   previewed?: string
   onPreviewReady: (runId?: string) => void
   onCancel: () => void
-  onCancelAndClear: () => void
   onApprove: (effectiveChanges: Change[]) => Promise<void>
   onExecutePlan: (
     engine: Engine,
@@ -121,16 +124,6 @@ export function ProposalCardRenderer({
     effort?: LocalEffort,
   ) => Promise<void>
 }) {
-  const hasProposalContent = !!(
-    turn.changes.length ||
-    turn.deletions?.length ||
-    turn.artwork ||
-    turn.imagePlan ||
-    turn.imports?.length ||
-    turn.replacements?.length
-  )
-  if (!hasProposalContent) return null
-
   const delPaths = new Set((turn.deletions ?? []).map((d) => d.path))
   const effectiveChanges = delPaths.size
     ? turn.changes.filter((c) => !delPaths.has(c.path))
@@ -142,6 +135,38 @@ export function ProposalCardRenderer({
     !isLast ||
     metaRevision !== turn.rev ||
     turn.fingerprint !== snapshot?.fingerprint
+
+  const ctx: ProposalCardContext = {
+    turn,
+    index,
+    isLast,
+    effectiveChanges,
+    snapshot,
+    localStatus,
+    defaultEngine,
+    localPrefs,
+    busy,
+    running,
+    expired,
+    previewed,
+    onPreviewReady,
+    onCancel,
+    onExecutePlan,
+  }
+
+  const renderedSections =
+    !turn.imagePlan && !turn.artwork
+      ? sectionRegistry
+          .map((entry) => ({ id: entry.id, node: entry.render(ctx) }))
+          .filter((item) => item.node !== null && item.node !== undefined && item.node !== false)
+      : []
+
+  const hasProposalContent = !!(
+    turn.imagePlan ||
+    turn.artwork ||
+    renderedSections.length
+  )
+  if (!hasProposalContent) return null
 
   const approveLabel = turn.artwork
     ? '加入项目'
@@ -158,24 +183,6 @@ export function ProposalCardRenderer({
           : delCount
             ? `确认永久删除 (${delCount})`
             : '确认应用 (' + effectiveChanges.length + ')'
-
-  const ctx: ProposalCardContext = {
-    turn,
-    index,
-    isLast,
-    effectiveChanges,
-    snapshot,
-    localStatus,
-    defaultEngine,
-    localPrefs,
-    busy,
-    running,
-    expired,
-    previewed,
-    onPreviewReady,
-    onCancel: onCancelAndClear,
-    onExecutePlan,
-  }
 
   return (
     <div className="proposal">
@@ -200,7 +207,7 @@ export function ProposalCardRenderer({
           localPrefs={localPrefs}
           disabled={busy || running}
           expired={expired}
-          onCancel={onCancelAndClear}
+          onCancel={onCancel}
           onExecute={onExecutePlan}
         />
       ) : turn.artwork ? (
@@ -214,8 +221,8 @@ export function ProposalCardRenderer({
           />
         )
       ) : (
-        sectionRegistry.map((entry) => (
-          <span key={entry.id}>{entry.render(ctx)}</span>
+        renderedSections.map((entry) => (
+          <Fragment key={entry.id}>{entry.node}</Fragment>
         ))
       )}
       {turn.imagePlan ? null : turn.result ? (

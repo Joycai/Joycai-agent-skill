@@ -930,10 +930,6 @@ export default function Assistant({
                 onPreviewReady={(runId) => setPreviewed(runId)}
                 onCancel={() => {
                   stop()
-                  update({ result: '已取消' })
-                }}
-                onCancelAndClear={() => {
-                  stop()
                   updateAt(i, { result: '已取消' })
                 }}
                 onApprove={async (effectiveChanges) => {
