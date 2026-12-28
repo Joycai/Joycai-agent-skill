@@ -28,8 +28,11 @@ export function listImageBackends(): ImageBackend[] {
 export function resolveImageBackend(
   request: ImageGenerationRequest,
 ): ImageBackend {
-  for (const backend of backends.values()) {
-    if (backend.supports(request)) return backend
+  // Iterate in reverse registration order so custom backends registered after
+  // built-in defaults take priority.
+  const list = [...backends.values()]
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].supports(request)) return list[i]
   }
   throw new SyncError('没有可用的图片生成后端。', 400)
 }

@@ -10,7 +10,8 @@ import type { ExecutableInfo } from './types.ts'
 export const OUTPUT_BYTE_LIMIT = 32 * 1024 * 1024
 
 export async function executable(engine: string): Promise<ExecutableInfo | undefined> {
-  const configured = process.env['FRAMEBASE_' + engine.toUpperCase() + '_BIN']
+  const envKey = 'FRAMEBASE_' + engine.toUpperCase().replace(/[^A-Z0-9]/g, '_') + '_BIN'
+  const configured = process.env[envKey]
   const files = configured
     ? [configured]
     : [

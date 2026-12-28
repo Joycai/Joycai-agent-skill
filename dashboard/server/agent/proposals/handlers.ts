@@ -107,6 +107,12 @@ export const metadataPatchProposalHandler: ProposalHandler = {
   },
 }
 
+function cleanupUploads(ctx: ProposalExecutionContext) {
+  for (const uploadId of ctx.usedUploadIds) {
+    discardUpload(uploadId, { project: ctx.key.id, thread: ctx.key.thread })
+  }
+}
+
 export const importFileProposalHandler: ProposalHandler = {
   kind: 'import-file',
   matches: (ctx) => Boolean(ctx.data.imports?.length),
@@ -147,11 +153,7 @@ export const importFileProposalHandler: ProposalHandler = {
       }
     }
   },
-  cleanup(ctx) {
-    for (const uploadId of ctx.usedUploadIds) {
-      discardUpload(uploadId, { project: ctx.key.id, thread: ctx.key.thread })
-    }
-  },
+  cleanup: cleanupUploads,
 }
 
 export const replaceFileProposalHandler: ProposalHandler = {
@@ -207,11 +209,7 @@ export const replaceFileProposalHandler: ProposalHandler = {
       }
     }
   },
-  cleanup(ctx) {
-    for (const uploadId of ctx.usedUploadIds) {
-      discardUpload(uploadId, { project: ctx.key.id, thread: ctx.key.thread })
-    }
-  },
+  cleanup: cleanupUploads,
 }
 
 export const deleteSamplesProposalHandler: ProposalHandler = {
