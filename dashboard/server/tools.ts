@@ -1,4 +1,5 @@
 import { states, type Sample, type Patch, type Change } from '../app/library.ts'
+import type { Deletion } from '../app/agent'
 import { SyncError } from './sync.ts'
 
 type Args = Record<string, unknown>
@@ -16,6 +17,7 @@ function requireValid(ok: unknown): asserts ok {
 // project object into the model context, even if a future Skill adds fields.
 export function toolRegistry(scope: Sample[], notes: boolean) {
   const changes = new Map<number, Patch>()
+  const deletions = new Map<number, string>()
   let matches: string[] | undefined
   const id = { type: 'integer', minimum: 1, maximum: scope.length }
   const summary = {
@@ -166,6 +168,45 @@ export function toolRegistry(scope: Sample[], notes: boolean) {
         maxLength: 1000,
       }),
     ],
+    [
+      'propose_delete',
+      {
+        description:
+          '当用户明确要求删除图片时，提议永久删除指定样本文件（仅预览，需用户在界面确认后才会执行磁盘删除并写入审计日志）。',
+        properties: {
+          ids: {
+            type: 'array',
+            items: id,
+            minItems: 1,
+            maxItems: scope.length,
+            uniqueItems: true,
+          },
+          reason: { type: 'string', minLength: 1, maxLength: 200 },
+        },
+        execute({ ids, reason }) {
+          requireValid(
+            Array.isArray(ids) &&
+              ids.length >= 1 &&
+              ids.length <= scope.length &&
+              new Set(ids).size === ids.length,
+          )
+          requireValid(
+            typeof reason === 'string' &&
+              reason.trim().length >= 1 &&
+              reason.trim().length <= 200 &&
+              !/[\x00-\x08\x0B\x0C\x0E-\x1F\u202a-\u202e\u2066-\u2069]/u.test(
+                reason,
+              ) &&
+              reason.isWellFormed(),
+          )
+          for (const key of ids) {
+            sample(key)
+            deletions.set(key, reason.trim())
+          }
+          return { status: 'preview_only', delete_targets: ids.length }
+        },
+      },
+    ],
   ])
   return {
     summary,
@@ -205,6 +246,11 @@ export function toolRegistry(scope: Sample[], notes: boolean) {
       Array.from(changes, ([key, patch]) => ({
         path: sample(key).path,
         patch,
+      })),
+    deletions: (): Deletion[] =>
+      Array.from(deletions, ([key, reason]) => ({
+        path: sample(key).path,
+        reason,
       })),
   }
 }

@@ -1,5 +1,13 @@
 import { useVirtualRows } from './use-virtual-rows'
-import { Art, Badge, Category, EditItem, SelectItem, ViewProps } from './shared'
+import {
+  Art,
+  AssetCode,
+  Badge,
+  Category,
+  EditItem,
+  SelectItem,
+  ViewProps,
+} from './shared'
 export default function List(p: ViewProps) {
   const { ref, start, end, style } = useVirtualRows(p.items.length, p.loadRange)
   return (
@@ -25,6 +33,7 @@ export default function List(p: ViewProps) {
               <button className="file" onClick={() => p.edit(s)}>
                 <Art compact sample={s} media={p.media} />
                 <span>
+                  <AssetCode sample={s} media={p.media} />
                   {s.title}
                   <small>{s.note || s.path}</small>
                 </span>

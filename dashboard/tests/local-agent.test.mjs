@@ -6,8 +6,8 @@ import { readFile, writeFile, symlink, readdir, stat } from 'node:fs/promises'
 import sharp from 'sharp'
 import { setup, publish } from './fixture.mjs'
 import { approve, cancelRun, runAgent } from '../server/agent.ts'
-import { localStatus } from '../server/local-cli.ts'
-import { pendingImage } from '../server/local-agent.ts'
+import { localStatus, listLocalModels } from '../server/local-cli.ts'
+import { pendingImage, validateLocal } from '../server/local-agent.ts'
 import { defaultQuery } from '../app/catalog.ts'
 
 async function session(t, engine = 'codex') {
@@ -35,6 +35,14 @@ async function session(t, engine = 'codex') {
     `#!${process.execPath}
 const fs=require('node:fs')
 const args=process.argv.slice(2)
+if(args[0]==='models'){
+ console.log('Fetching available models...')
+ console.log('gemini-test-high\\tGemini Test (High)')
+ console.log('bad id\\tInvalid')
+ console.log('gemini-test-high\\tDuplicate')
+ console.log('--evil\\tEvil')
+ process.exit(0)
+}
 const agy=args.includes('--print')
 const prompt=fs.readFileSync(agy?'request.txt':0,'utf8')
 const files=fs.readdirSync('.')
@@ -315,3 +323,60 @@ test('agy accepts an exact final basename among native attempts', async (t) => {
   assert.equal(artwork.width, 92)
   cancelRun(db, proposal)
 })
+
+for (const engine of ['codex', 'agy']) {
+  test(engine + ' forwards model and effort flags and lists models', async (t) => {
+    const { input, run, log } = await session(t, engine)
+    const req = input('organize')
+    const models = await listLocalModels(
+      engine,
+      req.local.stamp,
+      new AbortController().signal,
+    )
+    if (engine === 'agy') {
+      assert.deepEqual(models, [
+        { id: 'gemini-test-high', label: 'Gemini Test (High)' },
+      ])
+    } else {
+      assert.ok(models.some((m) => m.id === 'gpt-5.4'))
+    }
+
+    await run(req)
+    const defaultLog = await log()
+    assert.ok(!defaultLog.args.includes('--model'))
+    assert.ok(!defaultLog.args.includes('--effort'))
+
+    const modelName = engine === 'agy' ? 'gemini-test-high' : 'gpt-5.4'
+    const effort = engine === 'agy' ? 'max' : 'xhigh'
+    await run({
+      ...req,
+      runId: randomUUID(),
+      local: { ...req.local, model: modelName, effort },
+    })
+    const customLog = await log()
+    assert.equal(customLog.args[customLog.args.indexOf('--model') + 1], modelName)
+    assert.equal(customLog.args[customLog.args.indexOf('--effort') + 1], effort)
+
+    assert.throws(() =>
+      validateLocal({
+        ...req,
+        local: { ...req.local, model: '--dangerously-skip-permissions' },
+      }),
+    )
+    assert.throws(() =>
+      validateLocal({
+        ...req,
+        local: { ...req.local, model: 'bad model' },
+      }),
+    )
+    assert.throws(() =>
+      validateLocal({
+        ...req,
+        local: {
+          ...req.local,
+          effort: engine === 'codex' ? 'max' : 'minimal',
+        },
+      }),
+    )
+  })
+}

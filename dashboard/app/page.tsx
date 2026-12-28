@@ -18,6 +18,7 @@ import {
   History,
   Images,
   Menu,
+  PencilLine,
   Plus,
   Search,
   Sparkles,
@@ -26,6 +27,7 @@ import {
   Undo2,
   X,
   Tags,
+  Trash2,
   ImageOff,
 } from 'lucide-react'
 import {
@@ -35,8 +37,11 @@ import {
   Sample,
   Status,
   Change,
+  CategoryOp,
   Patch,
   applyChanges,
+  renameCategory,
+  deleteCategory,
   demo,
   readFolder,
   labels,
@@ -44,7 +49,7 @@ import {
   uncategorized,
   validateMeta,
 } from './library'
-import { Art, Dot, ViewProps } from './shared'
+import { Art, AssetCode, Dot, ViewProps } from './shared'
 import Gallery from './gallery'
 import List from './list'
 import Review from './review'
@@ -65,7 +70,15 @@ import {
 import { mergeBuild, useBuildStatus } from './use-build-status'
 
 type Recent = Omit<Project, 'meta'> & { opened?: number }
-type Modal = 'projects' | 'category' | 'edit' | 'export' | null
+type Modal =
+  | 'projects'
+  | 'category'
+  | 'rename-category'
+  | 'delete-category'
+  | 'edit'
+  | 'export'
+  | 'delete'
+  | null
 const example = demo()
 const views = [Gallery, List, Review]
 const blank: MediaMap = new Map()
@@ -106,6 +119,8 @@ export default function Dashboard() {
   const [editing, setEditing] = useState<string[]>([])
   const [detail, setDetail] = useState<CatalogPage>()
   const [modal, setModal] = useState<Modal>(null)
+  const [categoryTarget, setCategoryTarget] = useState('')
+  const [deleteReason, setDeleteReason] = useState('用户从工作台删除')
   const [repairTarget, setRepairTarget] = useState<{
     repairToken?: string
     repairId?: string
@@ -376,6 +391,32 @@ export default function Dashboard() {
       remember(next)
     }
     if (category && !meta.categories.includes(category)) setCategory(null)
+  }
+  async function deleteSelection(reason: string) {
+    if (busy || !snapshot || readOnly || !selected.length) return
+    const text = reason.trim()
+    if (!text) return tell('请填写删除原因')
+    setBusy(true)
+    try {
+      const count = selected.length
+      const next = await live<Snapshot>('delete', {
+        id: project.id,
+        paths: selected,
+        reason: text,
+        known: snapshot.fingerprint,
+        query,
+      })
+      adopt(next, false)
+      setPast([])
+      setModal(null)
+      setSession((s) => s + 1)
+      tell(`已永久删除 ${count} 张样本`)
+    } catch (e) {
+      if (e instanceof SyncConflict) setConflict(true)
+      report(e)
+    } finally {
+      setBusy(false)
+    }
   }
   async function loadLive(
     action: 'choose' | 'initialize' | 'refresh' | 'open' | 'audit',
@@ -648,6 +689,69 @@ export default function Dashboard() {
   }
   function save(changes: Change[]) {
     return commit(changes)
+  }
+  async function mutateCategory(op: CategoryOp) {
+    if (busy || readOnly) {
+      if (readOnly) tell('项目为只读，请先启用同步或重新载入。')
+      return false
+    }
+    setBusy(true)
+    try {
+      const nextQuery =
+        op.type === 'rename' && category === op.from
+          ? { ...query, category: op.to, offset: 0 }
+          : op.type === 'delete' && category === op.name
+            ? { ...query, category: null, offset: 0 }
+            : query
+      if (snapshot) {
+        const known = snapshot.fingerprint
+        const saved = await live('apply', {
+          id: project.id,
+          query: nextQuery,
+          mutation: {
+            operation_id: crypto.randomUUID(),
+            base_revision: meta.revision,
+            fingerprint: known,
+            changes: [],
+            categories: meta.categories,
+            category_op: op,
+          },
+        })
+        if (saved.fingerprint === known) {
+          setModal(null)
+          tell('未发生修改')
+          return false
+        }
+        adopt(saved)
+        if (op.type === 'rename' && category === op.from) setCategory(op.to)
+        setPast(
+          saved.undoId ? [...past.slice(-19), saved.undoId] : [],
+        )
+        tell(op.type === 'rename' ? '已重命名分类' : '已删除分类')
+      } else {
+        const next =
+          op.type === 'rename'
+            ? renameCategory(meta, op.from, op.to)
+            : deleteCategory(meta, op.name)
+        const result = await api('save', { ...project, meta: next, version })
+        setVersion(result.version)
+        remember(project)
+        setProject({ ...project, meta: next })
+        setPast([...past.slice(-19), meta])
+        if (op.type === 'rename' && category === op.from) setCategory(op.to)
+        if (op.type === 'delete' && category === op.name) setCategory(null)
+        tell(op.type === 'rename' ? '已重命名分类' : '已删除分类')
+      }
+      setSelected([])
+      setModal(null)
+      return true
+    } catch (e) {
+      if (e instanceof SyncConflict) setConflict(true)
+      report(e)
+      return false
+    } finally {
+      setBusy(false)
+    }
   }
   function edit(sample: Sample) {
     setDetail({
@@ -932,21 +1036,71 @@ export default function Dashboard() {
               <Plus size={16} />
             </button>
           </h3>
-          {[...meta.categories, ''].map((c, i) => (
-            <button
-              key={c}
-              className={'navitem ' + (category === c ? 'active' : '')}
-              onClick={() => {
-                setSelected([])
-                setNavigation(false)
-                setCategory(c === category ? null : c)
-              }}
-            >
-              <Dot index={c ? i : -1} />
-              <span>{c || uncategorized}</span>
-              <small>{byCategory.get(c) ?? 0}</small>
-            </button>
-          ))}
+          {[...meta.categories, ''].map((c, i) =>
+            c ? (
+              <div
+                key={c}
+                className={'catitem' + (category === c ? ' active' : '')}
+              >
+                <button
+                  className={'navitem ' + (category === c ? 'active' : '')}
+                  onClick={() => {
+                    setSelected([])
+                    setNavigation(false)
+                    setCategory(c === category ? null : c)
+                  }}
+                >
+                  <Dot index={i} />
+                  <span>{c}</span>
+                  <small>{byCategory.get(c) ?? 0}</small>
+                </button>
+                {!readOnly && (
+                  <div className="catacts">
+                    <button
+                      type="button"
+                      className="icon"
+                      aria-label={'重命名分类 ' + c}
+                      title="重命名分类"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setCategoryTarget(c)
+                        setModal('rename-category')
+                      }}
+                    >
+                      <PencilLine size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon catdel"
+                      aria-label={'删除分类 ' + c}
+                      title="删除分类"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setCategoryTarget(c)
+                        setModal('delete-category')
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                key={c}
+                className={'navitem ' + (category === c ? 'active' : '')}
+                onClick={() => {
+                  setSelected([])
+                  setNavigation(false)
+                  setCategory(c === category ? null : c)
+                }}
+              >
+                <Dot index={-1} />
+                <span>{uncategorized}</span>
+                <small>{byCategory.get(c) ?? 0}</small>
+              </button>
+            ),
+          )}
         </section>
         <section className="recent">
           <h3>
@@ -1147,6 +1301,19 @@ export default function Dashboard() {
                 <Check size={15} />
                 采用
               </button>
+              {snapshot && (
+                <button
+                  className="danger"
+                  disabled={busy || readOnly}
+                  onClick={() => {
+                    setDeleteReason('用户从工作台删除')
+                    setModal('delete')
+                  }}
+                >
+                  <Trash2 size={15} />
+                  删除
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -1229,10 +1396,13 @@ export default function Dashboard() {
                   {
                     projects: '打开项目',
                     category: '新建分类',
+                    'rename-category': '重命名分类',
+                    'delete-category': '删除分类',
                     edit: one
                       ? '样本详情'
                       : '编辑 ' + editing.length + ' 张样本',
                     export: '导出元数据',
+                    delete: '永久删除样本',
                   }[modal]
                 }
               </h2>
@@ -1424,6 +1594,83 @@ export default function Dashboard() {
                 </button>
               </form>
             )}
+            {modal === 'rename-category' && (
+              <form
+                key={categoryTarget}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const name = String(
+                    new FormData(e.currentTarget).get('name'),
+                  ).trim()
+                  if (
+                    !name ||
+                    name === uncategorized ||
+                    name === categoryTarget ||
+                    meta.categories.includes(name)
+                  )
+                    return tell('请填写不重复且不同于原名的分类名')
+                  void mutateCategory({
+                    type: 'rename',
+                    from: categoryTarget,
+                    to: name,
+                  })
+                }}
+              >
+                <label>
+                  分类名称
+                  <input
+                    required
+                    name="name"
+                    maxLength={28}
+                    defaultValue={categoryTarget}
+                    autoFocus
+                  />
+                </label>
+                <div className="actions">
+                  <span className="grow" />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setModal(null)}
+                  >
+                    取消
+                  </button>
+                  <button className="btn primary" disabled={busy}>
+                    保存名称
+                  </button>
+                </div>
+              </form>
+            )}
+            {modal === 'delete-category' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void mutateCategory({ type: 'delete', name: categoryTarget })
+                }}
+              >
+                <p>
+                  确定删除分类 <strong>「{categoryTarget}」</strong> 吗？该分类下共{' '}
+                  <strong>{byCategory.get(categoryTarget) ?? 0}</strong>{' '}
+                  张样本将移至「{uncategorized}」，磁盘原图不会被删除，操作支持撤销。
+                </p>
+                <div className="actions">
+                  <span className="grow" />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setModal(null)}
+                  >
+                    取消
+                  </button>
+                  <button className="btn danger-solid" disabled={busy}>
+                    <Trash2 size={15} />
+                    确认删除分类
+                  </button>
+                </div>
+              </form>
+            )}
             {modal === 'edit' && (
               <form
                 onSubmit={(e) => {
@@ -1459,7 +1706,15 @@ export default function Dashboard() {
                     />
                     <strong>{one.title}</strong>
                     {one.review_required && <p>原图内容已变化，请重新审核。</p>}
-                    <small>{one.path}</small>
+                    <small>
+                      <AssetCode
+                        sample={one}
+                        media={
+                          info && snapshot ? new Map([[one.path, info]]) : media
+                        }
+                      />
+                      {one.path}
+                    </small>
                     <details>
                       <summary>来源与提示词</summary>
                       <p>
@@ -1548,6 +1803,57 @@ export default function Dashboard() {
                   下载 meta.json
                 </button>
               </>
+            )}
+            {modal === 'delete' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void deleteSelection(deleteReason)
+                }}
+              >
+                <p>
+                  将永久删除以下 <strong>{selected.length}</strong> 张原图文件。
+                  此操作无法通过撤销恢复，删除记录将写入{' '}
+                  <code>.studio/delete-audit.json</code>。
+                </p>
+                <ul className="delete-list">
+                  {selected.slice(0, 8).map((path) => (
+                    <li key={path}>{path}</li>
+                  ))}
+                  {selected.length > 8 && (
+                    <li>…及其他 {selected.length - 8} 张文件</li>
+                  )}
+                </ul>
+                <label>
+                  删除原因
+                  <input
+                    value={deleteReason}
+                    onChange={(e) => setDeleteReason(e.target.value)}
+                    required
+                    maxLength={300}
+                    placeholder="填写删除原因"
+                  />
+                </label>
+                <div className="actions">
+                  <span className="grow" />
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setModal(null)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn danger-solid"
+                    disabled={busy || !deleteReason.trim()}
+                  >
+                    <Trash2 size={15} />
+                    确认永久删除
+                  </button>
+                </div>
+              </form>
             )}
             {toast}
           </div>

@@ -8,6 +8,7 @@ export type Projection = {
   meta: Meta
   inventory: {
     path: string
+    code?: string
     exists: boolean
     archived: boolean
     deleted: boolean
@@ -58,7 +59,7 @@ export function ensureSampleIndex(db: DatabaseSync) {
   // Keep presentation order separate from the durable sample annotations.
   db.exec(`CREATE TABLE IF NOT EXISTS sample_catalog(
     project TEXT NOT NULL, sample_id TEXT NOT NULL, position INTEGER NOT NULL,
-    source TEXT NOT NULL, model TEXT, search_text TEXT NOT NULL,
+    source TEXT NOT NULL, model TEXT, code TEXT, search_text TEXT NOT NULL,
     title_rank INTEGER NOT NULL, category_rank INTEGER NOT NULL,
     PRIMARY KEY(project,sample_id),
     FOREIGN KEY(project,sample_id) REFERENCES samples(project,sample_id) ON DELETE CASCADE
@@ -70,6 +71,25 @@ export function ensureSampleIndex(db: DatabaseSync) {
   CREATE TABLE IF NOT EXISTS sample_catalog_ready(
     project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE
   );`)
+  const hasCode = () =>
+    db
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('sample_catalog') WHERE name='code'",
+      )
+      .get()
+  if (!hasCode()) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (!hasCode()) {
+        db.exec('ALTER TABLE sample_catalog ADD COLUMN code TEXT')
+        db.exec('DELETE FROM sample_catalog_ready')
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  }
 }
 
 const { compare } = new Intl.Collator('zh-CN')
@@ -133,7 +153,7 @@ export function updateSampleIndex(
 
   const previous = db
     .prepare(
-      `SELECT s.*,c.position,c.source,c.model,c.title_rank,c.category_rank
+      `SELECT s.*,c.position,c.source,c.model,c.code,c.title_rank,c.category_rank
     FROM samples s LEFT JOIN sample_catalog c USING(project,sample_id)
     WHERE s.project=?`,
     )
@@ -166,10 +186,10 @@ export function updateSampleIndex(
     'DELETE FROM sample_catalog WHERE project=? AND sample_id=?',
   )
   const show = db.prepare(`INSERT INTO sample_catalog
-    (project,sample_id,position,source,model,search_text,title_rank,category_rank)
-    VALUES(?,?,?,?,?,?,?,?)
+    (project,sample_id,position,source,model,code,search_text,title_rank,category_rank)
+    VALUES(?,?,?,?,?,?,?,?,?)
     ON CONFLICT(project,sample_id) DO UPDATE SET position=excluded.position,
-    source=excluded.source,model=excluded.model,search_text=excluded.search_text,
+    source=excluded.source,model=excluded.model,code=excluded.code,search_text=excluded.search_text,
     title_rank=excluded.title_rank,category_rank=excluded.category_rank`)
 
   const insert = db.prepare(`INSERT INTO samples
@@ -220,6 +240,7 @@ export function updateSampleIndex(
     }
     const source = item.source ?? ''
     const model = item.model ?? null
+    const code = item.code ?? null
     const titleRank = titleRanks.get(sample.title)!
     const categoryRank = categoryRanks.get(sample.category)!
     if (
@@ -227,14 +248,31 @@ export function updateSampleIndex(
       old.position === ordinal &&
       old.source === source &&
       old.model === model &&
+      old.code === code &&
       old.title_rank === titleRank &&
       old.category_rank === categoryRank
     )
       continue
-    const text = [sample.title, sample.path, sample.category, sample.note]
+    const text = [
+      code ?? '',
+      sample.title,
+      sample.path,
+      sample.category,
+      sample.note,
+    ]
       .join(' ')
       .toLowerCase()
-    show.run(id, key, ordinal, source, model, text, titleRank, categoryRank)
+    show.run(
+      id,
+      key,
+      ordinal,
+      source,
+      model,
+      code,
+      text,
+      titleRank,
+      categoryRank,
+    )
   }
   db.prepare(
     'INSERT OR IGNORE INTO sample_catalog_ready(project) VALUES(?)',

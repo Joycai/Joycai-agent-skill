@@ -15,6 +15,7 @@ export const defaultQuery: CatalogQuery = {
 }
 export type CatalogRow = {
   sample: Sample
+  code?: string
   source: string
   model?: string
   available: boolean

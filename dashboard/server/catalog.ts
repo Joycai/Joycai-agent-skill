@@ -30,7 +30,7 @@ export function ensureCatalog(db: DatabaseSync, id: string, state: Projection) {
 }
 
 const columns = `s.path,s.sample_id,s.title,s.category,s.decision,s.note,
-    s.review_required,s.content_sha256,s.available,c.source,c.model`
+    s.review_required,s.content_sha256,s.available,c.source,c.model,c.code`
 const joined = 'sample_catalog c JOIN samples s USING(project,sample_id)'
 
 type Row = {
@@ -45,6 +45,7 @@ type Row = {
   available: number
   source: string
   model: string | null
+  code: string | null
 }
 
 function sample(row: Row): Sample {
@@ -63,6 +64,7 @@ function unpack(row: Row): CatalogRow {
   return {
     sample: sample(row),
     source: row.source,
+    ...(row.code !== null && { code: row.code }),
     ...(row.model !== null && { model: row.model }),
     available: !!row.available,
   }

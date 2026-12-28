@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   engines,
+  engineEfforts,
+  localModelPattern,
   visionLimit,
   type Artwork,
   type RunInput,
@@ -37,6 +39,17 @@ export function validateLocal(input: RunInput) {
     (sendImages !== undefined && typeof sendImages !== 'boolean')
   )
     throw new SyncError('请重新选择本机代理并确认本次授权。')
+  if (
+    local.model !== undefined &&
+    (typeof local.model !== 'string' || !localModelPattern.test(local.model))
+  )
+    throw new SyncError('本机模型名称无效。')
+  if (
+    local.effort !== undefined &&
+    (typeof local.effort !== 'string' ||
+      !engineEfforts[local.engine].includes(local.effort))
+  )
+    throw new SyncError('该本机代理不支持所选思考强度。')
   if (local.mode === 'generate' && (scope.length || notes || sendImages))
     throw new SyncError('生成图片仅接受文字指令。')
   if (

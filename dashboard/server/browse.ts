@@ -85,8 +85,9 @@ function page(
     total,
     offset,
     samples: rows.map((r) => r.sample),
-    inventory: rows.map(({ sample, source, model, available }) => ({
+    inventory: rows.map(({ sample, code, source, model, available }) => ({
       path: sample.path,
+      ...(code && { code }),
       source,
       model,
       prompt: offline ? undefined : prompt(id, known, sample.path),

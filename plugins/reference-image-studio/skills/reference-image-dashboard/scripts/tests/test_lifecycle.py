@@ -70,4 +70,39 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('references/INDEX.md',report[0]['text_mentions'])
         self.assertEqual((self.root/'.studio/project.json').read_bytes(),before)
 
+    def test_delete_unlinks_registered_protected_and_unregistered_with_audit(self):
+        # Add an unregistered image
+        unreg = 'inputs/extra.png'
+        (self.root / unreg).write_bytes(PNG)
+        # Mark registered output as a protected reference
+        project, _ = dashboard.read_project(self.root)
+        project['references'] = [{
+            'id': 'R1', 'title': 'ref', 'path': self.path,
+            'scope': 'main', 'status': 'confirmed', 'confirmation': 'ok', 'source': 'user',
+        }]
+        dashboard.dump(self.root / '.studio/project.json', project)
+        with self.assertRaisesRegex(ValueError, 'reference or retained'):
+            lifecycle.delete(self.root, [self.path], 'cleanup', include_protected=False)
+        self.assertTrue((self.root / self.path).is_file())
+        with self.assertRaisesRegex(ValueError, 'Duplicate target path'):
+            lifecycle.delete(self.root, [unreg, unreg], 'duplicate', include_protected=False)
+        self.assertTrue((self.root / unreg).is_file())
+
+        result = lifecycle.delete(
+            self.root, [self.path, unreg], 'user deleted in ui', include_protected=True, rebuild=False
+        )
+        self.assertEqual(len(result['deleted']), 2)
+        self.assertFalse((self.root / self.path).exists())
+        self.assertFalse((self.root / unreg).exists())
+        audit = dashboard.load(self.root / result['audit'])
+        self.assertEqual(len(audit), 1)
+        self.assertEqual(len(audit[0]['deleted']), 2)
+        updated, _ = dashboard.read_project(self.root)
+        archived = {e['path']: e for e in updated['archives']}
+        self.assertIn(self.path, archived)
+        self.assertTrue(archived[self.path]['deleted'])
+        self.assertEqual(archived[self.path]['history'][-1]['action'], 'permanent-delete')
+        inspected = dashboard.inspect(self.root)
+        self.assertFalse(any('Missing file' in w for w in inspected['warnings']))
+
 if __name__=='__main__':unittest.main()

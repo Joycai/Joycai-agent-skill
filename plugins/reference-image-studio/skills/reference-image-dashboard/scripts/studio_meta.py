@@ -246,7 +246,7 @@ def inspect(root, inventory, source):
 
 def _apply(root, state, inventory, request):
     if not isinstance(request, dict) or set(request) - {
-            'operation_id', 'base_revision', 'fingerprint', 'changes', 'categories'}:
+            'operation_id', 'base_revision', 'fingerprint', 'changes', 'categories', 'category_op'}:
         raise ValueError('Invalid meta request fields')
     op = _key(request.get('operation_id'), 'operation_id')
     if not _valid_revision(request.get('base_revision')) or not isinstance(request.get('fingerprint'), str):
@@ -265,18 +265,62 @@ def _apply(root, state, inventory, request):
     active = {item['path'] for item in inventory if not item.get('archived') and not item.get('deleted')}
     by_path = {s['path']: s for s in meta['samples']}
     before = deepcopy(meta)
-    if 'categories' in request:
+    if 'category_op' in request:
+        if request['changes']:
+            raise ValueError('category_op cannot be combined with sample changes')
+        cat_op = request['category_op']
+        if not isinstance(cat_op, dict):
+            raise ValueError('Invalid category_op')
+        kind = cat_op.get('type')
+        if kind == 'rename':
+            if set(cat_op) != {'type', 'from', 'to'}:
+                raise ValueError('Invalid rename category_op fields')
+            src, dst = cat_op['from'], cat_op['to']
+            if (not isinstance(src, str) or not src or src != src.strip()
+                    or not isinstance(dst, str) or not dst or dst != dst.strip()):
+                raise ValueError('Invalid category rename values')
+            if src not in meta['categories']:
+                raise ValueError('Category not found: ' + src)
+            if dst == '未分类' or dst == src or dst in meta['categories']:
+                raise ValueError('Invalid or duplicate target category: ' + dst)
+            idx = meta['categories'].index(src)
+            meta['categories'][idx] = dst
+            for sample in meta['samples']:
+                if sample['category'] == src:
+                    sample['category'] = dst
+        elif kind == 'delete':
+            if set(cat_op) != {'type', 'name'}:
+                raise ValueError('Invalid delete category_op fields')
+            name = cat_op['name']
+            if not isinstance(name, str) or not name or name != name.strip():
+                raise ValueError('Invalid category delete name')
+            if name not in meta['categories']:
+                raise ValueError('Category not found: ' + name)
+            meta['categories'].remove(name)
+            for sample in meta['samples']:
+                if sample['category'] == name:
+                    sample['category'] = ''
+        else:
+            raise ValueError('Unsupported category_op')
+    elif 'categories' in request:
         meta['categories'] = request['categories']
+    seen = set()
+    is_undo = bool(scanner.get() and scanner.get().undo)
     for change in request['changes']:
         if not isinstance(change, dict) or set(change) != {'path', 'patch'}:
             raise ValueError('Expected change with path and patch')
         path, patch = change['path'], change['patch']
-        if not isinstance(path, str) or path not in active:
+        allow_inactive_undo = (
+            is_undo and isinstance(patch, dict) and set(patch) == {'category'}
+        )
+        if not isinstance(path, str) or path in seen or (
+            path not in (by_path if allow_inactive_undo else active)
+        ):
             raise ValueError('Missing, inactive or duplicate change target: ' + str(path))
-        active.remove(path)
+        seen.add(path)
         # Only the app's server-side inverse may restore a cleared review flag.
         fields = {'category', 'decision', 'note'}
-        if (scanner.get() and scanner.get().undo and isinstance(patch, dict)
+        if (is_undo and isinstance(patch, dict)
                 and 'decision' in patch and patch.get('review_required') is True):
             fields.add('review_required')
         if not isinstance(patch, dict) or not patch or set(patch) - fields:
