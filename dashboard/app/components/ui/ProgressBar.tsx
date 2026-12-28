@@ -16,7 +16,7 @@ export function ProgressBar({
       role="progressbar"
       aria-label={ariaLabel}
       aria-valuemin={0}
-      aria-valuemax={max}
+      aria-valuemax={safeMax}
       aria-valuenow={clamped}
     >
       <div className="ui-progress-fill" style={{ width: `${pct}%` }} />

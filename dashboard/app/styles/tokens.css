@@ -44,6 +44,10 @@
   --accent-d: #8f7eff;
   --accent-hover-l: #4c38d4;
   --accent-hover-d: #a193ff;
+  --accent-solid-l: #5b46e8;
+  --accent-solid-d: #6852ed;
+  --accent-solid-hover-l: #4c38d4;
+  --accent-solid-hover-d: #7964f7;
   --accent-tint-l: rgba(91, 70, 232, 0.1);
   --accent-tint-d: rgba(143, 126, 255, 0.19);
   --accent-ring-l: rgba(91, 70, 232, 0.42);
@@ -59,6 +63,8 @@
   --warn-tint-d: rgba(251, 191, 36, 0.15);
   --danger-l: #dc2626;
   --danger-d: #f87171;
+  --danger-solid-l: #dc2626;
+  --danger-solid-d: #dc2626;
   --danger-tint-l: rgba(220, 38, 38, 0.1);
   --danger-tint-d: rgba(248, 113, 113, 0.16);
 
@@ -87,12 +93,15 @@
   --ink-3: var(--ink-3-l);
   --accent: var(--accent-l);
   --accent-hover: var(--accent-hover-l);
+  --accent-solid: var(--accent-solid-l);
+  --accent-solid-hover: var(--accent-solid-hover-l);
   --accent-tint: var(--accent-tint-l);
   --ok: var(--ok-l);
   --ok-tint: var(--ok-tint-l);
   --warn: var(--warn-l);
   --warn-tint: var(--warn-tint-l);
   --danger: var(--danger-l);
+  --danger-solid: var(--danger-solid-l);
   --danger-tint: var(--danger-tint-l);
   --scrim: var(--scrim-l);
   --scroll-thumb: var(--scroll-thumb-l);
@@ -169,12 +178,15 @@
     --ink-3: var(--ink-3-d);
     --accent: var(--accent-d);
     --accent-hover: var(--accent-hover-d);
+    --accent-solid: var(--accent-solid-d);
+    --accent-solid-hover: var(--accent-solid-hover-d);
     --accent-tint: var(--accent-tint-d);
     --ok: var(--ok-d);
     --ok-tint: var(--ok-tint-d);
     --warn: var(--warn-d);
     --warn-tint: var(--warn-tint-d);
     --danger: var(--danger-d);
+    --danger-solid: var(--danger-solid-d);
     --danger-tint: var(--danger-tint-d);
     --scrim: var(--scrim-d);
     --scroll-thumb: var(--scroll-thumb-d);
@@ -216,12 +228,15 @@
   --ink-3: var(--ink-3-d);
   --accent: var(--accent-d);
   --accent-hover: var(--accent-hover-d);
+  --accent-solid: var(--accent-solid-d);
+  --accent-solid-hover: var(--accent-solid-hover-d);
   --accent-tint: var(--accent-tint-d);
   --ok: var(--ok-d);
   --ok-tint: var(--ok-tint-d);
   --warn: var(--warn-d);
   --warn-tint: var(--warn-tint-d);
   --danger: var(--danger-d);
+  --danger-solid: var(--danger-solid-d);
   --danger-tint: var(--danger-tint-d);
   --scrim: var(--scrim-d);
   --scroll-thumb: var(--scroll-thumb-d);
@@ -259,12 +274,18 @@
     --ink-3: light-dark(var(--ink-3-l), var(--ink-3-d));
     --accent: light-dark(var(--accent-l), var(--accent-d));
     --accent-hover: light-dark(var(--accent-hover-l), var(--accent-hover-d));
+    --accent-solid: light-dark(var(--accent-solid-l), var(--accent-solid-d));
+    --accent-solid-hover: light-dark(
+      var(--accent-solid-hover-l),
+      var(--accent-solid-hover-d)
+    );
     --accent-tint: light-dark(var(--accent-tint-l), var(--accent-tint-d));
     --ok: light-dark(var(--ok-l), var(--ok-d));
     --ok-tint: light-dark(var(--ok-tint-l), var(--ok-tint-d));
     --warn: light-dark(var(--warn-l), var(--warn-d));
     --warn-tint: light-dark(var(--warn-tint-l), var(--warn-tint-d));
     --danger: light-dark(var(--danger-l), var(--danger-d));
+    --danger-solid: light-dark(var(--danger-solid-l), var(--danger-solid-d));
     --danger-tint: light-dark(var(--danger-tint-l), var(--danger-tint-d));
     --scrim: light-dark(var(--scrim-l), var(--scrim-d));
     --scroll-thumb: light-dark(var(--scroll-thumb-l), var(--scroll-thumb-d));
@@ -355,7 +376,8 @@ button:active:not(:disabled) {
 .navitem:active:not(:disabled),
 .workspace:active:not(:disabled),
 .ui-menu-option:active:not(:disabled),
-.model-option:active:not(:disabled) {
+.model-option:active:not(:disabled),
+.scrim:active:not(:disabled) {
   transform: none;
 }
 
@@ -443,24 +465,29 @@ small {
   .ui-select-menu,
   .model-menu,
   .frame .icon {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    background: var(--bg-surface);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--bg-surface) !important;
   }
 }
 
 /* Increased contrast */
 @media (prefers-contrast: more) {
-  :root {
+  :root,
+  :root[data-theme='light'],
+  :root[data-theme='dark'],
+  :root:not([data-theme='light']) {
     --border-subtle: var(--border-strong);
   }
   .btn,
-  .cover,
   .proposal,
   .llm-channel,
   .ui-select-trigger,
-  .ui-disclosure {
-    border-width: 1.5px;
+  details.ui-disclosure {
+    border-width: 1.5px !important;
+  }
+  .cover {
+    box-shadow: 0 0 0 1.5px var(--border-strong);
   }
 }
 

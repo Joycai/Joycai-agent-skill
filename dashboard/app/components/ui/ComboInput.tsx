@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 export function ComboInput({
   value,
@@ -26,6 +26,7 @@ export function ComboInput({
   const [placement, setPlacement] = useState<'down' | 'up'>('down')
   const inputRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const filtered = useMemo(() => {
     const q = value.trim().toLowerCase()
@@ -43,7 +44,9 @@ export function ComboInput({
     const el = inputRef.current
     if (!el || typeof window === 'undefined') return 'down'
     const rect = el.getBoundingClientRect()
-    const clip = el.closest<HTMLElement>('dialog, .batch-panel, .conversation')
+    const clip = el.closest<HTMLElement>(
+      '.dialog-body, dialog fieldset, dialog, .batch-panel, .conversation',
+    )
     const clipRect = clip?.getBoundingClientRect()
     const topBound = clipRect ? Math.max(0, clipRect.top) : 0
     const bottomBound = clipRect
@@ -68,6 +71,12 @@ export function ComboInput({
       [focusIdx]?.scrollIntoView({ block: 'nearest' })
   }, [open, focusIdx])
 
+  useEffect(() => {
+    if (open && focusIdx >= filtered.length) {
+      setFocusIdx(filtered.length - 1)
+    }
+  }, [open, focusIdx, filtered.length])
+
   return (
     <div className="ui-combo">
       <input
@@ -83,7 +92,15 @@ export function ComboInput({
         autoComplete="off"
         role="combobox"
         aria-expanded={open && filtered.length > 0}
+        aria-controls={open && filtered.length > 0 ? listId : undefined}
         aria-autocomplete="list"
+        onClick={() => {
+          if (!open && !disabled) {
+            clearBlurTimer()
+            setPlacement(computePlacement())
+            setOpen(true)
+          }
+        }}
         onFocus={() => {
           clearBlurTimer()
           setPlacement(computePlacement())
@@ -105,6 +122,13 @@ export function ComboInput({
           setFocusIdx(-1)
         }}
         onKeyDown={(e) => {
+          if (!open && !disabled && filtered.length > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault()
+            setPlacement(computePlacement())
+            setOpen(true)
+            setFocusIdx(e.key === 'ArrowDown' ? 0 : filtered.length - 1)
+            return
+          }
           if (!open || !filtered.length) return
           if (e.key === 'ArrowDown') {
             e.preventDefault()
@@ -128,6 +152,7 @@ export function ComboInput({
       />
       {open && !disabled && filtered.length > 0 && (
         <div
+          id={listId}
           ref={menuRef}
           className={'ui-select-menu left' + (placement === 'up' ? ' up' : '')}
           role="listbox"

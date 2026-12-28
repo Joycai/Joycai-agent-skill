@@ -398,6 +398,7 @@ export default function Dashboard() {
     if (!el) return
     if (modal) {
       if (!el.open) el.showModal()
+      el.querySelector<HTMLElement>('[data-autofocus]')?.focus()
     } else if (el.open) {
       el.close()
     }
@@ -1481,8 +1482,10 @@ export default function Dashboard() {
               </h2>
               <span className="grow" />
               <button
+                type="button"
                 className="icon"
                 aria-label="关闭"
+                disabled={busy}
                 onClick={() => {
                   setModal(null)
                   setRepairTarget(null)
@@ -1660,6 +1663,7 @@ export default function Dashboard() {
                     name="name"
                     maxLength={28}
                     placeholder="例如：服装设定"
+                    data-autofocus
                   />
                 </label>
                 <button className="btn primary wide" disabled={busy}>
@@ -1696,7 +1700,7 @@ export default function Dashboard() {
                     name="name"
                     maxLength={28}
                     defaultValue={categoryTarget}
-                    autoFocus
+                    data-autofocus
                   />
                 </label>
                 <div className="actions">
@@ -1733,6 +1737,7 @@ export default function Dashboard() {
                     type="button"
                     className="btn"
                     disabled={busy}
+                    data-autofocus
                     onClick={() => setModal(null)}
                   >
                     取消
@@ -1773,7 +1778,7 @@ export default function Dashboard() {
                     name="name"
                     maxLength={28}
                     placeholder="例如：正面站姿"
-                    autoFocus
+                    data-autofocus
                   />
                 </label>
                 <button className="btn primary wide" disabled={busy}>
@@ -1816,7 +1821,7 @@ export default function Dashboard() {
                     name="name"
                     maxLength={28}
                     defaultValue={subCategoryTarget.name}
-                    autoFocus
+                    data-autofocus
                   />
                 </label>
                 <div className="actions">
@@ -1865,6 +1870,7 @@ export default function Dashboard() {
                     type="button"
                     className="btn"
                     disabled={busy}
+                    data-autofocus
                     onClick={() => setModal(null)}
                   >
                     取消
@@ -2088,6 +2094,7 @@ export default function Dashboard() {
                     type="button"
                     className="btn"
                     disabled={busy}
+                    data-autofocus
                     onClick={() => setModal(null)}
                   >
                     取消

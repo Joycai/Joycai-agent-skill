@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 
 export function Disclosure({
   summary,
@@ -15,11 +15,17 @@ export function Disclosure({
   className?: string
   children: ReactNode
 }) {
-  const initialOpen = useRef(Boolean(defaultOpen)).current
+  const detailsRef = useRef<HTMLDetailsElement>(null)
+  useLayoutEffect(() => {
+    if (open === undefined && defaultOpen && detailsRef.current) {
+      detailsRef.current.open = true
+    }
+  }, [])
   return (
     <details
+      ref={detailsRef}
       className={'ui-disclosure' + (className ? ' ' + className : '')}
-      open={open !== undefined ? open : initialOpen || undefined}
+      open={open}
     >
       <summary>{summary}</summary>
       <div className="ui-disclosure-body">{children}</div>

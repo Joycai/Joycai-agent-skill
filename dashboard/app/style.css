@@ -16,6 +16,13 @@
 .app.rail-collapsed.with-chat {
   grid-template-columns: 0px minmax(0, 1fr) var(--chat);
 }
+@media (min-width: 831px) {
+  .app.rail-collapsed .rail {
+    border-right-color: transparent;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
 
 .actions,
 .brand,
@@ -996,13 +1003,13 @@ article:hover .tick,
   width: 28px;
   height: 28px;
   flex: none;
-  background: var(--accent);
+  background: var(--accent-solid);
   color: #fff;
   display: grid;
   place-items: center;
 }
 .compose-bar .compose-send:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
 }
 .compose-bar .compose-send:disabled {
   background: var(--bg-input);
@@ -1780,7 +1787,7 @@ dialog .toast {
   .app.with-chat,
   .app.rail-collapsed,
   .app.rail-collapsed.with-chat {
-    grid-template-columns: 0px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
   .rail {
     position: fixed;

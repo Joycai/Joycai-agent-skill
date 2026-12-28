@@ -76,7 +76,13 @@ export function SegmentedControl<T extends string | number>({
     if (!enabled.length) return
     const idx = enabled.findIndex((o) => o.value === value)
     const dir = e.key === 'ArrowRight' ? 1 : -1
-    const next = enabled[(idx + dir + enabled.length) % enabled.length]
+    const nextIdx =
+      idx < 0
+        ? dir === 1
+          ? 0
+          : enabled.length - 1
+        : (idx + dir + enabled.length) % enabled.length
+    const next = enabled[nextIdx]
     if (next) {
       e.preventDefault()
       onChange(next.value)

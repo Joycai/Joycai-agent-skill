@@ -72,7 +72,9 @@ export function SelectMenu({
     const el = triggerRef.current
     if (!el || typeof window === 'undefined') return placement
     const rect = el.getBoundingClientRect()
-    const clip = el.closest<HTMLElement>('dialog, .batch-panel, .conversation')
+    const clip = el.closest<HTMLElement>(
+      '.dialog-body, dialog fieldset, dialog, .batch-panel, .conversation',
+    )
     const clipRect = clip?.getBoundingClientRect()
     const topBound = clipRect ? Math.max(0, clipRect.top) : 0
     const bottomBound = clipRect
@@ -195,15 +197,14 @@ export function SelectMenu({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => {
-          setOpen((prev) => {
-            const next = !prev
-            if (next) {
-              setEffectivePlacement(computePlacement())
-              const idx = flatOptions.findIndex((o) => o.value === value)
-              setFocusIdx(idx)
-            }
-            return next
-          })
+          if (open) {
+            setOpen(false)
+            return
+          }
+          setEffectivePlacement(computePlacement())
+          const idx = flatOptions.findIndex((o) => o.value === value && !o.disabled)
+          setFocusIdx(idx >= 0 ? idx : nextEnabledIndex(-1, 1))
+          setOpen(true)
         }}
         onKeyDown={onTriggerKeyDown}
       >
@@ -214,64 +215,66 @@ export function SelectMenu({
       {open && (
         <div
           ref={menuRef}
-          role="listbox"
-          aria-label={ariaLabel}
           className={
             'ui-select-menu' +
             (align === 'left' ? ' left' : '') +
             (effectivePlacement === 'up' ? ' up' : '')
           }
         >
-          {options.map((entry, gi) => {
-            const items = isGroup(entry) ? entry.items : [entry]
-            return (
-              <div
-                key={isGroup(entry) ? entry.group : entry.value + '-' + gi}
-                className={isGroup(entry) ? 'ui-menu-group' : undefined}
-              >
-                {isGroup(entry) && (
-                  <div className="ui-menu-group-label">{entry.group}</div>
-                )}
-                {items.map((opt) => {
-                  optionCursor += 1
-                  const idx = optionCursor
-                  const active = opt.value === value
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      disabled={opt.disabled}
-                      className={
-                        'ui-menu-option' +
-                        (active ? ' selected' : '') +
-                        (focusIdx === idx ? ' focused' : '')
-                      }
-                      onMouseEnter={() => setFocusIdx(idx)}
-                      onClick={() => choose(opt)}
-                    >
-                      <span className="ui-menu-option-main">
-                        {opt.icon}
-                        <span className="ui-menu-option-copy">
-                          <span>{opt.label}</span>
-                          {opt.sub && (
-                            <span className="ui-menu-option-sub">{opt.sub}</span>
+          <div role="listbox" aria-label={ariaLabel}>
+            {options.map((entry, gi) => {
+              const items = isGroup(entry) ? entry.items : [entry]
+              return (
+                <div
+                  key={isGroup(entry) ? entry.group : entry.value + '-' + gi}
+                  role={isGroup(entry) ? 'group' : undefined}
+                  aria-label={isGroup(entry) ? entry.group : undefined}
+                  className={isGroup(entry) ? 'ui-menu-group' : undefined}
+                >
+                  {isGroup(entry) && (
+                    <div className="ui-menu-group-label">{entry.group}</div>
+                  )}
+                  {items.map((opt) => {
+                    optionCursor += 1
+                    const idx = optionCursor
+                    const active = opt.value === value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        disabled={opt.disabled}
+                        className={
+                          'ui-menu-option' +
+                          (active ? ' selected' : '') +
+                          (focusIdx === idx ? ' focused' : '')
+                        }
+                        onMouseEnter={() => setFocusIdx(idx)}
+                        onClick={() => choose(opt)}
+                      >
+                        <span className="ui-menu-option-main">
+                          {opt.icon}
+                          <span className="ui-menu-option-copy">
+                            <span>{opt.label}</span>
+                            {opt.sub && (
+                              <span className="ui-menu-option-sub">{opt.sub}</span>
+                            )}
+                          </span>
+                          {opt.badge && (
+                            <span className="ui-menu-option-badge">
+                              {opt.badge}
+                            </span>
                           )}
                         </span>
-                        {opt.badge && (
-                          <span className="ui-menu-option-badge">
-                            {opt.badge}
-                          </span>
-                        )}
-                      </span>
-                      {active && <Check size={13} className="ui-menu-check" />}
-                    </button>
-                  )
-                })}
-              </div>
-            )
-          })}
+                        {active && <Check size={13} className="ui-menu-check" />}
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
           {footerAction && (
             <div className="ui-menu-foot">
               <button

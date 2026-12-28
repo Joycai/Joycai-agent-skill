@@ -25,13 +25,13 @@
   background: var(--bg-surface-2);
 }
 .btn.primary {
-  background: var(--accent);
+  background: var(--accent-solid);
   color: #fff;
   border-color: transparent;
   box-shadow: 0 1px 3px rgba(91, 70, 232, 0.28);
 }
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
 }
 .btn.lit {
   background: var(--accent-tint);
@@ -44,7 +44,7 @@
   filter: brightness(0.96);
 }
 .btn.danger-solid {
-  background: var(--danger);
+  background: var(--danger-solid);
   border-color: transparent;
   color: #fff;
 }

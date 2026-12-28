@@ -63,12 +63,18 @@ export function ConfirmSheet({
   onResolve: (confirmed: boolean) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const confirmRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    if (options && !el.open) el.showModal()
-    else if (!options && el.open) el.close()
+    if (options) {
+      if (!el.open) el.showModal()
+      ;(options.danger ? cancelRef.current : confirmRef.current)?.focus()
+    } else if (el.open) {
+      el.close()
+    }
   }, [options])
 
   useSafeDialogDismiss(ref, () => onResolve(false), Boolean(options))
@@ -102,14 +108,15 @@ export function ConfirmSheet({
           </div>
           <div className="sheet-foot">
             <button
+              ref={cancelRef}
               type="button"
               className="btn"
-              autoFocus={Boolean(options.danger)}
               onClick={() => onResolve(false)}
             >
               {options.cancelLabel ?? '取消'}
             </button>
             <button
+              ref={confirmRef}
               type="button"
               className={options.danger ? 'btn danger-solid' : 'btn primary'}
               onClick={() => onResolve(true)}

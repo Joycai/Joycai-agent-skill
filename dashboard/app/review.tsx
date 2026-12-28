@@ -60,8 +60,10 @@ export default function Review(p: ViewProps) {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement
       if (
+        e.defaultPrevented ||
         /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ||
         el.isContentEditable ||
+        Boolean(el.closest('[role="radiogroup"], [role="listbox"], [role="menu"]')) ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
@@ -71,10 +73,10 @@ export default function Review(p: ViewProps) {
       if (count <= 0) return
       if (e.key === 'ArrowRight') {
         e.preventDefault()
-        setIndex((prev) => (prev + 1) % count)
+        setIndex((prev) => (Math.min(prev, count - 1) + 1) % count)
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault()
-        setIndex((prev) => (prev + count - 1) % count)
+        setIndex((prev) => (Math.min(prev, count - 1) + count - 1) % count)
       } else if (s && !e.repeat && e.key.toLowerCase() === 'a') {
         e.preventDefault()
         p.decide(s, 'accepted')
@@ -121,7 +123,7 @@ export default function Review(p: ViewProps) {
               {i + 1} / {count}
             </small>
             <span className="grow" />
-            <button className="icon" title="编辑" onClick={() => p.edit(s)}>
+            <button type="button" className="icon" aria-label="编辑" title="编辑" onClick={() => p.edit(s)}>
               <PencilLine size={17} />
             </button>
             <button className="btn" onClick={() => p.decide(s, 'rejected')}>
