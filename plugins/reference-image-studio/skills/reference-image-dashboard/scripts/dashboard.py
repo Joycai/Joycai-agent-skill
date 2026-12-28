@@ -1,40 +1,66 @@
 #!/usr/bin/env python3
 """Build an offline reference-image project dashboard (Python 3.9+, stdlib)."""
 import argparse
+import base64
 import copy
-import hashlib
+from hashlib import sha256
+import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
+import time
+import uuid
 from urllib.parse import quote
 
 IMAGE_TYPES = {'.png', '.jpg', '.jpeg', '.webp', '.gif'}
-ASSETS = Path(__file__).resolve().parent.parent / 'assets'
+RESERVED = {'.studio', 'dashboard', 'training'}
+SCRIPT = Path(__file__).resolve()
+ASSETS = SCRIPT.parent.parent / 'assets'
+# Workspace init uses runpy, while the local app launches Python with -I.
+# Resolve the sibling module by trusted absolute path in both environments.
+_spec = importlib.util.spec_from_file_location('studio_meta', SCRIPT.with_name('studio_meta.py'))
+studio_meta = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(studio_meta)
 
 
-def local(root, value):
+def local(root, value, *, fresh=False):
     if not isinstance(value, str) or not value or '\\' in value:
         raise ValueError('Expected a nonempty project-relative POSIX path')
     p = Path(value)
-    if p.is_absolute() or '..' in p.parts or (p.parts and ':' in p.parts[0]):
+    if p.is_absolute() or '..' in p.parts or (p.parts and ':' in p.parts[0]) or '\0' in value:
         raise ValueError('Path must stay inside project: ' + value)
+    scan = studio_meta.scanner.get()
+    if scan and not fresh and root == scan.root:
+        return scan.resolve(root / p)
     target = (root / p).resolve()
     if not target.is_relative_to(root.resolve()):
         raise ValueError('Symlink escapes project: ' + value)
     return target
 
 
+def output_path(root, value):
+    """Prevent links inside a project from redirecting generated output onto an original."""
+    path = local(root, value, fresh=True)
+    if path != root / value:
+        raise ValueError('Unsafe output location: ' + value)
+    return path
+
+
 def atomic(path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
+    data = content.encode('utf-8') if isinstance(content, str) else content
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         temp = Path(f.name)
-        f.write(content.encode('utf-8'))
+        f.write(data)
     try:
         os.replace(temp, path)
+        if studio_meta.scanner.get():
+            studio_meta.scanner.get().published(path, data)
     finally:
         temp.unlink(missing_ok=True)
 
@@ -75,15 +101,21 @@ def read_categories(root):
 
 
 def init(root, title=None):
+    root = root.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
+    with studio_meta.locked(root):
+        return _init(root, title)
+
+
+def _init(root, title):
     for folder in ['references', 'inputs', 'tasks', 'retained', '.studio', 'dashboard']:
         local(root, folder).mkdir(exist_ok=True)
-    path = local(root, '.studio/project.json')
+    path = output_path(root, '.studio/project.json')
     if not path.exists():
         dump(path, {'schema_version': 1, 'title': title or root.name,
                     'references': [], 'tasks': [], 'retained': [],
                     'scan_roots': ['references', 'inputs', 'tasks', 'retained']})
-    return build(root)
+    return build(root, _locked=True)
 
 
 def require(obj, fields, context):
@@ -106,7 +138,7 @@ def unique(items, context):
 
 
 def validate(project, tasks):
-    if project.get('schema_version') != 1:
+    if type(project.get('schema_version')) is not int or project['schema_version'] != 1:
         raise ValueError('Unsupported project schema_version')
     require(project, ['title'], 'project')
     archive_paths = []
@@ -209,25 +241,50 @@ def validate_paths(root, value):
             validate_paths(root, item)
 
 
+def _image(path):
+    scan = studio_meta.scanner.get()
+    if scan:
+        return scan.image(path, studio_meta.digest, dimensions)
+    return studio_meta.digest(path), dimensions(path)
+
+
 def validate_copies(root, project, tasks):
+    def digest(path):
+        scan = studio_meta.scanner.get()
+        if scan and path.suffix.lower() in IMAGE_TYPES:
+            scan.required.add(path.relative_to(root).as_posix())
+            return _image(path)[0]
+        return studio_meta.digest(path)
+
     output_map = validate(project, tasks)
     for item in project.get('retained', []):
         origin = item['origin']
         source = output_map[tuple(origin[k] for k in ['task', 'step', 'output'])]
         target_path, source_path = local(root, item['path']), local(root, source['path'])
-        if target_path.is_file() and source_path.is_file() and target_path.read_bytes() != source_path.read_bytes():
+        if (target_path != source_path and target_path.is_file() and source_path.is_file()
+                and digest(target_path) != digest(source_path)):
             raise ValueError('Retained copy differs from its origin; register a new output: ' + item['id'])
 
 
-def read_project(root):
-    project = load(local(root, '.studio/project.json'))
-    paths = list(project.get('tasks', []))
+def _task_paths(root, project):
     # Only task manifests are auto-discovered; arbitrary filenames never imply approval.
-    paths += [p.relative_to(root).as_posix() for p in (root / 'tasks').glob('*/task.json')]
+    names = list(project.get('tasks', []))
+    names += sorted(p.relative_to(root).as_posix() for p in (root / 'tasks').glob('*/task.json'))
+    return dict.fromkeys(local(root, name) for name in names)
+
+
+def read_project(root):
+    root = root.expanduser().resolve()
+    project = load(local(root, '.studio/project.json'))
+    for field in ['tasks', 'scan_roots']:
+        if not isinstance(project.get(field, []), list):
+            raise ValueError(field + ' must be an array')
     tasks = []
-    for name in dict.fromkeys(paths):
-        task = load(local(root, name))
-        task['_record'] = name
+    for path in _task_paths(root, project):
+        if studio_meta.scanner.get():
+            studio_meta.scanner.get().required.add(path.relative_to(root).as_posix())
+        task = load(path)
+        task['_record'] = path.relative_to(root).as_posix()
         tasks.append(task)
     validate(project, tasks)
     validate_paths(root, project)
@@ -238,31 +295,51 @@ def read_project(root):
     return project, tasks
 
 
-def build(root):
-    root = root.expanduser().resolve()
+def _scan_images(root, folder):
+    # Prune independent training datasets and generated/cache files even when
+    # scanning the entire workspace. Check aliases as well as resolved paths.
+    def excluded(relative):
+        parts = relative.parts
+        return parts and (parts[0].casefold() in RESERVED or 'dashboard' in parts)
+
+    directory = local(root, folder)
+    if excluded(Path(folder)) or excluded(directory.relative_to(root)):
+        return
+    scan = studio_meta.scanner.get()
+    if scan:
+        scan.watch(directory)
+    for parent, dirs, files in os.walk(directory):
+        relative = Path(parent).relative_to(root)
+        dirs[:] = sorted(d for d in dirs if not excluded(relative / d))
+        if scan:
+            for d in dirs:
+                scan.watch(root / relative / d)
+        for filename in sorted(files):
+            if Path(filename).suffix.lower() in IMAGE_TYPES:
+                path = local(root, (relative / filename).as_posix())
+                if not excluded(path.relative_to(root)) and path.is_file():
+                    yield path.relative_to(root).as_posix()
+
+
+def _collect(root):
+    """Collect the source of both dashboards, without creating files or thumbnails."""
     project, tasks = read_project(root)
     categories = read_categories(root)
-    category_file = local(root, '.studio/categories.json')
-    if not category_file.exists():
-        dump(category_file, categories)
-    warnings, known, cache = [], set(), {}
+    warnings, cache = [], {}
     archives = {local(root, x['path']).relative_to(root).as_posix(): x for x in project.get('archives', [])}
-    thumb_dir = local(root, 'dashboard/thumbnails')
-    thumb_dir.mkdir(parents=True, exist_ok=True)
 
     def asset(name):
         path = local(root, name)
-        known.add(name)
+        name = path.relative_to(root).as_posix()
         if name in cache:
             return cache[name]
-        url = '../' + quote(name, safe='/')
-        entry = archives.get(path.relative_to(root).as_posix(), {})
+        entry = archives.get(name, {})
         deleted = entry.get('deleted', False)
-        result = {'path': name, 'url': url, 'exists': path.is_file(),
+        result = {'path': name, 'url': '../' + quote(name, safe='/'), 'exists': path.is_file(),
                   'deleted': deleted, 'deletion_reason': entry.get('reason', '') if deleted else '',
                   'deleted_at': entry.get('deleted_at') if deleted else None,
                   'archived': entry.get('archived', False)}
-        if not path.is_file():
+        if not result['exists']:
             if not deleted:
                 warnings.append('Missing file: ' + name)
         else:
@@ -270,18 +347,8 @@ def build(root):
                 warnings.append('Marked deleted but file exists: ' + name)
             result['bytes'] = path.stat().st_size
             if path.suffix.lower() in IMAGE_TYPES:
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
-                result.update(sha256=digest, dimensions=dimensions(path), image=True)
-                thumb = local(root, 'dashboard/thumbnails/' + digest + '.jpg')
-                if not thumb.exists():
-                    # sips is optional; every platform can still render original local files.
-                    if shutil.which('sips'):
-                        try:
-                            subprocess.run(['sips', '-s', 'format', 'jpeg', '-Z', '640', str(path), '--out', str(thumb)],
-                                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
-                        except (OSError, subprocess.SubprocessError):
-                            thumb.unlink(missing_ok=True)
-                result['thumb'] = 'thumbnails/' + digest + '.jpg' if thumb.exists() else url
+                digest, size = _image(path)
+                result.update(sha256=digest, dimensions=size, image=True)
         cache[name] = result
         return result
 
@@ -290,6 +357,8 @@ def build(root):
             raise ValueError('prompt/document must be an object')
         if doc.get('path'):
             path = local(root, doc['path'])
+            if studio_meta.scanner.get():
+                studio_meta.scanner.get().required.add(path.relative_to(root).as_posix())
             a = asset(doc['path'])
             return {**doc, 'asset': a, 'text': path.read_text(encoding='utf-8') if path.is_file() else '[文件缺失]'}
         return {**doc, 'text': doc.get('text', '[未记录]')}
@@ -325,82 +394,441 @@ def build(root):
                 item['asset'] = asset(item['path'])
     unregistered = []
     for folder in project.get('scan_roots', []):
-        directory = local(root, folder)
-        if directory.is_relative_to(root / 'training'):
-            continue
-        if directory.is_dir():
-            for path in sorted(directory.rglob('*')):
-                if path.is_relative_to(root / 'training'):
-                    continue
-                if path.is_file() and path.suffix.lower() in IMAGE_TYPES:
-                    name = path.relative_to(root).as_posix()
-                    if name not in known and 'dashboard' not in Path(name).parts:
-                        unregistered.append({'id': 'unregistered:' + name, 'title': path.name,
-                                             'path': name, 'asset': asset(name)})
+        for name in _scan_images(root, folder):
+            if name not in cache:
+                unregistered.append({'id': 'unregistered:' + name, 'title': Path(name).name,
+                                     'path': name, 'asset': asset(name)})
     archived_items = [{**item, 'asset': asset(item['path'])} for item in archives.values() if item.get('archived')]
     payload = {'cover': project.get('cover', {}), 'categories': categories, 'archives': archived_items, 'title': project['title'], 'references': refs, 'tasks': tasks,
                'retained': kept, 'documents': list(markdown.values()),
                'unregistered': unregistered, 'warnings': warnings}
-    encoded = json.dumps(payload, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+    return payload, project, cache
+
+
+def _inventory(payload):
+    """One row per source path, with every role retained for provenance."""
+    rows = {}
+
+    def add(item, source, link, step=None):
+        asset = item['asset']
+        name = asset['path']
+        if Path(name).suffix.lower() not in IMAGE_TYPES or Path(name).parts[0].casefold() in RESERVED:
+            return
+        if name not in rows:
+            row = {k: asset[k] for k in ('path', 'exists', 'archived', 'deleted', 'sha256', 'dimensions')
+                   if k in asset}
+            row.update(title=item.get('title') or Path(name).name, source=source, links=[])
+            rows[name] = row
+        row = rows[name]
+        row['links'].append(link)
+        # Prefer original generation provenance over secondary uses of the same file.
+        if step is not None:
+            row.update(title=item.get('title') or row['title'], source=source)
+            for key, value in [('model', step.get('model')), ('prompt', step['prompt'].get('text'))]:
+                if isinstance(value, str):
+                    row[key] = value
+                else:
+                    row.pop(key, None)
+
+    for kind in ['references', 'retained']:
+        for item in payload[kind]:
+            add(item, '参考资料' if kind == 'references' else '保留作品',
+                {'kind': 'reference' if kind == 'references' else 'retained', 'id': item['id']})
+    for task in payload['tasks']:
+        for step in task.get('steps', []):
+            location = {'task': task['id'], 'step': step['id']}
+            for n, item in enumerate(step.get('inputs', [])):
+                add(item, '输入 · ' + task['title'], {**location, 'kind': 'input', 'index': n})
+            for item in step.get('outputs', []):
+                add(item, task['title'] + ' · ' + step['version'],
+                    {**location, 'kind': 'output', 'output': item['id']}, step)
+    for item in payload['unregistered']:
+        add(item, '未登记', {'kind': 'unregistered'})
+    for item in payload['archives']:
+        add(item, '已归档', {'kind': 'archive'})
+    return list(rows.values())
+
+
+def _state(root, payload, project, *, write=False, request=None, expected_fingerprint=None):
+    inventory = _inventory(payload)
+    # Include the expanded documents and prompts in the CAS baseline, never
+    # thumbnail availability or the output HTML (which would invalidate itself).
+    source = {'project': project, 'tasks': payload['tasks'], 'categories': payload['categories'],
+              'references': payload['references'], 'retained': payload['retained'],
+              'documents': payload['documents']}
+    if write:
+        state = studio_meta.sync(root, inventory, source, request=request,
+                                 expected_fingerprint=expected_fingerprint)
+    else:
+        state = studio_meta.inspect(root, inventory, source)
+    if studio_meta.scanner.get():
+        studio_meta.scanner.get().remember(inventory, state, payload['warnings'])
+    payload['warnings'].extend(state.get('warnings', []))
+    return {**state, 'title': payload['title'], 'inventory': inventory, 'warnings': payload['warnings']}
+
+
+def inspect(root):
+    root = root.expanduser().resolve()
+    payload, project, _ = _collect(root)
+    return _state(root, payload, project)
+
+
+def _import_artwork(root, artwork, expected):
+    """Publish one approved image and its provenance as an ordinary Skill task.
+
+    Called only by the trusted app bridge under dashboard.lock. The caller
+    supplies image bytes, never a target or a path to read from the host.
+    """
+    if not expected or not isinstance(artwork, dict):
+        raise ValueError('Missing artwork approval')
+    run = str(uuid.UUID(artwork['run']))
+    engine, prompt = artwork['engine'], artwork['prompt']
+    if engine not in ('codex', 'agy') or not isinstance(prompt, str) or not 0 < len(prompt) <= 4000:
+        raise ValueError('Invalid artwork source')
+    png = base64.b64decode(artwork['png'], validate=True)
+    if (not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png) > 32 * 1024 * 1024
+            or sha256(png).hexdigest() != artwork['sha256']):
+        raise ValueError('Invalid artwork bytes')
+    source = artwork.get('source')
+    if source is not None:
+        local(root, source, fresh=True)
+    name = 'ai-' + run
+    title = ('修改图片' if source else '生成图片') + ' · ' + engine
+    task = {'id': name, 'kind': 'edit' if source else 'generate', 'title': title,
+            'status': 'completed', 'steps': [{
+                'id': 'image', 'version': 'v1', 'status': 'completed',
+                'model': engine + ' CLI', 'prompt': {'text': prompt},
+                'inputs': [{'path': source, 'role': 'source', 'sent': True}] if source else [],
+                'outputs': [{'id': 'result', 'path': f'tasks/{name}/result.png',
+                             'title': title + ' · ' + run[:8]}]}]}
+    tasks = output_path(root, 'tasks')
+    target = output_path(root, 'tasks/' + name)
+    if target.exists():
+        raise studio_meta.Conflict('Task already exists')
+    scan = studio_meta.scanner.get()
+    with tempfile.TemporaryDirectory(dir=output_path(root, '.studio')) as temp:
+        stage = Path(temp) / name
+        stage.mkdir()
+        (stage / 'result.png').write_bytes(png)
+        (stage / 'task.json').write_text(json.dumps(task, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        prior = scan.previous.get('projection') or {}
+        if prior.get('fingerprint') != expected or not scan.unchanged(None):
+            # Non-cacheable projects (e.g. internal symlinks) still use CAS.
+            token = studio_meta.scanner.set(None)
+            try:
+                current = inspect(root)
+                if not current['initialized'] or current['fingerprint'] != expected:
+                    raise studio_meta.Conflict('Project changed before importing the image')
+            finally:
+                studio_meta.scanner.reset(token)
+        tasks.mkdir(exist_ok=True)
+        if output_path(root, 'tasks/' + name).exists():
+            raise studio_meta.Conflict('Task already exists')
+        # The directory is the commit point. After a crash, a normal sync
+        # discovers the complete pair even when tasks is outside scan_roots.
+        stage.rename(target)
+
+
+def sync(root, request=None, *, expected_fingerprint=None, quick=False, artwork=None):
+    root = root.expanduser().resolve()
+    with studio_meta.locked(root):
+        scan = studio_meta.scanner.get()
+        if artwork is not None:
+            _import_artwork(root, artwork, expected_fingerprint)
+            expected_fingerprint = None  # publication changed the inventory
+        if scan:
+            if quick and request:
+                state = studio_meta.resume(root, request.get('fingerprint'), request)
+                if state:
+                    return {**state, 'patched': True}
+            # An earlier background build may have published while waiting for the lock.
+            scan.begin()
+        payload, project, _ = _collect(root)
+        return _state(root, payload, project, write=True, request=request,
+                      expected_fingerprint=expected_fingerprint)
+
+
+def _thumbnails(root, assets):
+    directory = output_path(root, 'dashboard/thumbnails')
+    directory.mkdir(parents=True, exist_ok=True)
+    sips = shutil.which('/usr/bin/sips') if sys.platform == 'darwin' else None
+    app = studio_meta.scanner.get()
+    paths = {}
+    if app:
+        # Bound decoder work even for a background import. Reuse existing files.
+        for asset in assets:
+            if asset.get('image') and asset['exists']:
+                name = asset['sha256'] + '.jpg'
+                if name not in paths:
+                    paths[name] = output_path(root, 'dashboard/thumbnails/' + name)
+        if sips and sum(not path.exists() for path in paths.values()) > 100:
+            sips = None
+        deadline = time.monotonic() + 20
+    for asset in assets:
+        if not asset.get('image') or not asset['exists']:
+            continue
+        name = asset['sha256'] + '.jpg'
+        thumb = paths[name] if app else output_path(root, 'dashboard/thumbnails/' + name)
+        if sips and not thumb.exists() and (not app or time.monotonic() < deadline):
+            # Decoding runs outside the writer lock. A failed or stale build
+            # must not expose partial bytes or remove another build's output.
+            temp = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=directory, suffix='.jpg', delete=False) as f:
+                    temp = Path(f.name)
+                subprocess.run([sips, '-s', 'format', 'jpeg', '-Z', '640',
+                                str(local(root, asset['path'], fresh=True)), '--out', str(temp)],
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=max(0.01, deadline - time.monotonic()) if app else 20)
+                if app:
+                    app.verify_image(asset['path'])
+                if not output_path(root, 'dashboard/thumbnails/' + name).exists():
+                    os.replace(temp, thumb)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            finally:
+                if temp:
+                    temp.unlink(missing_ok=True)
+        asset['thumb'] = 'thumbnails/' + name if thumb.is_file() else asset['url']
+
+
+def _template():
     template = (ASSETS / 'index.html').read_text(encoding='utf-8')
     template = template.replace('/*__CATEGORY_EDITOR__*/', (ASSETS / 'categories.js').read_text(encoding='utf-8'))
     for marker, filename in [('/*__STUDIO_CSS__*/', 'studio.css'), ('/*__STUDIO_JS__*/', 'studio.js')]:
         template = template.replace(marker, (ASSETS / filename).read_text(encoding='utf-8'))
-    atomic(local(root, 'dashboard/index.html'), template.replace('/*__PROJECT_DATA__*/', encoded))
+    return template
+
+
+def _embedded(value):
+    encoded = json.dumps(value, ensure_ascii=False, allow_nan=False)
+    return encoded.replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+
+
+def _render(template, state, payload=None, prefix=None):
+    # Keep the original self-contained JSON object. Only its final two fields
+    # depend on a sample edit. The offset comes from the renderer, never from
+    # matching user-controlled strings or parsing a potentially modified page.
+    before, after = template.split('/*__PROJECT_DATA__*/')
+    if prefix is None:
+        static = {k: v for k, v in payload.items() if k not in ('warnings', 'meta')}
+        prefix = (before + _embedded(static)[:-1] + ', ').encode()
+    suffix = _embedded({'warnings': state['warnings'], 'meta': state['meta']})[1:]
+    return prefix + (suffix + after).encode(), len(prefix)
+
+
+def _publish(root, state, template, rendered, categories=None):
+    scan = studio_meta.scanner.get()
+    if scan:
+        scan.verify()
+        studio_meta.verify_revision(root, state['fingerprint'])
+        if _template() != template:
+            raise studio_meta.Conflict('Renderer changed during build')
+    if categories is not None:
+        category_file = output_path(root, '.studio/categories.json')
+        if not category_file.exists():
+            dump(category_file, categories)
+    page, offset = rendered
+    atomic(output_path(root, 'dashboard/index.html'), page)
+    studio_meta.mark_built(root, state)
+    if scan:
+        scan.page = {'source': scan.source, 'offset': offset, 'size': len(page),
+                     'sha256': sha256(page).hexdigest(),
+                     'template': sha256(template.encode()).hexdigest(),
+                     'thumbnails': scan.thumbnail_stamp()}
+
+
+def _incremental(root, expected_fingerprint):
+    scan = studio_meta.scanner.get()
+    baseline = scan.page
+    projection = scan.previous.get('projection')
+    if (not baseline or not projection or baseline['source'] != projection['source']
+            or projection['fingerprint'] != expected_fingerprint):
+        return None
+    template = _template()
+    page = output_path(root, 'dashboard/index.html')
+    if (not page.is_file() or baseline.get('size') != page.stat().st_size
+            or baseline['template'] != sha256(template.encode()).hexdigest()
+            or baseline['thumbnails'] != scan.thumbnail_stamp()):
+        return None
+    # A project can forge its own marker and page. Trust only the hash recorded
+    # by our previous renderer in the local library.
+    raw = page.read_bytes()
+    if sha256(raw).hexdigest() != baseline['sha256']:
+        return None
+    state = studio_meta.resume(root, expected_fingerprint)
+    if not state:
+        return None
+    rendered = _render(template, state, prefix=raw[:baseline['offset']])
+    with studio_meta.locked(root):
+        _publish(root, state, template, rendered)
+    return {'incremental': True, 'fingerprint': state['fingerprint']}
+
+
+def build(root, *, _locked=False, as_json=False, expected_fingerprint=None, quick=False):
+    root = root.expanduser().resolve()
+    scan = studio_meta.scanner.get()
+    background = bool(scan and expected_fingerprint and not _locked)
+    if not _locked and not background:
+        with studio_meta.locked(root):
+            return build(root, _locked=True, as_json=as_json, expected_fingerprint=expected_fingerprint)
+    if scan:
+        if background and quick:
+            result = _incremental(root, expected_fingerprint)
+            if result:
+                return result
+        scan.begin()
+    payload, project, cache = _collect(root)
+    if background:
+        state = _state(root, payload, project)
+        if state['fingerprint'] != expected_fingerprint:
+            raise studio_meta.Conflict('Project changed before rendering')
+        if state['needs_sync'] or not state['initialized'] or not scan.ready:
+            # A legacy caller may still require reconciliation or link resolution.
+            with studio_meta.locked(root):
+                return build(root, _locked=True, as_json=as_json,
+                             expected_fingerprint=expected_fingerprint)
+    else:
+        state = _state(root, payload, project, write=True, expected_fingerprint=expected_fingerprint)
+    payload['meta'] = state['meta']
+    _thumbnails(root, cache.values())
+    if scan:
+        scan.dashboard_created()
+    template = _template()
+    rendered = _render(template, state, payload)
+    if background:
+        # Keep enumeration, decoding and serialization out of the editor's lock.
+        with studio_meta.locked(root):
+            _publish(root, state, template, rendered, payload['categories'])
+    else:
+        _publish(root, state, template, rendered, payload['categories'])
+    if as_json:
+        return {**state, 'needs_build': False}
     print('Dashboard: ' + str(root / 'dashboard/index.html'))
-    print(f"{len(refs)} references, {len(tasks)} tasks, {len(kept)} retained, {len(markdown)} Markdown documents, {len(unregistered)} unregistered")
-    for warning in warnings:
+    print(f"{len(payload['references'])} references, {len(payload['tasks'])} tasks, "
+          f"{len(payload['retained'])} retained, {len(payload['documents'])} Markdown documents, "
+          f"{len(payload['unregistered'])} unregistered")
+    for warning in payload['warnings']:
         print('Warning: ' + warning)
     return payload
 
 
 def record(root, kind, filename):
     root = root.expanduser().resolve()
+    with studio_meta.locked(root):
+        _record(root, kind, filename)
+
+
+def _record(root, kind, filename):
     project, _ = read_project(root)
     path = local(root, filename)
     item = load(path)
     if kind == 'task':
-        if filename not in project['tasks']:
+        if filename not in project.setdefault('tasks', []):
             project['tasks'].append(filename)
     else:
         require(item, ['id'], kind)
         key = {'reference': 'references', 'retained': 'retained'}[kind]
-        items = project[key]
+        items = project.setdefault(key, [])
         existing = next((i for i, r in enumerate(items) if r['id'] == item['id']), None)
         if existing is None:
             items.append(item)
         else:
             items[existing] = item
     # Validate candidate before replacing the registry or generated page.
-    task_paths = list(dict.fromkeys(project['tasks'] + [p.relative_to(root).as_posix() for p in (root / 'tasks').glob('*/task.json')]))
-    validate(project, [load(local(root, p)) for p in task_paths])
     validate_paths(root, item)
-    validate_copies(root, project, [load(local(root, p)) for p in task_paths])
-    dump(local(root, '.studio/project.json'), project)
-    build(root)
+    validate_copies(root, project, [load(path) for path in _task_paths(root, project)])
+    registry = output_path(root, '.studio/project.json')
+    before = registry.read_text(encoding='utf-8')
+    dump(registry, project)
+    try:
+        build(root, _locked=True)
+    except Exception:
+        atomic(registry, before)
+        raise
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['init', 'build', 'check', 'record'])
+    parser.add_argument('command', choices=['init', 'build', 'check', 'record', 'inspect', 'meta-init', 'meta-apply'])
     parser.add_argument('workspace', type=Path)
     parser.add_argument('--title')
     parser.add_argument('--kind', choices=['reference', 'task', 'retained'])
     parser.add_argument('--file', help='JSON record path relative to workspace')
+    parser.add_argument('--json', action='store_true', help='Emit the workspace state as one JSON value')
+    parser.add_argument('--scan-json', action='store_true', help='Use trusted local app scan state from stdin')
+    parser.add_argument('--stdin-json', action='store_true', help='Read the meta-apply operation from stdin')
+    parser.add_argument('--expected-fingerprint', help='Only initialize or build the inspected project version')
     args = parser.parse_args()
+    if args.expected_fingerprint is not None and args.command not in ('meta-init', 'build'):
+        parser.error('--expected-fingerprint is only valid for meta-init and build')
     root = args.workspace.expanduser().resolve()
+    if args.json and args.command in ('init', 'record'):
+        parser.error('--json is for inspect, check, meta-init, meta-apply or build')
+    if args.scan_json and (args.stdin_json or not args.json or args.command not in (
+            'inspect', 'build', 'meta-init', 'meta-apply')):
+        parser.error('--scan-json requires --json and replaces --stdin-json for the local app')
+    if not args.scan_json and args.stdin_json != (args.command == 'meta-apply'):
+        parser.error('meta-apply requires --stdin-json, no other command accepts it')
+    scan = token = None
     try:
-        if args.command == 'init': init(root, args.title)
-        elif args.command == 'record':
-            if not args.kind or not args.file: parser.error('record needs --kind and --file')
+        if args.scan_json:
+            body = json.load(sys.stdin.buffer)
+            if not isinstance(body, dict):
+                raise ValueError('Expected a scan request')
+            spec = importlib.util.spec_from_file_location('scan_cache', SCRIPT.with_name('scan_cache.py'))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            scan = module.Scan(root, body.get('cache'), studio_meta.Conflict)
+            if args.command == 'inspect' and body.get('quick') is True and scan.unchanged(body.get('scope')):
+                print('{"unchanged":true}')
+                return
+            if args.command == 'inspect':
+                scan.begin()
+            token = studio_meta.scanner.set(scan)
+        if args.command == 'init':
+            init(root, args.title)
+            return
+        if args.command == 'record':
+            if not args.kind or not args.file:
+                parser.error('record needs --kind and --file')
             record(root, args.kind, args.file)
-        elif args.command == 'check':
-            read_project(root)
-            read_categories(root)
-            print('Project records valid')
-        else: build(root)
-    except (ValueError, OSError, KeyError, TypeError) as e:
-        parser.exit(1, 'Error: ' + str(e) + '\n')
+            return
+        if args.command == 'build':
+            state = build(root, as_json=args.json, expected_fingerprint=args.expected_fingerprint,
+                          quick=scan and body.get('quick') is True)
+            if not args.json:
+                return
+        elif args.command == 'meta-apply':
+            request = body.get('mutation') if scan else json.load(sys.stdin.buffer)
+            if scan:
+                scan.undo = body.get('undo') is True
+            if not isinstance(request, dict):
+                raise ValueError('Expected a meta-apply JSON object')
+            state = sync(root, request, quick=scan and body.get('quick') is True)
+        elif args.command == 'meta-init':
+            state = sync(root, expected_fingerprint=args.expected_fingerprint,
+                         artwork=body.get('artwork') if scan else None)
+        else:
+            state = inspect(root)
+        if scan:
+            state['scan'] = scan.finish()
+        if args.json:
+            print(json.dumps(state, ensure_ascii=True, allow_nan=False))
+        else:
+            if args.command == 'check':
+                print('Project records valid')
+            print(f"{state['title']}: {len(state['inventory'])} samples, revision {state['meta']['revision']}, "
+                  f"needs_sync={state['needs_sync']}, needs_build={state['needs_build']}")
+            for warning in state['warnings']:
+                print('Warning: ' + warning)
+    except studio_meta.Conflict as error:
+        parser.exit(3, 'Conflict: ' + str(error) + '\n')
+    except (ValueError, OSError, KeyError, TypeError, AttributeError, RuntimeError) as error:
+        parser.exit(1, 'Error: ' + str(error) + '\n')
+    finally:
+        if token is not None:
+            studio_meta.scanner.reset(token)
 
 
 if __name__ == '__main__':

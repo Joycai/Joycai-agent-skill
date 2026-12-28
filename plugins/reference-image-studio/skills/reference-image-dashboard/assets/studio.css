@@ -106,3 +106,15 @@ details:not(.picker)[open]>summary:before{transform:rotate(90deg)}
   .asset-card>.actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,24px); align-items:center }
   .asset-card>.actions>* { justify-self:start }
 }
+.curation { display:block; margin-top:7px; font-size:12px; overflow-wrap:anywhere; white-space:normal }
+.curation>span {
+  display:inline-block;
+  background:color-mix(in srgb,var(--accent) 11%,var(--paper));
+  color:var(--accent);
+  padding:2px 7px;
+  border-radius:6px;
+  margin:0 5px 4px 0;
+}
+.curation .decision { color:var(--ink); background:var(--bg) }
+.curation small { display:block; color:var(--muted); white-space:pre-wrap; font-size:inherit }
+.grid:not(.list) .curation small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }

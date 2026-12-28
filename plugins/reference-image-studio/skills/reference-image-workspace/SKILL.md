@@ -2,8 +2,8 @@
 name: reference-image-workspace
 description: 初始化参考图创作工作区，收录和更新参考图片、文字描述与已确认设定，维护可信来源、适用范围和参考索引。用于整理素材、补充或纠正设定；不执行图片生成或修复。
 metadata:
-  version: "1.2.0"
-  updated: "2026-10-15"
+  version: "1.3.0"
+  updated: "2026-12-28"
 ---
 
 # 参考工作区与知识维护
@@ -18,7 +18,7 @@ metadata:
 python3 "<skill目录>/scripts/init_workspace.py" "<工作区路径>"
 ```
 
-脚本创建标准目录与缺少的规则/索引，初始化 `.studio/project.json` 并构建 `dashboard/index.html`。登记表和原件不覆盖；Dashboard 页面与缩略图是可重建产物。已有 `AGENTS.md` 时，规则写入 `REFERENCE_WORKSPACE.md`；阅读两者后，将适用的参考工作区规则合并进现有约定或添加链接，保留其他项目规则。重复运行不重复添加规则。
+脚本创建标准目录与缺少的规则/索引，初始化 `.studio/project.json` 和共享样本清单 `.studio/meta.json`，构建 `dashboard/index.html`。登记表和原件不覆盖；Dashboard 页面与缩略图是可重建产物。已有 `AGENTS.md` 时，规则写入 `REFERENCE_WORKSPACE.md`；阅读两者后，将适用的参考工作区规则合并进现有约定或添加链接，保留其他项目规则。重复运行不重复添加规则。
 
 初始化不需要用户先交齐图片。缺少材料时完成目录与规则，再明确告知下一步需要哪些参考图片或文字设定；无需提供待修图片。不要扫描或复制无关工作区的素材；不自动继承本 skill 来源项目的角色、编号和设定。
 
@@ -50,3 +50,5 @@ python3 "<skill目录>/scripts/init_workspace.py" "<工作区路径>"
 收录或更改参考时，同步 `.studio/project.json` 的 reference 稳定编号、来源、确认状态与适用范围并 build；仅文字设定也可登记文本路径。用户明确保留结果时登记 retained 及 task/step/output 来源，不把保留自动升级为参考。网页展示与索引应表达同一确认边界，避免只改其中一处。
 
 已有项目接入只根据实际索引、历史记录与用户确认登记，不从文件名推断可信性；缺失历史输入和 prompt 明示未知。未登记的图片仅进入未登记栏。页面是快照，各创作技能在每次产出或失败后 build，用户刷新即可观察。
+
+样本分类、采用状态和备注按 [样本整理记录协议](../reference-image-dashboard/references/workspace-contract.md#样本整理记录) 与独立工作台同步。通过 `dashboard.py meta-apply` 更新整理记录，随后 `build`。采用状态不会提升可信等级，也不能代替明确的保留或归档要求。

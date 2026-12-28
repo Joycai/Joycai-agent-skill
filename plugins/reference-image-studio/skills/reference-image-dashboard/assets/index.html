@@ -6,7 +6,7 @@
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]):not([data-theme="dark"]){color-scheme:dark;--bg:#1b191c;--paper:#262328;--ink:#eee9e8;--muted:#b9b0b6;--accent:#ddb2d5;--on-accent:#2c202b;--line:#49424a;--photo:#211f23;--notice:#392e20;--notice-line:#705b3b}}
 .group-heading{grid-column:1/-1;margin:12px 0 0}.group-tools,.editor-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.group-tools{margin-bottom:16px}.editor-row{margin:16px 0}.editor-row select{max-width:100%}.top{flex-wrap:wrap}.top h1{margin-right:auto}.tools input{color:var(--ink)}#categoryDialog{max-width:620px}
 /*__STUDIO_CSS__*/
-</style></head><body><aside class="rail"><strong class="brand">Reference Studio</strong><nav aria-label="项目目录" class="nav" id="nav"></nav><label>主题 <select id="theme"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label></aside><main class="shell"><header class="bar"><div id="crumb" aria-label="当前位置"></div><input id="search" type="search" placeholder="搜索标题、编号、模型、说明" aria-label="搜索素材"><button id="reload">刷新 ↻</button></header><div id="warnings"></div><div class="page-heading"><h1 id="title"></h1><span class="count" id="count" role="status"></span><button id="manageGroups">管理分类</button></div>
+</style></head><body><aside class="rail"><strong class="brand">Reference Studio</strong><nav aria-label="项目目录" class="nav" id="nav"></nav><label>主题 <select id="theme"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label></aside><main class="shell"><header class="bar"><div id="crumb" aria-label="当前位置"></div><input id="search" type="search" placeholder="搜索标题、编号、模型、说明" aria-label="搜索素材"><button id="reload">刷新 ↻</button></header><div id="warnings"></div><div class="page-heading"><h1 id="title"></h1><span class="count" id="count" role="status"></span><button id="manageGroups">管理形态</button></div>
 <section id="landing"></section>
 <div class="tools">
   <div class="filter-tools" role="group" aria-label="素材筛选">
@@ -14,6 +14,8 @@
     <select id="childFilter" aria-label="素材类型"></select>
     <select id="model" aria-label="模型筛选"><option value="all">全部模型</option></select>
     <select id="state" aria-label="参考状态"><option value="confirmed">已确认参考</option><option value="all">全部参考状态</option><option value="provisional">待确认</option><option value="superseded">已替代</option></select>
+    <select id="sampleCategory" aria-label="样本分类"></select>
+    <select id="decision" aria-label="样本采用状态"><option value="">全部采用状态</option><option value="pending">待审核</option><option value="accepted">已采用</option><option value="rejected">未采用</option></select>
     <select id="category" aria-label="文字资料分类" class="hidden"><option value="">全部分类</option></select>
   </div>
   <div class="layout-tools" role="group" aria-label="浏览方式">
@@ -21,7 +23,7 @@
     <label id="sizeLabel">网格大小 <input id="size" type="range" min="140" max="480" step="20" value="260"></label>
   </div>
 </div><div id="grid" class="grid"></div><p class="foot" id="footer"></p><div class="toast" id="toast" role="status"></div></main><div class="dock"><span id="selection" aria-live="polite"></span><button id="compare" class="primary" disabled>并排对比</button><button id="copy" disabled>复制所选编号</button><button id="clear">清空</button></div><dialog id="viewer" aria-labelledby="viewtitle"><div class="dialoghead"><h2 id="viewtitle"></h2><div><button id="prev" aria-label="上一张">←</button> <button id="next" aria-label="下一张">→</button> <button id="viewclose">关闭 ×</button></div></div><div class="view" id="view"></div></dialog><dialog id="detail" aria-labelledby="detailtitle"><div class="dialoghead"><h2 id="detailtitle"></h2><button id="detailclose">关闭 ×</button></div><div class="detailbody" id="detailbody"></div></dialog>
-<dialog id="categoryDialog" aria-labelledby="categoryTitle"><div class="dialoghead"><h2 id="categoryTitle">管理分类</h2><button id="categoryClose">关闭</button></div><div class="detailbody">
+<dialog id="categoryDialog" aria-labelledby="categoryTitle"><div class="dialoghead"><h2 id="categoryTitle">管理服装与形态</h2><button id="categoryClose">关闭</button></div><div class="detailbody">
 <div class="editor-row"><label>服装 / 形态 <select id="editGroup"></select></label><button id="addGroup">新增形态</button><button id="renameGroup">改名</button><button id="removeGroup">删除形态</button></div>
 <div class="editor-row"><label>素材类型 <select id="editChild"></select></label><button id="addChild">新增类型</button><button id="renameChild">改名</button><button id="removeChild">删除类型</button></div>
 <button class="primary" id="assignGroup">应用到此素材</button>
@@ -52,21 +54,40 @@ for(const item of project.unregistered)add({...item,key:item.id,section:'unregis
 for(const item of project.archives||[]){if(!catalog.some(x=>['archived','deleted'].includes(x.section)&&x.path===item.path))add({...item,key:'archive:'+item.path,id:item.path,title:item.path.split('/').pop(),section:'archived',note:item.reason,version:'已归档'})}
 /*__STUDIO_JS__*/
 /*__CATEGORY_EDITOR__*/
+const sampleByPath=new Map((project.meta?.samples||[]).map(s=>[s.path,s]));
+const decisionNames={pending:'待审核',accepted:'已采用',rejected:'未采用'};
+function sampleFor(item){return sampleByPath.get(item.asset?.path||item.path)}
+// Only expose active, registered or discovered assets. Detached annotations never supply a file URL.
+const sampleItems=[...new Map(groupItems.filter(sampleFor).map(item=>[sampleFor(item).path,item])).values()];
+options('sampleCategory','全部样本分类',[...(project.meta?.categories||[]),''].map(name=>[JSON.stringify(name),name||'未分类']));
+function curation(item){
+  const sample=sampleFor(item);
+  if(!sample)return '';
+  const label=sample.review_required?'图片已更换 · 待复审':decisionNames[sample.decision];
+  return `<span class="curation">
+    <span>${esc(sample.category||'未分类')}</span><span class="decision">${esc(label)}</span>
+    ${sample.note?`<small>样本备注 · ${esc(sample.note)}</small>`:''}
+  </span>`;
+}
 try{const stored=JSON.parse(localStorage.getItem(storageKey)||'{}');selected=new Set((stored.selected||[]).filter(k=>(byKey.get(k)?.asset?.image&&!byKey.get(k)?.asset?.deleted)).slice(0,4))}catch(e){}
 function save(){try{localStorage.setItem(storageKey,JSON.stringify({selected:[...selected],tab}))}catch(e){}$('selection').textContent=`已选 ${selected.size} / 4 张`;$('compare').disabled=selected.size<2;$('copy').disabled=!selected.size}
 function visible() {
   const query=$('search').value.trim().toLowerCase();
-  const items=tab==='groups'?groupItems:catalog;
+  const items=tab==='samples'?sampleItems:tab==='groups'?groupItems:catalog;
   const filtered=items.filter(item=>{
     if(tab==='groups') {
       if(!matchesGroup(item)) return false;
-    } else if(tab==='cover' ? ['archived','deleted'].includes(item.section) : item.section!==tab) return false;
+    } else if(tab!=='samples' && (tab==='cover' ? ['archived','deleted'].includes(item.section) : item.section!==tab)) return false;
     const fields=[item.id,item.title,item.version,item.taskTitle,item.model,item.note,item.path];
     if(tab==='groups') fields.push(...classification(item));
     if(tab==='documents') {
       if($('category').value && item.category!==$('category').value) return false;
       fields.push(item.category,item.text,item.scope,item.source);
     } else {
+      const sample=sampleFor(item);
+      if($('sampleCategory').value && $('sampleCategory').value!==JSON.stringify(sample?.category))return false;
+      if($('decision').value && sample?.decision!==$('decision').value)return false;
+      if(sample)fields.push(sample.title,sample.category,sample.note,decisionNames[sample.decision]);
       if($('model').value!=='all' && item.model!==$('model').value) return false;
       if(tab==='references' && $('state').value!=='all' && item.status!==$('state').value) return false;
     }
@@ -90,8 +111,8 @@ function assetCard(item) {
   const a=item.asset,card=document.createElement('article');
   card.className='card asset-card'+(selected.has(item.key)?' selected':'');
   const hasImage=a?.exists && a.image && !a.deleted;
-  const meta=[item.model,item.version!==item.id && item.version,statusNames[item.status]||item.status,a?.dimensions?.join(' × ')].filter(Boolean).join(' · ');
-  const caption=item.title||item.id||item.path||'未命名素材';
+  const meta=[tab==='samples' && (item.section==='references'?'参考资料':sections[item.section]||'任务输入'),item.model,item.version!==item.id && item.version,statusNames[item.status]||item.status,a?.dimensions?.join(' × ')].filter(Boolean).join(' · ');
+  const caption=(tab==='samples' && sampleFor(item)?.title)||item.title||item.id||item.path||'未命名素材';
   const media=hasImage
     ? `<button class="photo" aria-label="放大 ${esc(caption)}"><img src="${esc(a.thumb)}" alt="${esc(caption)}" loading="lazy"></button>`
     : `<div class="placeholder">${a?.deleted?'已删除':a&&!a.exists?'意外缺失':item.status==='failed'?'本次尝试失败':'暂无图片'}</div>`;
@@ -99,6 +120,7 @@ function assetCard(item) {
     <h3 title="${esc(caption)}">${esc(caption)}</h3>
     <div class="meta" title="${esc(meta)}">${item.id?`<span class="asset-id">${esc(item.id)}</span>`:''}${esc(meta)}</div>
     <div class="note">${esc(item.note||'说明未记录')}</div>
+    ${curation(item)}
     </div><div class="actions">
     ${hasImage?`<label><input type="checkbox" ${selected.has(item.key)?'checked':''}>对比</label><a href="${esc(a.url)}" target="_blank" rel="noopener">原图 ↗</a>`:''}
     <button class="details" title="${item.task?'查看任务输入、输出与 Prompt':'查看完整说明'}">${item.task?'任务详情':'查看说明'}</button></div>`;
@@ -122,8 +144,9 @@ function render() {
   $('count').hidden=overview;
   $('childFilter').classList.toggle('hidden',tab!=='groups');
   $('category').classList.toggle('hidden',tab!=='documents');
+  for(const id of ['sampleCategory','decision'])$(id).classList.toggle('hidden',!project.meta||tab==='documents');
   $('model').classList.toggle('hidden',tab==='documents');
-  $('search').placeholder=tab==='documents'?'搜索标题、分类、正文':'搜索标题、编号、模型、说明';
+  $('search').placeholder=tab==='documents'?'搜索标题、分类、正文':'搜索标题、编号、模型、备注';
   $('state').classList.toggle('hidden',tab!=='references');
   syncPickers();
   if(overview){save();return}
@@ -150,11 +173,11 @@ function render() {
     if (assetsByPath.has(item.path) && !item.asset?.archived && !item.asset?.deleted) addClassifyButton(card,item);
     $('grid').append(card);
   }
-  if(!list.length){const empty=document.createElement('div');empty.className='empty';empty.textContent={cover:'没有找到匹配的素材。',groups:'此分类下暂无符合条件的素材。',references:'尚无符合条件的参考。\n新增图片需登记来源、适用范围与确认依据。',documents:'暂无符合条件的 Markdown 资料。',tasks:'尚无任务记录。\n每次尝试登记输入、模型、prompt 与输出后，会显示在这里。',retained:'尚无明确保留的结果。\n选择对比不会自动改写保留状态。',unregistered:'暂无未登记图片。',archived:'暂无归档结果。',deleted:'暂无主动删除的结果。'}[tab];$('grid').append(empty)}save()}
-function showImages(items){active=items;$('viewtitle').textContent=items.length>1?'并排对比':items[0].title;$('prev').hidden=$('next').hidden=items.length!==1;$('view').style.gridTemplateColumns=`repeat(${items.length},minmax(0,1fr))`;$('view').style.setProperty('--n',items.length);$('view').innerHTML=items.map(x=>`<figure><img src="${esc(x.asset.url)}" alt="${esc(x.title)}"><figcaption><strong>${esc(x.id||x.version)} · ${esc(x.title)}</strong><br>${esc(x.model||'')} · ${esc(x.asset.dimensions?.join(' × ')||'尺寸未记录')}<br>${esc(x.note||'')}<br><a href="${esc(x.asset.url)}" target="_blank" rel="noopener">打开原图 ↗</a></figcaption></figure>`).join('');if(!$('viewer').open)$('viewer').showModal()}
+  if(!list.length){const empty=document.createElement('div');empty.className='empty';empty.textContent=tab!=='documents' && ($('sampleCategory').value||$('decision').value)?'当前栏目没有匹配的样本，请调整分类或采用状态。':{samples:'暂无符合条件的图片样本。',cover:'没有找到匹配的素材。',groups:'此分类下暂无符合条件的素材。',references:'尚无符合条件的参考。\n新增图片需登记来源、适用范围与确认依据。',documents:'暂无符合条件的 Markdown 资料。',tasks:'尚无任务记录。\n每次尝试登记输入、模型、prompt 与输出后，会显示在这里。',retained:'尚无明确保留的结果。\n选择对比不会自动改写保留状态。',unregistered:'暂无未登记图片。',archived:'暂无归档结果。',deleted:'暂无主动删除的结果。'}[tab];$('grid').append(empty)}save()}
+function showImages(items){active=items;$('viewtitle').textContent=items.length>1?'并排对比':items[0].title;$('prev').hidden=$('next').hidden=items.length!==1;$('view').style.gridTemplateColumns=`repeat(${items.length},minmax(0,1fr))`;$('view').style.setProperty('--n',items.length);$('view').innerHTML=items.map(x=>`<figure><img src="${esc(x.asset.url)}" alt="${esc(x.title)}"><figcaption><strong>${esc(x.id||x.version)} · ${esc(x.title)}</strong><br>${esc(x.model||'')} · ${esc(x.asset.dimensions?.join(' × ')||'尺寸未记录')}<br>${esc(x.note||'')}${curation(x)}<br><a href="${esc(x.asset.url)}" target="_blank" rel="noopener">打开原图 ↗</a></figcaption></figure>`).join('');if(!$('viewer').open)$('viewer').showModal()}
 function stepImage(offset){if(active.length!==1)return;const list=tab==='cover'&&!$('search').value.trim()?coverItems().images:visible().filter(x=>x.asset?.exists&&x.asset?.image),i=list.findIndex(x=>x.key===active[0].key);if(list.length)showImages([list[(i+offset+list.length)%list.length]])}
 function docs(items){return(items||[]).map(d=>`<details><summary>${esc(d.title||d.path||'说明文档')}</summary><pre class="text">${esc(d.text)}</pre>${d.asset?.exists?`<a href="${esc(d.asset.url)}" target="_blank" rel="noopener">打开文档 ↗</a>`:''}</details>`).join('')}
-function strip(items,task,step,isInput){return `<div class="strip">${items.map((x,i)=>{const a=x.asset;const key=isInput?`input:${task.id}:${step.id}:${i}`:`out:${task.id}:${step.id}:${x.id}`;if(isInput)byKey.set(key,{...x,key,title:x.role,model:'输入',asset:a});return `<figure>${a?.exists&&a?.image&&!a?.deleted?`<button data-image="${esc(key)}" aria-label="放大 ${esc(x.role||x.title||x.id)}"><img src="${esc(a.thumb)}" alt="${esc(x.role||x.title||x.id)}" loading="lazy"></button>`:`<div class="placeholder">${a?.deleted?'已删除':a?.exists?'文档输入':'意外缺失'}</div>`}<figcaption>${esc(x.role||x.title||x.id)}${isInput?` · ${x.sent===true?'已传工具':x.sent===false?'未传工具，仅查阅':'是否传入未记录'}`:''}<br>${esc(x.path)}${a?.deleted?`<br>${esc(a.deletion_reason)}<br>${esc(a.deleted_at||'')}`:''}${a?.exists&&!a?.deleted?`<br><a href="${esc(a.url)}" target="_blank" rel="noopener">打开文件 ↗</a>`:''}</figcaption></figure>`}).join('')}</div>`}
+function strip(items,task,step,isInput){return `<div class="strip">${items.map((x,i)=>{const a=x.asset;const key=isInput?`input:${task.id}:${step.id}:${i}`:`out:${task.id}:${step.id}:${x.id}`;if(isInput)byKey.set(key,{...x,key,title:x.role,model:'输入',asset:a});return `<figure>${a?.exists&&a?.image&&!a?.deleted?`<button data-image="${esc(key)}" aria-label="放大 ${esc(x.role||x.title||x.id)}"><img src="${esc(a.thumb)}" alt="${esc(x.role||x.title||x.id)}" loading="lazy"></button>`:`<div class="placeholder">${a?.deleted?'已删除':a?.exists?'文档输入':'意外缺失'}</div>`}<figcaption>${esc(x.role||x.title||x.id)}${isInput?` · ${x.sent===true?'已传工具':x.sent===false?'未传工具，仅查阅':'是否传入未记录'}`:''}<br>${esc(x.path)}${curation(x)}${a?.deleted?`<br>${esc(a.deletion_reason)}<br>${esc(a.deleted_at||'')}`:''}${a?.exists&&!a?.deleted?`<br><a href="${esc(a.url)}" target="_blank" rel="noopener">打开文件 ↗</a>`:''}</figcaption></figure>`}).join('')}</div>`}
 function showDocument(item) {
   $('detailtitle').textContent=item.title||item.path;
   const meta=[item.category,statusNames[item.status],item.source,item.scope].filter(Boolean);
@@ -164,7 +187,7 @@ function showDocument(item) {
   if(!$('detail').open) $('detail').showModal();
 }
 function showDetails(item){
-if(item.section==='documents'){showDocument(item);return}const task=taskMap.get(item.task||item.origin?.task);$('detailtitle').textContent=task?task.title:item.title;let html=docs(item.documents);const markdown=documentsByPath.get(item.path);if(markdown)html+=docs([markdown]);if(item.confirmation)html+=`<h3>确认与适用范围</h3><p>${esc(item.scope)}\n${esc(item.confirmation)}</p>`;if(item.origin)html+=`<p class="muted">来源：${esc(item.origin.task)} → ${esc(item.origin.step)} → ${esc(item.origin.output)}</p>`;if(task){html+=`<p>${esc(task.description||'')}</p><p class="muted">${esc(task.kind)} · ${esc(statusNames[task.status]||task.status)} · ${esc(task.created_at||'时间未记录')}</p>${docs(task.documents)}`;for(const s of task.steps||[])html+=`<section class="step" id="step-${esc(s.id)}"><h3>${esc(s.version)} <span class="muted">${esc(statusNames[s.status]||s.status)}</span></h3><p>${esc(s.model||'模型未记录')} · ${esc(s.created_at||'时间未记录')}</p>${s.error?`<div class="notice">${esc(s.error)}</div>`:''}<h4>输入与职责</h4>${strip(s.inputs||[],task,s,true)}<h4>输出</h4>${(s.outputs||[]).length?strip(s.outputs,task,s,false):'<p class="muted">本次无输出文件。</p>'}<details open><summary>实际 Prompt</summary><pre class="text">${esc(s.prompt?.text||'未记录')}</pre></details><details><summary>模型参数</summary><pre class="text">${esc(JSON.stringify(s.parameters||{},null,2))}</pre></details><h4>核对与说明</h4><p>${esc(s.checks||'未记录')}</p></section>`}else html+=`<p>${esc(item.note||'说明未记录')}</p><p class="muted">${esc(item.path||'')}</p>`;$('detailbody').innerHTML=html;for(const b of $('detailbody').querySelectorAll('[data-image]'))b.onclick=()=>showImages([byKey.get(b.dataset.image)]);if(!$('detail').open)$('detail').showModal();if(item.step){const section=document.getElementById('step-'+item.step);if(section)section.scrollIntoView({block:'start'})}}
+if(item.section==='documents'){showDocument(item);return}const task=taskMap.get(item.task||item.origin?.task);$('detailtitle').textContent=task?task.title:item.title;let html=curation(item)+docs(item.documents);const markdown=documentsByPath.get(item.path);if(markdown)html+=docs([markdown]);if(item.confirmation)html+=`<h3>确认与适用范围</h3><p>${esc(item.scope)}\n${esc(item.confirmation)}</p>`;if(item.origin)html+=`<p class="muted">来源：${esc(item.origin.task)} → ${esc(item.origin.step)} → ${esc(item.origin.output)}</p>`;if(task){html+=`<p>${esc(task.description||'')}</p><p class="muted">${esc(task.kind)} · ${esc(statusNames[task.status]||task.status)} · ${esc(task.created_at||'时间未记录')}</p>${docs(task.documents)}`;for(const s of task.steps||[])html+=`<section class="step" id="step-${esc(s.id)}"><h3>${esc(s.version)} <span class="muted">${esc(statusNames[s.status]||s.status)}</span></h3><p>${esc(s.model||'模型未记录')} · ${esc(s.created_at||'时间未记录')}</p>${s.error?`<div class="notice">${esc(s.error)}</div>`:''}<h4>输入与职责</h4>${strip(s.inputs||[],task,s,true)}<h4>输出</h4>${(s.outputs||[]).length?strip(s.outputs,task,s,false):'<p class="muted">本次无输出文件。</p>'}<details open><summary>实际 Prompt</summary><pre class="text">${esc(s.prompt?.text||'未记录')}</pre></details><details><summary>模型参数</summary><pre class="text">${esc(JSON.stringify(s.parameters||{},null,2))}</pre></details><h4>核对与说明</h4><p>${esc(s.checks||'未记录')}</p></section>`}else html+=`<p>${esc(item.note||'说明未记录')}</p><p class="muted">${esc(item.path||'')}</p>`;$('detailbody').innerHTML=html;for(const b of $('detailbody').querySelectorAll('[data-image]'))b.onclick=()=>showImages([byKey.get(b.dataset.image)]);if(!$('detail').open)$('detail').showModal();if(item.step){const section=document.getElementById('step-'+item.step);if(section)section.scrollIntoView({block:'start'})}}
 for(const category of [...new Set(catalog.filter(item=>item.section==='documents').map(item=>item.category))].sort((a,b)=>a.localeCompare(b,'zh-CN'))) {
   const option=document.createElement('option');
   option.value=category;
@@ -175,7 +198,12 @@ $('title').textContent=project.title;document.title=project.title+' · 创作 Da
 for(const name of [...new Set(catalog.map(x=>x.model).filter(Boolean))]){const o=document.createElement('option');o.value=name;o.textContent=name;$('model').append(o)}
 if(project.warnings.length){const warning=document.createElement('details');warning.className='notice';const summary=document.createElement('summary');summary.textContent=`发现 ${project.warnings.length} 项文件异常（展开查看）`;const list=document.createElement('ul');for(const text of project.warnings){const line=document.createElement('li');line.textContent=text;list.append(line)}warning.append(summary);warning.append(list);$('warnings').append(warning)}
 $('footer').innerHTML='<details><summary>关于此快照</summary><p>本地项目快照 · 每次任务记录或素材变更后由技能重新构建，再刷新页面。单独放入的图片显示在“未登记素材”。对比选择仅保存在当前浏览器，不代表保留或确认。归档结果原位保留；已删除结果仅保留历史记录，不可恢复。意外缺失单独报告。</p></details>';
-for(const id of ['model','state','category'])$(id).onchange=render;$('search').oninput=render;$('reload').onclick=()=>location.reload();$('compare').onclick=()=>showImages([...selected].map(k=>byKey.get(k)));$('clear').onclick=()=>{selected.clear();render()};$('copy').onclick=async()=>{const text=[...selected].map(k=>{const x=byKey.get(k);return `${x.id||x.key} · ${x.taskTitle||''} · ${x.title} · ${x.model||''}`}).join('\n');try{await navigator.clipboard.writeText(text);$('toast').textContent='已复制所选编号。'}catch(e){await ask('复制所选编号','请选择并复制以下内容。',text)}};function setView(list){
+if(project.meta){
+  const revision=document.createElement('small');
+  revision.textContent=`样本修订 ${project.meta.revision} · 采用状态仅供挑选。可信参考、保留和归档记录独立维护。`;
+  $('footer').append(revision);
+}
+for(const id of ['model','state','category','sampleCategory','decision'])$(id).onchange=render;$('search').oninput=render;$('reload').onclick=()=>location.reload();$('compare').onclick=()=>showImages([...selected].map(k=>byKey.get(k)));$('clear').onclick=()=>{selected.clear();render()};$('copy').onclick=async()=>{const text=[...selected].map(k=>{const x=byKey.get(k);return `${x.id||x.key} · ${x.taskTitle||''} · ${x.title} · ${x.model||''}`}).join('\n');try{await navigator.clipboard.writeText(text);$('toast').textContent='已复制所选编号。'}catch(e){await ask('复制所选编号','请选择并复制以下内容。',text)}};function setView(list){
   $('grid').classList.toggle('list',list);
   $('rows').setAttribute('aria-pressed',list);
   $('tiles').setAttribute('aria-pressed',!list);

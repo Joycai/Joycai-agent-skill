@@ -74,14 +74,14 @@ function refreshEditor(group='',child='') {
 }
 function openEditor(item) {
   editingPath=item?.path || '';
-  $('categoryTitle').textContent=item?'编辑分类 · '+item.title:'管理分类';
+  $('categoryTitle').textContent=item?'编辑形态 · '+item.title:'管理服装与形态';
   $('assignGroup').hidden=!item;
   refreshEditor(...(item?classification(item):[]));
   $('categoryDialog').showModal();
 }
 function addClassifyButton(card,item) {
   const button=document.createElement('button');
-  button.textContent='编辑分类';
+  button.textContent='编辑形态';
   button.onclick=()=>openEditor(item);
   card.querySelector('.actions').append(button);
 }

@@ -50,6 +50,11 @@ def inspect(root, paths):
 
 def update(root, paths, reason, restore=False, include_protected=False):
     root = root.expanduser().resolve()
+    with dashboard.studio_meta.locked(root):
+        return _update(root, paths, reason, restore, include_protected)
+
+
+def _update(root, paths, reason, restore, include_protected):
     report = inspect(root, paths)
     project, _ = dashboard.read_project(root)
     if any(x.get('deleted') and x['path'] in {r['path'] for r in report} for x in project.get('archives', [])):
@@ -72,11 +77,11 @@ def update(root, paths, reason, restore=False, include_protected=False):
                                  'reason': reason, 'references': item['references'],
                                  'text_mentions': item['text_mentions']})
     # Only the registry changes. Image bytes, task manifests and historical links stay intact.
-    registry = dashboard.local(root, '.studio/project.json')
+    registry = dashboard.output_path(root, '.studio/project.json')
     before = registry.read_text(encoding='utf-8')
     dashboard.dump(registry, project)
     try:
-        dashboard.build(root)
+        dashboard.build(root, _locked=True)
     except Exception:
         dashboard.atomic(registry, before)
         raise

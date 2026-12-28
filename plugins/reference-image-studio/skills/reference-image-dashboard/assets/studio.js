@@ -1,4 +1,4 @@
-const sections={cover:'角色概览',groups:'服装与形态',references:'可信参考',documents:'设定资料',tasks:'创作记录',retained:'保留成果',unregistered:'未登记素材',archived:'已归档',deleted:'已删除'};
+const sections={cover:'角色概览',...(project.meta?{samples:'样本库'}:{}),groups:'服装与形态',references:'可信参考',documents:'设定资料',tasks:'创作记录',retained:'保留成果',unregistered:'未登记素材',archived:'已归档',deleted:'已删除'};
 let expanded=true;
 function navigate(section,group='',child=''){
   tab=section;
@@ -6,6 +6,7 @@ function navigate(section,group='',child=''){
   refreshFilters();
   $('childFilter').value=child;
   $('model').value='all';
+  $('sampleCategory').value=$('decision').value='';
   $('search').value='';
   if(section==='groups')expanded=true;
   render();

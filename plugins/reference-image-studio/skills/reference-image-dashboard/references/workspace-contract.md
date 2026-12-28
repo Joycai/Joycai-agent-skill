@@ -12,6 +12,11 @@ tasks/<task-id>/            每个请求的过程
   PLAN.md / NOTES.md        适用时保留方案、授权、检查记录
 retained/<collection>/      用户明确保留的作品副本；保留不等于可信标准
 .studio/project.json        参考/保留登记与旧任务路径入口
+.studio/categories.json     服装与形态分类树
+.studio/meta.json           项目与工作台共享的样本清单和挑选记录
+.studio/backups/            替换已有 meta.json 前的备份
+.studio/dashboard-build.json 最近一次成功构建的样本修订号和指纹
+.studio/dashboard.lock      项目写锁，文件可常驻
 dashboard/index.html        生成的离线页面
 dashboard/thumbnails/       可重建缓存，不是原件
 ```
@@ -65,6 +70,74 @@ Dashboard 的「文字资料」收录参考条目本身和所附的 `.md`，也�
 只指定形态时，第二项写空字符串。省略路径表示未归类。页面中重命名分组会同步更新归属；删除二级分组时，素材退回所属形态；删除形态时，素材退回未归类。归档、删除和恢复沿用原有生命周期记录。
 
 `tasks` 是额外 task.json 路径数组；`tasks/*/task.json` 自动发现，不必重复登记。`scan_roots` 仅为未登记图片发现范围，不表示其内容可信。可显式添加已有项目相关目录；不默认为整个磁盘扫描。
+
+## 样本整理记录
+
+`.studio/meta.json` 是独立工作台和 Skill 共享的项目文件，随项目一起复制。原有 `.studio/project.json` 及各 `task.json` 继续记录出处、用途和任务过程。[JSON Schema](meta.schema.json) 定义字段格式，分类引用、唯一性和项目路径边界由共享写入器校验。以下为精简示例。
+
+```json
+{
+  "schema_version": 1,
+  "project_id": "e7cf071e-121c-4a6b-9783-0617f57b8008",
+  "revision": 3,
+  "categories": ["角色设计", "环境场景"],
+  "samples": [
+    {
+      "sample_id": "f1d848f7-29b0-4679-a0df-eba9232b70ff",
+      "path": "tasks/wind/outputs/01.png",
+      "title": "信使 · 晴空",
+      "category": "角色设计",
+      "decision": "accepted",
+      "note": "下一轮比较光线和轮廓。"
+    }
+  ]
+}
+```
+
+- 新清单从修订号 0 开始，自动分配项目和样本 ID。已有清单发生实质变化时递增 `revision`，重复构建保留标注、ID 和未知扩展字段。旧草案缺少样本 ID 时，首次同步补齐。不要在 meta 中写入原图、prompt、账号或密钥。页面构建时会把样本清单嵌入离线 HTML。
+- 按项目相对 POSIX 路径合并图片样本，同图多次引用时共享标注。相同字节的不同路径可单独选择。拒绝绝对路径、空段、`.`、`..`、反斜杠、冒号及越界链接。顶层 `.studio/`、`dashboard/`、`training/` 不参与自动发现。缺图保留已有记录，失去关联的标注报告警告，不能根据同名文件自动迁移。归档和主动删除仍只由 `project.archives` 认定。
+- `categories` 是项目内唯一的非空分类名列表，保留“未分类”作为界面占位。每个样本的 `category` 必须在列表内，空字符串表示尚未分类。样本分类与 `categories.json` 的服装形态、Markdown 的文字资料分类相互独立。
+- `decision` 可取 `pending`（待审核）、`accepted`（已采用）或 `rejected`（未采用）。新图默认待审核，备注 `note` 默认为空。已有 `content_sha256` 与同路径新文件不一致时，选择重置为待审核并标记 `review_required`。重新核对后显式设置 `decision` 清除此标记。样本挑选不修改可信参考、保留作品、归档或删除状态。
+
+### 同步操作
+
+下列命令中的 `dashboard.py` 位于本 skill 的 `scripts/` 目录。
+
+```text
+python3 dashboard.py inspect <workspace> --json
+python3 dashboard.py meta-init <workspace> --json
+python3 dashboard.py meta-apply <workspace> --stdin-json --json < change.json
+python3 dashboard.py build <workspace> --json
+```
+
+1. `inspect`、`check` 只读。响应中的 `inventory` 按路径提供文件状态和 `links` 来源关联，`meta` 包含待同步的样本预览，`fingerprint` 覆盖当前登记、素材和磁盘 meta。检查 `warnings`，保留缺图和失联记录。
+2. `meta-init` 和 `build` 可增加 `--expected-fingerprint <上次读取的指纹>`，写入器取得锁后会重新检查。工作台在升级及重建时使用此参数。`initialized=false` 时预览尚未写入，首次编辑前运行 `meta-init`。已有项目若 `needs_sync=true`，同一命令可补齐记录。请使用同步后返回的新版本及指纹。直接执行 `build` 也会同步并生成静态页。
+3. `meta-apply` 从标准输入接收一个 JSON 对象。修改前以最新响应的 `meta.revision` 和 `fingerprint` 替换示例值，并为每次新操作分配唯一的 `operation_id`。每个目标只能出现一次，补丁仅限 `category`、`decision`、`note`。不修改分类表时省略 `categories`，传入时它表示修改后的完整分类列表。新增分类要保留旧分类，改名或移除分类须确保所有样本引用仍然有效。不得以此接口修改归档、删除或失联样本。
+4. `meta-init` 与 `meta-apply` 仅写入清单。若 `needs_build=true`，执行 `build`，成功后刷新已打开的静态页。在“样本库”检索分类、备注及采用状态，按路径核对项目记录。若页面构建失败而清单已更新，只重试构建。
+
+```json
+{
+  "operation_id": "71b98a60-59ae-4f03-a3fe-540e4deb6286",
+  "base_revision": 3,
+  "fingerprint": "<最新响应中的 fingerprint>",
+  "changes": [
+    {
+      "path": "tasks/wind/outputs/01.png",
+      "patch": {"category": "角色设计", "decision": "accepted", "note": "完成复审。"}
+    }
+  ]
+}
+```
+
+所有清单写入都在项目锁内完成。覆盖已有 meta 前先在 `.studio/backups/` 留存上一版，再原子替换。重试最近一次写入时须发送完全相同的请求，避免重复修改。退出码 3 表示版本、指纹或操作 ID 冲突。此时重新读取状态并核对差异，不能只替换基线后强制重放。若出现删除、移动、覆盖同路径图片等变化，应重新确认目标。其他错误请按诊断修复源数据或权限，不能删除登记表来绕过校验。
+
+### 工作台的增量扫描
+
+独立执行上述命令时仍按原流程校验图片。Framebase 的本机服务可通过内部参数 `--scan-json --json` 从标准输入提供当前项目实例的扫描缓存。缓存仅由受信任的本机服务从 SQLite 读取，不接受浏览器或项目目录提供的缓存，不写入 meta。缓存版本、根目录或校验和不匹配时重新扫描。写入仍须取得项目锁并复核基线。
+
+工作台把静态页更新任务保存在本机 SQLite。保存后即可继续编辑，连续修改合并为最新目标。仅整理字段变化时，渲染器通过本机缓存核对素材、模板、缩略图和上一版 HTML 完整性，复用未变部分并更新内嵌清单及提示。无法复用时完整生成。发布仍通过项目锁、目标指纹和原子替换保护，页面成功写入后才更新 `.studio/dashboard-build.json`。等待工作台显示已同步后刷新网页。独立命令和已有项目布局保持兼容。
+
+此模式下，macOS 构建会复用已有的静态缩略图。若缺少的缩略图按内容去重后超过 100 张，或转码耗时达到约 20 秒，剩余图片直接使用原文件链接。可单独执行 `python3 dashboard.py build <workspace>` 补生成缩略图。
 
 ## 任务记录
 
