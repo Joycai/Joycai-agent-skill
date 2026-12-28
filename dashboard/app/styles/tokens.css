@@ -534,7 +534,7 @@ small {
     opacity: 0;
     transition-property: opacity, visibility !important;
   }
-  .chat-slot.open {
+  .chat-slot.is-open {
     opacity: 1;
   }
 }

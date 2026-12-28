@@ -52,13 +52,15 @@ export type ProposalCardEntry = {
 const sectionRegistry: ProposalCardEntry[] = [
   {
     id: 'imports',
-    render: ({ turn }) => <ImportProposalCards turn={turn} />,
+    render: ({ turn }) =>
+      turn.imports?.length ? <ImportProposalCards turn={turn} /> : null,
   },
   {
     id: 'replacements',
-    render: ({ turn, snapshot }) => (
-      <ReplaceProposalCards turn={turn} snapshot={snapshot} />
-    ),
+    render: ({ turn, snapshot }) =>
+      turn.replacements?.length ? (
+        <ReplaceProposalCards turn={turn} snapshot={snapshot} />
+      ) : null,
   },
   {
     id: 'metadata',
@@ -72,7 +74,8 @@ const sectionRegistry: ProposalCardEntry[] = [
   },
   {
     id: 'deletions',
-    render: ({ turn }) => <DeleteProposalCard turn={turn} />,
+    render: ({ turn }) =>
+      turn.deletions?.length ? <DeleteProposalCard turn={turn} /> : null,
   },
 ]
 
@@ -167,6 +170,7 @@ export function ProposalCardRenderer({
     turn.artwork ||
     renderedSections.length
   )
+  if (running && isLast) return null
   if (!hasProposalContent) return null
 
   const approveLabel = turn.artwork
