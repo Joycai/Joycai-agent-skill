@@ -40,19 +40,12 @@ import {
   validateMeta,
 } from '../shared/library'
 import {
-  applyDocumentCategoryOpInMemory,
   buildDocumentCategoryItems,
-  extractMarkdownExcerpt,
-  extractMarkdownTitle,
-  resolveDocumentRelativePath,
-  sortWorkspaceDocuments,
   type DocumentCategoryItem,
-  type DocumentCategoryOp,
-  type DocumentOrigin,
   type WorkspaceDocument,
 } from '../shared/documents'
 import { demo, demoDocuments, readFolder } from './browser-library'
-import { Art, AssetCode, Dot, ViewProps } from './shared'
+import { ViewProps } from './shared'
 import Gallery from './gallery'
 import List from './list'
 import Review from './review'
@@ -61,9 +54,7 @@ import type { ProviderState } from '../shared/providers'
 import type { LocalStatus, Proposal } from '../shared/agent'
 import Assistant from './assistant'
 import {
-  ComboInput,
   Disclosure,
-  HoldConfirmButton,
   SearchField,
   SelectMenu,
   useConfirm,
@@ -84,6 +75,10 @@ import {
   mostRecentWorkspace,
   type RecentWorkspace,
 } from '../shared/recent'
+import { useWorkspaceDocuments } from './hooks/useWorkspaceDocuments'
+import { useRecentWorkspaces } from './hooks/useRecentWorkspaces'
+import { CategoryModals } from './components/workspace/CategoryModals'
+import { SampleModals } from './components/workspace/SampleModals'
 
 type Recent = RecentWorkspace
 type Modal =
@@ -107,7 +102,6 @@ import {
   DocumentsView,
   type AiIndexTarget,
 } from './components/documents/DocumentsView'
-import type { DocumentAiProposal } from './components/documents/DocumentEditor'
 import { ProjectWarnings } from './components/workspace/ProjectWarnings'
 import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
 const example = demo()
@@ -138,32 +132,13 @@ export default function Dashboard() {
     'samples',
   )
   const [categorySort, setCategorySort] = useState<CategorySortMode>('custom')
-  const [documents, setDocuments] = useState<WorkspaceDocument[]>(() =>
-    demoDocuments(),
-  )
-  const [documentCategories, setDocumentCategories] = useState<
-    DocumentCategoryItem[]
-  >(() => buildDocumentCategoryItems(demoDocuments()))
-  const [customDocCategories, setCustomDocCategories] = useState<string[]>([])
   const [localStatus, setLocalStatus] = useState<LocalStatus>()
-  const [documentsLoading, setDocumentsLoading] = useState(false)
-  const [selectedDocPath, setSelectedDocPath] = useState<string | null>(null)
-  const [loadingDocPath, setLoadingDocPath] = useState<string | null>(null)
-  const [docImageUrls, setDocImageUrls] = useState<Map<string, string>>(
-    () => new Map(),
-  )
-  const docsRequestRef = useRef(0)
-  const docLoadReqRef = useRef(0)
-  const activeProjectIdRef = useRef(project.id)
-  activeProjectIdRef.current = project.id
   const docSearchRef = useRef<HTMLInputElement>(null)
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const { failed, retry, retrying } = useBuildStatus(snapshot, setSnapshot)
   const [syncError, setSyncError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [version, setVersion] = useState(0)
-  const [recent, setRecent] = useState<Recent[]>([])
-  const [recentBusyId, setRecentBusyId] = useState<string | null>(null)
   const [past, setPast] = useState<(Meta | string)[]>([])
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<Status | null>(null)
@@ -409,6 +384,63 @@ export default function Dashboard() {
   function report(err: unknown) {
     tell(err instanceof Error ? err.message : String(err))
   }
+  const openRef = useRef<((info?: Recent, files?: File[]) => Promise<boolean>) | null>(null)
+  const {
+    documents,
+    setDocuments,
+    documentCategories,
+    setDocumentCategories,
+    setCustomDocCategories,
+    documentsLoading,
+    setDocumentsLoading,
+    selectedDocPath,
+    setSelectedDocPath,
+    loadingDocPath,
+    setLoadingDocPath,
+    setDocImageUrls,
+    docsRequestRef,
+    docLoadReqRef,
+    refreshDocuments,
+    selectDocument: loadFullDocument,
+    saveDocument: handleSaveDocument,
+    updateDocumentMeta: handleUpdateDocumentMeta,
+    mutateDocumentCategory: handleMutateDocumentCategory,
+    updateReferenceIndex: handleUpdateReferenceIndex,
+    resolveDocImageUrl,
+  } = useWorkspaceDocuments({
+    projectId: project.id,
+    snapshot,
+    readOnly,
+    draftMedia,
+    tell,
+    report,
+  })
+  const {
+    setRecent,
+    recentBusyId,
+    workspaces,
+    remember,
+    togglePinRecent,
+    removeRecent,
+  } = useRecentWorkspaces({
+    example,
+    project,
+    snapshot,
+    busy,
+    version,
+    setVersion,
+    open: (info, files) => openRef.current ? openRef.current(info, files) : Promise.resolve(false),
+    api,
+    confirm,
+    tell,
+    report,
+    onClearRepair: (removedId) => {
+      if (repairTarget?.repairId === removedId) {
+        setRepairTarget(null)
+        setRepairReport(null)
+      }
+    },
+  })
   useEffect(() => {
     let active = true
     const v = Number(new URLSearchParams(location.search).get('v'))
@@ -526,12 +558,6 @@ export default function Dashboard() {
     return () => clearTimeout(timer)
   }, [message])
   useEffect(() => () => release(draftMedia), [draftMedia])
-  useEffect(
-    () => () => {
-      for (const url of docImageUrls.values()) URL.revokeObjectURL(url)
-    },
-    [docImageUrls],
-  )
 
   function handleChangeCategorySort(next: CategorySortMode) {
     setCategorySort(next)
@@ -560,425 +586,6 @@ export default function Dashboard() {
     }
   }, [snapshot?.initialized])
 
-  function applyDocState(next: {
-    documents: WorkspaceDocument[]
-    categories: DocumentCategoryItem[]
-  }) {
-    setDocuments(next.documents)
-    setDocumentCategories(next.categories)
-    setSelectedDocPath((prev) =>
-      prev && next.documents.some((d) => d.path === prev)
-        ? prev
-        : (next.documents[0]?.path ?? null),
-    )
-  }
-
-  async function refreshDocuments(projectId: string) {
-    const reqId = ++docsRequestRef.current
-    setDocumentsLoading(true)
-    try {
-      const res = await live<{
-        documents: WorkspaceDocument[]
-        categories?: DocumentCategoryItem[]
-      }>('documents', {
-        id: projectId,
-      })
-      if (
-        docsRequestRef.current !== reqId ||
-        activeProjectIdRef.current !== projectId
-      )
-        return
-      const nextDocs = res.documents ?? []
-      applyDocState({
-        documents: nextDocs,
-        categories: res.categories ?? buildDocumentCategoryItems(nextDocs),
-      })
-    } catch {
-      if (
-        docsRequestRef.current === reqId &&
-        activeProjectIdRef.current === projectId
-      ) {
-        setDocuments([])
-        setDocumentCategories(buildDocumentCategoryItems([]))
-      }
-    } finally {
-      if (docsRequestRef.current === reqId) setDocumentsLoading(false)
-    }
-  }
-
-  async function handleSaveDocument(
-    docPath: string,
-    content: string,
-    expectedMtimeMs?: number,
-  ): Promise<{ ok: true } | { ok: false; conflict?: boolean; message: string }> {
-    if (snapshot && snapshot.initialized && !readOnly) {
-      try {
-        const res = await live<{
-          state: {
-            documents: WorkspaceDocument[]
-            categories: DocumentCategoryItem[]
-          }
-        }>('saveDocument', {
-          id: project.id,
-          path: docPath,
-          content,
-          ...(expectedMtimeMs !== undefined && { expectedMtimeMs }),
-        })
-        applyDocState(res.state)
-        tell('文档已保存')
-        return { ok: true }
-      } catch (e) {
-        return {
-          ok: false,
-          conflict: e instanceof SyncConflict,
-          message: e instanceof Error ? e.message : '保存文档失败。',
-        }
-      }
-    }
-    const nextDocs = documents.map((d) =>
-      d.path === docPath
-        ? {
-            ...d,
-            content,
-            bytes: new TextEncoder().encode(content).byteLength,
-            title: extractMarkdownTitle(content, d.path),
-            excerpt: extractMarkdownExcerpt(content),
-            ...(d.origin === 'index' && { indexStale: false }),
-          }
-        : d,
-    )
-    applyDocState({
-      documents: nextDocs,
-      categories: buildDocumentCategoryItems(nextDocs, customDocCategories),
-    })
-    tell('已保存到示例预览（连接本机项目可写回磁盘）')
-    return { ok: true }
-  }
-
-  async function handleUpdateDocumentMeta(
-    docPath: string,
-    patch: { origin?: DocumentOrigin; category?: string },
-  ): Promise<boolean> {
-    if (snapshot && snapshot.initialized && !readOnly) {
-      try {
-        const res = await live<{
-          documents: WorkspaceDocument[]
-          categories: DocumentCategoryItem[]
-        }>('updateDocumentMeta', {
-          id: project.id,
-          path: docPath,
-          ...patch,
-        })
-        applyDocState(res)
-        tell('已更新文档属性')
-        return true
-      } catch (e) {
-        report(e)
-        return false
-      }
-    }
-    const nextDocs = sortWorkspaceDocuments(
-      documents.map((d) =>
-        d.path === docPath
-          ? {
-              ...d,
-              ...(patch.origin !== undefined && { origin: patch.origin }),
-              ...(patch.category !== undefined && { category: patch.category }),
-            }
-          : d,
-      ),
-    )
-    applyDocState({
-      documents: nextDocs,
-      categories: buildDocumentCategoryItems(nextDocs, customDocCategories),
-    })
-    tell('已更新文档属性（示例预览）')
-    return true
-  }
-
-  async function handleMutateDocumentCategory(
-    op: DocumentCategoryOp,
-  ): Promise<boolean> {
-    if (snapshot && snapshot.initialized && !readOnly) {
-      try {
-        const res = await live<{
-          documents: WorkspaceDocument[]
-          categories: DocumentCategoryItem[]
-        }>('documentCategoryOp', {
-          id: project.id,
-          op,
-        })
-        applyDocState(res)
-        tell(
-          op.type === 'create'
-            ? '已新建文档分类'
-            : op.type === 'rename'
-              ? '已重命名文档分类'
-              : '已删除文档分类',
-        )
-        return true
-      } catch (e) {
-        report(e)
-        return false
-      }
-    }
-    try {
-      const next = applyDocumentCategoryOpInMemory(
-        documents,
-        customDocCategories,
-        op,
-      )
-      setCustomDocCategories(next.customCategories)
-      applyDocState({
-        documents: next.documents,
-        categories: next.categories,
-      })
-      tell(
-        op.type === 'create'
-          ? '已新建文档分类（示例预览）'
-          : op.type === 'rename'
-            ? '已重命名文档分类（示例预览）'
-            : '已删除文档分类（示例预览）',
-      )
-      return true
-    } catch (e) {
-      report(e)
-      return false
-    }
-  }
-
-  async function handleUpdateReferenceIndex(
-    docPath: string,
-    target: AiIndexTarget,
-    signal: AbortSignal,
-  ): Promise<DocumentAiProposal> {
-    if (!snapshot?.initialized) {
-      throw new Error('请先连接并启用本机项目同步。')
-    }
-    if (target.kind === 'local') {
-      return live<DocumentAiProposal>(
-        'updateReferenceIndex',
-        {
-          id: project.id,
-          path: docPath,
-          local: {
-            engine: target.engine,
-            stamp: target.stamp,
-            ...(target.model ? { model: target.model } : {}),
-            ...(target.effort ? { effort: target.effort } : {}),
-            authorized: true,
-          },
-        },
-        signal,
-      )
-    }
-    return live<DocumentAiProposal>(
-      'updateReferenceIndex',
-      {
-        id: project.id,
-        path: docPath,
-        modelId: target.modelId,
-        model: target.model,
-        endpoint: target.endpoint,
-        verifiedAt: target.verifiedAt,
-      },
-      signal,
-    )
-  }
-
-  async function loadFullDocument(docPath: string) {
-    if (!snapshot || snapshot.offline) return
-    const reqId = ++docLoadReqRef.current
-    const targetProjectId = project.id
-    setLoadingDocPath(docPath)
-    try {
-      const full = await live<{
-        path: string
-        content: string
-        bytes: number
-        mtimeMs: number
-      }>('document', { id: targetProjectId, path: docPath })
-      if (
-        docLoadReqRef.current !== reqId ||
-        activeProjectIdRef.current !== targetProjectId
-      )
-        return
-      setDocuments((list) =>
-        list.map((d) =>
-          d.path === full.path
-            ? {
-                ...d,
-                content: full.content,
-                bytes: full.bytes,
-                mtimeMs: full.mtimeMs,
-                truncated: false,
-              }
-            : d,
-        ),
-      )
-    } catch (e) {
-      if (
-        docLoadReqRef.current === reqId &&
-        activeProjectIdRef.current === targetProjectId
-      ) {
-        report(e)
-        throw e
-      }
-    } finally {
-      if (docLoadReqRef.current === reqId) {
-        setLoadingDocPath((prev) => (prev === docPath ? null : prev))
-      }
-    }
-  }
-
-  function resolveDocImageUrl(docPath: string, href: string): string | null {
-    const resolved = resolveDocumentRelativePath(docPath, href)
-    if (!resolved) return null
-    if (snapshot) {
-      return (
-        '/api/projects?' +
-        new URLSearchParams({
-          project: project.id,
-          docImage: resolved,
-          v: snapshot.fingerprint,
-        })
-      )
-    }
-    return docImageUrls.get(resolved) ?? draftMedia.get(resolved)?.url ?? null
-  }
-
-  function remember(p: Recent) {
-    const { id, title, folder, opened, pinned, pinnedAt } = p
-    setRecent((list) => {
-      const existing = list.find((r) => r.id === id)
-      return mergeRecents(
-        [
-          {
-            id,
-            title,
-            folder,
-            opened: opened ?? Date.now(),
-            pinned: pinned ?? existing?.pinned ?? false,
-            pinnedAt: pinnedAt ?? existing?.pinnedAt,
-          },
-          ...list.filter((r) => r.id !== id),
-        ],
-        10,
-      )
-    })
-  }
-  async function togglePinRecent(item: Recent) {
-    if (busy || recentBusyId) return
-    setRecentBusyId(item.id)
-    const nextPinned = !item.pinned
-    try {
-      let pinned = nextPinned
-      let pinnedAt: number | undefined
-      if (item.id.startsWith('sync:')) {
-        const res = await live<{
-          id: string
-          pinned: boolean
-          pinnedAt?: number
-        }>('pinRecent', { id: item.id, pinned: nextPinned })
-        pinned = Boolean(res.pinned)
-        pinnedAt = res.pinnedAt
-      } else {
-        const res = (await api('pin', {
-          id: item.id,
-          pinned: nextPinned,
-          ...(item.id === 'demo'
-            ? {
-                title: example.title,
-                folder: example.folder,
-                meta: example.meta,
-              }
-            : {}),
-        })) as {
-          id: string
-          pinned: boolean
-          pinnedAt?: number
-          version?: number
-        }
-        pinned = Boolean(res.pinned)
-        pinnedAt = res.pinnedAt
-        if (
-          item.id === project.id &&
-          !snapshot &&
-          typeof res.version === 'number' &&
-          version === 0
-        ) {
-          setVersion(res.version)
-        }
-      }
-      setRecent((list) => {
-        const existing = list.find((r) => r.id === item.id)
-        const updated: Recent = {
-          ...(existing ?? item),
-          id: item.id,
-          title: existing?.title ?? item.title,
-          folder: existing?.folder ?? item.folder,
-          opened: existing?.opened ?? item.opened,
-          pinned,
-          pinnedAt,
-        }
-        return mergeRecents(
-          [updated, ...list.filter((r) => r.id !== item.id)],
-          10,
-        )
-      })
-      tell(
-        pinned ? `已固定「${item.title}」` : `已取消固定「${item.title}」`,
-      )
-    } catch (e) {
-      report(e)
-    } finally {
-      setRecentBusyId(null)
-    }
-  }
-  async function removeRecent(item: Recent) {
-    if (busy || recentBusyId || item.id === 'demo') return
-    const isSync = item.id.startsWith('sync:')
-    const ok = await confirm({
-      title: '移除最近打开记录',
-      message: isSync
-        ? `仅从列表和本地缓存中移除「${item.title}」，不会删除磁盘目录 ${item.folder} 中的任何文件。后续可随时重新连接。`
-        : `移除离线草稿「${item.title}」的本地记录（不会删除磁盘上的原始文件夹，但未导出的离线标注将被清除）。`,
-      confirmLabel: '移除记录',
-      danger: true,
-    })
-    if (!ok) return
-    setRecentBusyId(item.id)
-    let remaining: Recent[] = []
-    try {
-      if (isSync) {
-        await live('removeRecent', { id: item.id })
-      } else {
-        await api('remove', { id: item.id })
-      }
-      setRecent((list) => {
-        remaining = list.filter((r) => r.id !== item.id)
-        return remaining
-      })
-      if (repairTarget?.repairId === item.id) {
-        setRepairTarget(null)
-        setRepairReport(null)
-      }
-    } catch (e) {
-      setRecentBusyId(null)
-      report(e)
-      return
-    }
-    setRecentBusyId(null)
-    if (item.id === project.id) {
-      const nextTarget =
-        mostRecentWorkspace(recent.filter((r) => r.id !== item.id)) ?? example
-      const switched = await open(nextTarget)
-      if (!switched && nextTarget.id !== 'demo') {
-        await open(example)
-      }
-    }
-    tell(`已移除记录「${item.title}」（本地文件未删除）`)
-  }
   function adopt(next: Snapshot, switching = false) {
     const { id, title, folder, meta } = next
     setSnapshot(next)
@@ -1678,12 +1285,9 @@ export default function Dashboard() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
     setModal(null)
   }
-  const workspaces = mergeRecents(
-    [...recent, ...(recent.some((r) => r.id === 'demo') ? [] : [example])],
-    11,
-  )
   const one = detail?.samples[0]
   const info = detail?.inventory[0]
+  openRef.current = open
   const canvasToast = (
     <div
       className={'toast' + (message ? ' visible' : '')}
@@ -2203,471 +1807,49 @@ export default function Dashboard() {
                 }}
               />
             )}
-            {modal === 'category' && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const name = String(
-                    new FormData(e.currentTarget).get('name'),
-                  ).trim()
-                  if (
-                    !name ||
-                    name === uncategorized ||
-                    meta.categories.includes(name)
-                  )
-                    return tell('请填写不重复的分类名')
-                  void commit([], name)
-                }}
-              >
-                <label>
-                  分类名称
-                  <input
-                    required
-                    name="name"
-                    maxLength={28}
-                    placeholder="例如：服装设定"
-                    data-autofocus
-                  />
-                </label>
-                <button className="btn primary wide" disabled={busy}>
-                  创建分类
-                </button>
-              </form>
-            )}
-            {modal === 'rename-category' && (
-              <form
-                key={categoryTarget}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const name = String(
-                    new FormData(e.currentTarget).get('name'),
-                  ).trim()
-                  if (
-                    !name ||
-                    name === uncategorized ||
-                    name === categoryTarget ||
-                    meta.categories.includes(name)
-                  )
-                    return tell('请填写不重复且不同于原名的分类名')
-                  void mutateCategory({
-                    type: 'rename',
-                    from: categoryTarget,
-                    to: name,
-                  })
-                }}
-              >
-                <label>
-                  分类名称
-                  <input
-                    required
-                    name="name"
-                    maxLength={28}
-                    defaultValue={categoryTarget}
-                    data-autofocus
-                  />
-                </label>
-                <div className="actions">
-                  <span className="grow" />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={() => setModal(null)}
-                  >
-                    取消
-                  </button>
-                  <button className="btn primary" disabled={busy}>
-                    保存名称
-                  </button>
-                </div>
-              </form>
-            )}
-            {modal === 'delete-category' && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void mutateCategory({ type: 'delete', name: categoryTarget })
-                }}
-              >
-                <p>
-                  确定删除分类 <strong>「{categoryTarget}」</strong> 吗？该分类下共{' '}
-                  <strong>{byCategory.get(categoryTarget) ?? 0}</strong>{' '}
-                  张样本将移至「{uncategorized}」，磁盘原图不会被删除，操作支持撤销。
-                </p>
-                <div className="actions">
-                  <span className="grow" />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    data-autofocus
-                    onClick={() => setModal(null)}
-                  >
-                    取消
-                  </button>
-                  <button className="btn danger-solid" disabled={busy}>
-                    <Trash2 size={15} />
-                    确认删除分类
-                  </button>
-                </div>
-              </form>
-            )}
-            {modal === 'add-subcategory' && (
-              <form
-                key={subCategoryTarget.category}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const name = String(
-                    new FormData(e.currentTarget).get('name'),
-                  ).trim()
-                  const existing =
-                    meta.subcategories?.[subCategoryTarget.category] ?? []
-                  if (
-                    !name ||
-                    name === uncategorized ||
-                    existing.includes(name)
-                  )
-                    return tell('请填写不重复的二级分类名')
-                  void createSubcategory(subCategoryTarget.category, name)
-                }}
-              >
-                <p>
-                  所属分类：<strong>{subCategoryTarget.category}</strong>
-                </p>
-                <label>
-                  二级分类名称
-                  <input
-                    required
-                    name="name"
-                    maxLength={28}
-                    placeholder="例如：正面站姿"
-                    data-autofocus
-                  />
-                </label>
-                <button className="btn primary wide" disabled={busy}>
-                  创建二级分类
-                </button>
-              </form>
-            )}
-            {modal === 'rename-subcategory' && (
-              <form
-                key={subCategoryTarget.category + '/' + subCategoryTarget.name}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const name = String(
-                    new FormData(e.currentTarget).get('name'),
-                  ).trim()
-                  const existing =
-                    meta.subcategories?.[subCategoryTarget.category] ?? []
-                  if (
-                    !name ||
-                    name === uncategorized ||
-                    name === subCategoryTarget.name ||
-                    existing.includes(name)
-                  )
-                    return tell('请填写不重复且不同于原名的二级分类名')
-                  void mutateCategory({
-                    type: 'rename_sub',
-                    category: subCategoryTarget.category,
-                    from: subCategoryTarget.name ?? '',
-                    to: name,
-                  })
-                }}
-              >
-                <p>
-                  所属分类：<strong>{subCategoryTarget.category}</strong>
-                </p>
-                <label>
-                  二级分类名称
-                  <input
-                    required
-                    name="name"
-                    maxLength={28}
-                    defaultValue={subCategoryTarget.name}
-                    data-autofocus
-                  />
-                </label>
-                <div className="actions">
-                  <span className="grow" />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={() => setModal(null)}
-                  >
-                    取消
-                  </button>
-                  <button className="btn primary" disabled={busy}>
-                    保存名称
-                  </button>
-                </div>
-              </form>
-            )}
-            {modal === 'delete-subcategory' && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void mutateCategory({
-                    type: 'delete_sub',
-                    category: subCategoryTarget.category,
-                    name: subCategoryTarget.name ?? '',
-                  })
-                }}
-              >
-                <p>
-                  确定删除二级分类{' '}
-                  <strong>
-                    「{subCategoryTarget.category} / {subCategoryTarget.name}」
-                  </strong>{' '}
-                  吗？该二级分类下共{' '}
-                  <strong>
-                    {bySubcategory
-                      .get(subCategoryTarget.category)
-                      ?.get(subCategoryTarget.name ?? '') ?? 0}
-                  </strong>{' '}
-                  张样本将保留在「{subCategoryTarget.category}」下并清空二级分类，操作支持撤销。
-                </p>
-                <div className="actions">
-                  <span className="grow" />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    data-autofocus
-                    onClick={() => setModal(null)}
-                  >
-                    取消
-                  </button>
-                  <button className="btn danger-solid" disabled={busy}>
-                    <Trash2 size={15} />
-                    确认删除二级分类
-                  </button>
-                </div>
-              </form>
-            )}
-            {modal === 'edit' && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const data = new FormData(e.currentTarget)
-                  const patch: Patch = {}
-                  if (editCategory !== '-1') patch.category = editCategory
-                  const nextSub =
-                    editCategory && editCategory !== '-1'
-                      ? editSubcategory.trim()
-                      : ''
-                  if (data.get('decision'))
-                    patch.decision = data.get('decision') as Status
-                  if (one) {
-                    const note = String(data.get('note'))
-                    if (note !== one.note) patch.note = note
-                    if (patch.category === one.category) delete patch.category
-                    if (patch.decision === one.decision) delete patch.decision
-                    if (nextSub !== (one.subcategory ?? ''))
-                      patch.subcategory = nextSub
-                  } else if (editCategory && editCategory !== '-1' && nextSub) {
-                    patch.subcategory = nextSub
-                  }
-                  if (!Object.keys(patch).length) {
-                    if (one) setModal(null)
-                    tell(one ? '未发生修改' : '请选择要修改的字段')
-                    return
-                  }
-                  void save(editing.map((path) => ({ path, patch })))
-                }}
-              >
-                {one && (
-                  <>
-                    <Art
-                      sample={one}
-                      media={
-                        info && snapshot ? new Map([[one.path, info]]) : media
-                      }
-                    />
-                    <strong>{one.title}</strong>
-                    {one.review_required && <p>原图内容已变化，请重新审核。</p>}
-                    <small>
-                      <AssetCode
-                        sample={one}
-                        media={
-                          info && snapshot ? new Map([[one.path, info]]) : media
-                        }
-                      />
-                      {one.path}
-                    </small>
-                    <Disclosure summary="来源与提示词">
-                      <p>
-                        {info?.source || (isDemo ? '示例项目' : '未连接原图')} ·{' '}
-                        {info?.model || '模型未记录'}
-                      </p>
-                      <p>{info?.prompt || '未记录提示词'}</p>
-                    </Disclosure>
-                  </>
-                )}
-                <div className="fields">
-                  <div className="form-field">
-                    <label>样本分类</label>
-                    <SelectMenu
-                      name="category"
-                      ariaLabel="样本分类"
-                      fullWidth
-                      align="left"
-                      value={editCategory}
-                      options={[
-                        ...(!one ? [{ value: '-1', label: '保持不变' }] : []),
-                        ...[...meta.categories, ''].map((c) => ({
-                          value: c,
-                          label: c || uncategorized,
-                        })),
-                      ]}
-                      onChange={(next) => {
-                        setEditCategory(next)
-                        if (!next || next === '-1') setEditSubcategory('')
-                        else if (
-                          one &&
-                          next !== one.category &&
-                          editSubcategory === (one.subcategory ?? '')
-                        )
-                          setEditSubcategory('')
-                      }}
-                    />
-                  </div>
-                  <div className="form-field">
-                    <label>采用状态</label>
-                    <SelectMenu
-                      name="decision"
-                      ariaLabel="采用状态"
-                      fullWidth
-                      align="right"
-                      value={editDecision}
-                      options={[
-                        ...(!one ? [{ value: '', label: '保持不变' }] : []),
-                        ...states.map((s) => ({
-                          value: s,
-                          label: labels[s],
-                        })),
-                      ]}
-                      onChange={setEditDecision}
-                    />
-                  </div>
-                </div>
-                <div className="form-field">
-                  <label>二级分类（可选）</label>
-                  <ComboInput
-                    name="subcategory"
-                    ariaLabel="二级分类"
-                    maxLength={28}
-                    disabled={!editCategory || editCategory === '-1'}
-                    value={editSubcategory}
-                    onChange={setEditSubcategory}
-                    suggestions={
-                      editCategory && editCategory !== '-1'
-                        ? (meta.subcategories?.[editCategory] ?? [])
-                        : []
-                    }
-                    placeholder={
-                      !editCategory || editCategory === '-1'
-                        ? '请先选择一级分类'
-                        : '输入或选择二级分类…'
-                    }
-                  />
-                </div>
-                {one && (
-                  <label>
-                    备注
-                    <textarea
-                      className="ui-textarea"
-                      name="note"
-                      defaultValue={one.note}
-                      placeholder="记录筛选理由…"
-                    />
-                  </label>
-                )}
-                {conflict && (
-                  <div className="notice live-notice">
-                    项目已变化，修改未提交。请先复制需要保留的内容。
-                    <button type="button" onClick={() => loadLive('refresh')}>
-                      放弃编辑并载入
-                    </button>
-                  </div>
-                )}
-                <button
-                  className="btn primary wide"
-                  disabled={busy || readOnly}
-                >
-                  {readOnly
-                    ? '当前只读'
-                    : snapshot
-                      ? '保存并同步'
-                      : '保存到本机草稿'}
-                </button>
-              </form>
-            )}
-            {modal === 'export' && (
-              <>
-                <p>
-                  将「{project.title}」的{' '}
-                  {snapshot?.recordCount ?? meta.samples.length}{' '}
-                  条样本记录、分类、采用状态与备注下载为 meta.json。
-                </p>
-                <p>
-                  {snapshot
-                    ? '下载当前记录的副本，不改动项目。'
-                    : '离线草稿不会写回目录。如需双向同步，请连接本机项目。'}
-                </p>
-                <button className="btn primary wide" onClick={download}>
-                  <Download />
-                  下载 meta.json
-                </button>
-              </>
-            )}
-            {modal === 'delete' && (
-              <form onSubmit={(e) => e.preventDefault()}>
-                <p>
-                  将永久删除以下 <strong>{selected.length}</strong> 张原图文件。
-                  此操作无法通过撤销恢复，删除记录将写入{' '}
-                  <code>.studio/delete-audit.json</code>。
-                </p>
-                <ul className="delete-list">
-                  {selected.slice(0, 8).map((path) => (
-                    <li key={path}>{path}</li>
-                  ))}
-                  {selected.length > 8 && (
-                    <li>…及其他 {selected.length - 8} 张文件</li>
-                  )}
-                </ul>
-                <label>
-                  删除原因
-                  <input
-                    value={deleteReason}
-                    onChange={(e) => setDeleteReason(e.target.value)}
-                    required
-                    maxLength={300}
-                    placeholder="填写删除原因"
-                  />
-                </label>
-                <div className="actions">
-                  <span className="grow" />
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    data-autofocus
-                    onClick={() => setModal(null)}
-                  >
-                    取消
-                  </button>
-                  <HoldConfirmButton
-                    disabled={busy || !deleteReason.trim()}
-                    holdingLabel="按住确认删除…"
-                    onConfirm={() => void deleteSelection(deleteReason)}
-                  >
-                    <Trash2 size={15} />
-                    按住永久删除
-                  </HoldConfirmButton>
-                </div>
-              </form>
-            )}
+            <CategoryModals
+              modal={modal}
+              meta={meta}
+              busy={busy}
+              categoryTarget={categoryTarget}
+              subCategoryTarget={subCategoryTarget}
+              byCategory={byCategory}
+              bySubcategory={bySubcategory}
+              onTell={tell}
+              onCommitCategory={(name) => void commit([], name)}
+              onCreateSubcategory={(cat, name) => void createSubcategory(cat, name)}
+              onMutateCategory={(op) => void mutateCategory(op)}
+              onClose={() => setModal(null)}
+            />
+            <SampleModals
+              modal={modal}
+              meta={meta}
+              project={project}
+              snapshot={snapshot}
+              media={media}
+              busy={busy}
+              readOnly={readOnly}
+              isDemo={isDemo}
+              conflict={conflict}
+              one={one}
+              info={info}
+              editing={editing}
+              selected={selected}
+              editCategory={editCategory}
+              editSubcategory={editSubcategory}
+              editDecision={editDecision}
+              deleteReason={deleteReason}
+              onEditCategoryChange={setEditCategory}
+              onEditSubcategoryChange={setEditSubcategory}
+              onEditDecisionChange={setEditDecision}
+              onDeleteReasonChange={setDeleteReason}
+              onSaveSamples={(changes) => void save(changes)}
+              onRefreshConflict={() => void loadLive('refresh')}
+              onExport={() => void download()}
+              onDeleteSelection={(reason) => void deleteSelection(reason)}
+              onTell={tell}
+              onClose={() => setModal(null)}
+            />
             {modalToast}
           </div>
         )}
