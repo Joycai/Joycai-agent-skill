@@ -86,6 +86,14 @@ const AGENT_ACTIONS = new Set([
   'executePlan',
   'approve',
   'updateReferenceIndex',
+  'listTasks',
+  'getTask',
+  'startIndexUpdate',
+  'startAgent',
+  'startImagePlan',
+  'cancelTask',
+  'dismissTask',
+  'clearFinishedTasks',
 ])
 
 function endpointForAction(action: string): string {

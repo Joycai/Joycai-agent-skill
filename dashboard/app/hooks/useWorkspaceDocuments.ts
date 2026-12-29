@@ -13,11 +13,11 @@ import {
   type DocumentOrigin,
   type WorkspaceDocument,
 } from '../../shared/documents'
+import type { AiTaskRecord } from '../../shared/tasks'
 import type { MediaMap } from '../../shared/library'
 import { demoDocuments } from '../browser-library'
 import { live, SyncConflict, type Snapshot } from '../sync'
 import type { AiIndexTarget } from '../components/documents/DocumentsView'
-import type { DocumentAiProposal } from '../components/documents/DocumentEditor'
 
 export type SaveDocumentResult =
   | { ok: true }
@@ -286,43 +286,36 @@ export function useWorkspaceDocuments({
     }
   }
 
-  async function updateReferenceIndex(
+  async function startReferenceIndexUpdate(
     docPath: string,
     target: AiIndexTarget,
-    signal: AbortSignal,
-  ): Promise<DocumentAiProposal> {
+  ): Promise<AiTaskRecord> {
     if (!snapshot?.initialized) {
       throw new Error('请先连接并启用本机项目同步。')
     }
-    if (target.kind === 'local') {
-      return live<DocumentAiProposal>(
-        'updateReferenceIndex',
-        {
-          id: projectId,
-          path: docPath,
-          local: {
-            engine: target.engine,
-            stamp: target.stamp,
-            ...(target.model ? { model: target.model } : {}),
-            ...(target.effort ? { effort: target.effort } : {}),
-            authorized: true,
-          },
-        },
-        signal,
-      )
-    }
-    return live<DocumentAiProposal>(
-      'updateReferenceIndex',
-      {
-        id: projectId,
-        path: docPath,
-        modelId: target.modelId,
-        model: target.model,
-        endpoint: target.endpoint,
-        verifiedAt: target.verifiedAt,
-      },
-      signal,
-    )
+    const payload =
+      target.kind === 'local'
+        ? {
+            id: projectId,
+            path: docPath,
+            local: {
+              engine: target.engine,
+              stamp: target.stamp,
+              ...(target.model ? { model: target.model } : {}),
+              ...(target.effort ? { effort: target.effort } : {}),
+              authorized: true,
+            },
+          }
+        : {
+            id: projectId,
+            path: docPath,
+            modelId: target.modelId,
+            model: target.model,
+            endpoint: target.endpoint,
+            verifiedAt: target.verifiedAt,
+          }
+    const res = await live<{ task: AiTaskRecord }>('startIndexUpdate', payload)
+    return res.task
   }
 
   async function selectDocument(docPath: string) {
@@ -408,7 +401,7 @@ export function useWorkspaceDocuments({
     saveDocument,
     updateDocumentMeta,
     mutateDocumentCategory,
-    updateReferenceIndex,
+    startReferenceIndexUpdate,
     resolveDocImageUrl,
     resetDocumentsForSwitch,
     applyOfflineDocuments,

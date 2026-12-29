@@ -38,6 +38,10 @@ export type PendingArtworkEntry = {
   timer: NodeJS.Timeout
 }
 
+export type AiTaskRuntimeEntry = {
+  stop: AbortController
+}
+
 export type RuntimeStore = {
   edits: Map<string, Promise<unknown>>
   worker?: NodeJS.Timeout
@@ -47,6 +51,7 @@ export type RuntimeStore = {
   identities: Map<string, { stamp: string; id: Promise<unknown> }>
   uploads: Map<string, UploadEntryBase>
   pendingArtwork: Map<string, PendingArtworkEntry>
+  aiTasks: Map<string, AiTaskRuntimeEntry>
 }
 
 const g = globalThis as typeof globalThis & {
@@ -71,6 +76,7 @@ export function getRuntimeStore(): RuntimeStore {
         (g as { framebaseUploads?: Map<string, UploadEntryBase> })
           .framebaseUploads ?? new Map<string, UploadEntryBase>(),
       pendingArtwork: new Map<string, PendingArtworkEntry>(),
+      aiTasks: new Map<string, AiTaskRuntimeEntry>(),
     }
   }
   return g.framebaseRuntime
@@ -97,6 +103,8 @@ export function clearRuntimeStore() {
   store.uploads.clear()
   for (const entry of store.pendingArtwork.values()) clearTimeout(entry.timer)
   store.pendingArtwork.clear()
+  for (const entry of store.aiTasks.values()) entry.stop.abort()
+  store.aiTasks.clear()
   store.prompts.clear()
   store.repairs.clear()
   store.identities.clear()

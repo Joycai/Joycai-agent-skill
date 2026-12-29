@@ -12,6 +12,7 @@ import {
 } from '../../../shared/documents'
 import type { LocalStatus } from '../../../shared/agent'
 import type { ProviderState } from '../../../shared/providers'
+import type { AiTaskRecord, IndexUpdateTaskResult } from '../../../shared/tasks'
 import { Disclosure, type ConfirmOptions } from '../ui'
 import { DocumentCategoryDialog } from './DocumentCategoryDialog'
 import { DocumentEditor, type DocumentAiProposal } from './DocumentEditor'
@@ -46,7 +47,12 @@ export function DocumentsView({
   onSaveDocument,
   onUpdateDocumentMeta,
   onMutateDocumentCategory,
-  onUpdateReferenceIndex,
+  indexTasks,
+  onStartReferenceIndexUpdate,
+  onCancelTask,
+  onDismissTask,
+  onFetchTask,
+  openDraftRequest,
   onConfirm,
   resolveImageUrl,
   searchInputRef,
@@ -73,7 +79,12 @@ export function DocumentsView({
   ) => Promise<{ ok: true } | { ok: false; conflict?: boolean; message: string }>
   onUpdateDocumentMeta: (path: string, patch: { origin?: DocumentOrigin; category?: string }) => Promise<boolean>
   onMutateDocumentCategory: (op: DocumentCategoryOp) => Promise<boolean>
-  onUpdateReferenceIndex: (path: string, target: AiIndexTarget, signal: AbortSignal) => Promise<DocumentAiProposal>
+  indexTasks: AiTaskRecord[]
+  onStartReferenceIndexUpdate: (path: string, target: AiIndexTarget) => Promise<AiTaskRecord>
+  onCancelTask: (taskId: string) => Promise<void>
+  onDismissTask: (taskId: string, resolution?: 'applied' | 'dismissed') => Promise<void>
+  onFetchTask: (taskId: string) => Promise<AiTaskRecord | null>
+  openDraftRequest?: { seq: number; docPath: string; taskId: string } | null
   onConfirm: (options: ConfirmOptions) => Promise<boolean>
   resolveImageUrl: (docPath: string, href: string) => string | null
   searchInputRef: RefObject<HTMLInputElement | null>
@@ -92,9 +103,10 @@ export function DocumentsView({
   const [metaSaving, setMetaSaving] = useState(false)
   const [saveConflict, setSaveConflict] = useState('')
   const [aiTargetId, setAiTargetId] = useState('')
-  const [aiUpdating, setAiUpdating] = useState(false)
+  const [aiStarting, setAiStarting] = useState(false)
   const [aiProposal, setAiProposal] = useState<DocumentAiProposal | null>(null)
-  const aiAbortRef = useRef<AbortController | null>(null)
+  const runningTaskIdsRef = useRef<Set<string>>(new Set())
+  const lastDraftReqSeqRef = useRef(0)
   const activeDocPathRef = useRef<string | null>(null)
   const syncedDocPathRef = useRef<string | null>(null)
   const dirtyRef = useRef(false)
@@ -104,12 +116,9 @@ export function DocumentsView({
     setAttemptedPaths(new Set())
     setSaveConflict('')
     setAiProposal(null)
-    aiAbortRef.current?.abort()
-    aiAbortRef.current = null
-    setAiUpdating(false)
+    runningTaskIdsRef.current.clear()
+    setAiStarting(false)
   }, [projectKey])
-
-  useEffect(() => () => aiAbortRef.current?.abort(), [])
 
   // Keep category filter valid when categories are renamed/deleted.
   useEffect(() => {
@@ -150,9 +159,6 @@ export function DocumentsView({
       setDraftContent(activeDoc.content ?? '')
       setSaveConflict('')
       setAiProposal((prev) => (prev && prev.path === activeDoc.path ? prev : null))
-      aiAbortRef.current?.abort()
-      aiAbortRef.current = null
-      setAiUpdating(false)
     } else if (!dirtyRef.current) {
       setDraftContent(activeDoc.content ?? '')
     }
@@ -213,15 +219,71 @@ export function DocumentsView({
     fn()
   }
 
+  const activeIndexTask = useMemo(() => {
+    if (!activeDoc) return null
+    const matching = indexTasks.filter(
+      (t) => t.kind === 'index_update' && t.docPath === activeDoc.path,
+    )
+    return (
+      matching.find((t) => t.status === 'running') ??
+      matching.find((t) => t.status === 'needs_review') ??
+      matching.find((t) => t.status === 'failed') ??
+      null
+    )
+  }, [activeDoc, indexTasks])
+
+  async function openDraftFromTask(taskId: string, docPath: string) {
+    if (isDirty && !(await confirmDiscardIfDirty())) return
+    const task = await onFetchTask(taskId)
+    if (!task || task.status !== 'needs_review' || !task.result) {
+      onNotify('该草案已失效或已处理')
+      return
+    }
+    const res = task.result as IndexUpdateTaskResult
+    if (res.path !== docPath || activeDocPathRef.current !== docPath) return
+    setAiProposal({
+      taskId: task.taskId,
+      path: res.path,
+      content: res.content,
+      summary: res.summary,
+      engineLabel: res.engineLabel,
+      baseMtimeMs: res.baseMtimeMs,
+    })
+    setDraftContent(res.content)
+    setSaveConflict('')
+    setViewMode('edit')
+  }
+
+  useEffect(() => {
+    if (!activeIndexTask) return
+    if (activeIndexTask.status === 'running') {
+      runningTaskIdsRef.current.add(activeIndexTask.taskId)
+      return
+    }
+    if (
+      activeIndexTask.status === 'needs_review' &&
+      runningTaskIdsRef.current.has(activeIndexTask.taskId)
+    ) {
+      runningTaskIdsRef.current.delete(activeIndexTask.taskId)
+      if (!dirtyRef.current && activeDocPathRef.current === activeIndexTask.docPath) {
+        void openDraftFromTask(activeIndexTask.taskId, activeIndexTask.docPath!)
+      }
+    }
+  }, [activeIndexTask?.taskId, activeIndexTask?.status, activeIndexTask?.docPath])
+
+  useEffect(() => {
+    if (!openDraftRequest || openDraftRequest.seq === lastDraftReqSeqRef.current) return
+    if (!activeDoc || activeDoc.path !== openDraftRequest.docPath) return
+    lastDraftReqSeqRef.current = openDraftRequest.seq
+    void openDraftFromTask(openDraftRequest.taskId, openDraftRequest.docPath)
+  }, [openDraftRequest, activeDoc?.path])
+
   async function handleSelect(path: string) {
     if (activeDoc?.path === path) {
       setMobileReading(true)
       return
     }
     if (!(await confirmDiscardIfDirty())) return
-    aiAbortRef.current?.abort()
-    aiAbortRef.current = null
-    setAiUpdating(false)
     setAiProposal(null)
     setSaveConflict('')
     onSelectPath(path)
@@ -235,9 +297,6 @@ export function DocumentsView({
       return
     }
     if (!(await confirmDiscardIfDirty())) return
-    aiAbortRef.current?.abort()
-    aiAbortRef.current = null
-    setAiUpdating(false)
     setSearch('')
     setOrigin('all')
     setCategory('')
@@ -264,7 +323,11 @@ export function DocumentsView({
         onNotify(result.message)
         return
       }
+      const savedTaskId = aiProposal && aiProposal.path === activeDoc.path ? aiProposal.taskId : undefined
       setAiProposal((prev) => (prev && prev.path === activeDoc.path ? null : prev))
+      if (savedTaskId) {
+        void onDismissTask(savedTaskId, 'applied')
+      }
     } finally {
       setSaving(false)
     }
@@ -314,8 +377,13 @@ export function DocumentsView({
 
   async function handleRunAiIndexUpdate() {
     if (!activeDoc || activeDoc.origin !== 'index' || !activeDoc.exists) return
-    if (aiUpdating) {
-      aiAbortRef.current?.abort()
+    if (activeIndexTask?.status === 'running') {
+      try {
+        await onCancelTask(activeIndexTask.taskId)
+        onNotify('已停止后台更新参考索引')
+      } catch (e) {
+        onNotify(e instanceof Error ? e.message : '停止任务失败')
+      }
       return
     }
     if (!isLiveSynced) {
@@ -327,28 +395,17 @@ export function DocumentsView({
       return
     }
     if (!(await confirmDiscardIfDirty())) return
-    const targetPath = activeDoc.path
-    const controller = new AbortController()
-    aiAbortRef.current = controller
-    setAiUpdating(true)
+    setAiStarting(true)
     setSaveConflict('')
     try {
       const target = withLocalCliPrefs(selectedAiTarget)
-      const proposal = await onUpdateReferenceIndex(targetPath, target, controller.signal)
-      if (controller.signal.aborted || activeDocPathRef.current !== targetPath || proposal.path !== targetPath) return
-      setAiProposal(proposal)
-      setDraftContent(proposal.content)
-      setViewMode('edit')
-      onNotify('AI 已生成参考索引草案，请审阅后保存')
+      const task = await onStartReferenceIndexUpdate(activeDoc.path, target)
+      runningTaskIdsRef.current.add(task.taskId)
+      onNotify('已启动后台更新参考索引，切换页面不会中断')
     } catch (e) {
-      if (controller.signal.aborted) {
-        onNotify('已取消 AI 更新')
-        return
-      }
-      onNotify(e instanceof Error ? e.message : 'AI 更新参考索引失败')
+      onNotify(e instanceof Error ? e.message : '启动 AI 更新参考索引失败')
     } finally {
-      if (aiAbortRef.current === controller) aiAbortRef.current = null
-      setAiUpdating(false)
+      setAiStarting(false)
     }
   }
 
@@ -421,11 +478,24 @@ export function DocumentsView({
                     aiTargets={aiTargets}
                     selectedAiTarget={selectedAiTarget}
                     isLiveSynced={isLiveSynced}
-                    aiUpdating={aiUpdating}
+                    activeTask={activeIndexTask}
+                    hasOpenProposal={Boolean(aiProposal && aiProposal.path === activeDoc.path)}
                     saving={saving}
+                    starting={aiStarting}
                     onSelectAiTarget={setAiTargetId}
                     onOpenAiSettings={onOpenAiSettings}
                     onRunAiIndexUpdate={() => void handleRunAiIndexUpdate()}
+                    onReviewDraft={() => {
+                      if (activeIndexTask?.status === 'needs_review') {
+                        void openDraftFromTask(activeIndexTask.taskId, activeDoc.path)
+                      }
+                    }}
+                    onDiscardDraft={() => {
+                      if (activeIndexTask?.status === 'needs_review') {
+                        void onDismissTask(activeIndexTask.taskId, 'dismissed')
+                        onNotify('已放弃参考索引草案')
+                      }
+                    }}
                   />
                 )}
 
@@ -466,7 +536,13 @@ export function DocumentsView({
                     onRevert={() => { setDraftContent(originalContent); setSaveConflict('') }}
                     onReload={() => void handleReloadDoc()}
                     onAcceptAiProposal={() => { if (aiProposal) void handleSave(draftContent, aiProposal.baseMtimeMs) }}
-                    onDiscardAiProposal={() => { setAiProposal(null); setDraftContent(originalContent); setViewMode('rendered') }}
+                    onDiscardAiProposal={() => {
+                      const taskId = aiProposal?.taskId
+                      if (taskId) void onDismissTask(taskId, 'dismissed')
+                      setAiProposal(null)
+                      setDraftContent(originalContent)
+                      setViewMode('rendered')
+                    }}
                   />
                 ) : (
                   <div className="docs-reader-body">

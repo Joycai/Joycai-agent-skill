@@ -13,6 +13,7 @@ import {
 import { MarkdownContent } from './MarkdownContent'
 
 export type DocumentAiProposal = {
+  taskId?: string
   path: string
   content: string
   summary: string
