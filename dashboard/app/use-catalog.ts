@@ -108,18 +108,13 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
     const missing = wanted.filter((offset) => !pages.has(offset))
     if (!missing.length) return
 
-    const controller = new AbortController()
-    const { signal } = controller
+    let active = true
     async function fetchPage(offset: number) {
-      const page = await live<CatalogPage>(
-        'page',
-        {
-          ...source.params,
-          offset,
-          limit: pageSize,
-        },
-        signal,
-      )
+      const page = await live<CatalogPage>('page', {
+        ...source.params,
+        offset,
+        limit: pageSize,
+      })
       const total = pages.values().next().value?.total
       if (
         page.offset !== offset ||
@@ -132,13 +127,11 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
         throw Error('分页结果已变化，请重新同步。')
       return page
     }
-    let inFlight = false
     const timer = setTimeout(
       async () => {
-        inFlight = true
         try {
           const loaded = await Promise.all(missing.map(fetchPage))
-          if (signal.aborted) return
+          if (!active) return
           const next = new Map(pages)
           for (const page of loaded) next.set(page.offset, page)
           // Evict oldest pages first, retaining all visible or pinned pages.
@@ -148,7 +141,7 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
           }
           setCache({ source, pages: next })
         } catch (error) {
-          if (!signal.aborted)
+          if (active)
             setFailure({
               source,
               offsets,
@@ -157,15 +150,13 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
                   ? error.message
                   : '样本读取失败，请重试。',
             })
-        } finally {
-          inFlight = false
         }
       },
       !pages.size && search ? 120 : 0,
     )
     return () => {
+      active = false
       clearTimeout(timer)
-      if (inFlight) controller.abort()
     }
   }, [id, source, pages, offsets, search, attempt])
 

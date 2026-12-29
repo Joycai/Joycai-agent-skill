@@ -9,7 +9,7 @@ type Target = { ids: string[] } | { paths: string[] } | CatalogScope
 export function readTargets(
   snapshot: Snapshot,
   target: Target,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
   const { id, fingerprint: known } = snapshot
   return live<CatalogPage>(
@@ -45,31 +45,23 @@ export function useAssistantRows(snapshot: Snapshot | null, target?: Target) {
       : ''
   useEffect(() => {
     if (!key || !snapshot || !target) return
-    const controller = new AbortController()
     let active = true
-    let started = false
-    let done = false
     const timer = setTimeout(() => {
-      started = true
-      readTargets(snapshot, target, controller.signal)
+      readTargets(snapshot, target)
         .then((data) => {
-          if (active && !controller.signal.aborted) setResult({ key, data })
+          if (active) setResult({ key, data })
         })
         .catch((e) => {
-          if (active && !controller.signal.aborted)
+          if (active)
             setResult({
               key,
               error: e instanceof Error ? e.message : '读取样本失败',
             })
         })
-        .finally(() => {
-          done = true
-        })
     }, 0)
     return () => {
       active = false
       clearTimeout(timer)
-      if (started && !done) controller.abort()
     }
     // Only the identity, exact revision and target matter. A build status
     // poll or re-render may replace both objects without changing any of them.
