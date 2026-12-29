@@ -1,0 +1,107 @@
+/* Framebase Workspace, Gallery, List, Review & AI Inspector — Token-Driven Apple Design */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+  transition: grid-template-columns 300ms var(--spring);
+}
+.app.with-chat {
+  grid-template-columns: var(--rail) minmax(0, 1fr) var(--chat);
+}
+.app.rail-collapsed {
+  grid-template-columns: 0px minmax(0, 1fr);
+}
+.app.rail-collapsed.with-chat {
+  grid-template-columns: 0px minmax(0, 1fr) var(--chat);
+}
+@media (min-width: 831px) {
+  .app.rail-collapsed .rail {
+    border-right-color: transparent;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+.actions,
+.brand,
+.sync,
+.caption,
+.subcaption,
+.category,
+.badge,
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.wrap {
+  flex-wrap: wrap;
+}
+
+/* Main Workspace & Floating Translucent Toolbar */
+main {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-canvas);
+  container-type: inline-size;
+}
+.toolbar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--toolbar-h);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  background: var(--mat-toolbar);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border-bottom: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--mat-spec);
+}
+.toolbar-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.toolbar-title h1 {
+  font-size: 0.96875rem;
+  letter-spacing: -0.015em;
+}
+.count {
+  color: var(--ink-2);
+  background: var(--bg-input);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  border-radius: var(--r-pill);
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+}
+.sync {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--ink-2);
+  background: var(--bg-input);
+  padding: 4px 9px;
+  border-radius: var(--r-pill);
+  gap: 5px;
+  white-space: nowrap;
+}
+.mobile-sync,
+.mobile-menu,
+.scrim {
+  display: none;
+}
+
