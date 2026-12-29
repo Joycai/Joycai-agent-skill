@@ -62,6 +62,8 @@ export default function Assistant({
   snapshot,
   settings,
   approve,
+  localStatus: sharedLocalStatus,
+  localStatusManaged = false,
 }: {
   open: boolean
   onSelect: (ids: string[]) => void
@@ -76,12 +78,15 @@ export default function Assistant({
   providers: ProviderState | null
   settings: () => void
   approve: (key: Proposal, changes: Change[]) => Promise<boolean>
+  localStatus?: LocalStatus
+  localStatusManaged?: boolean
 }) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [previewed, setPreviewed] = useState<string>()
   const [draft, setDraft] = useState('')
   const [choice, setChoice] = useState<string>()
-  const [localStatus, setLocalStatus] = useState<LocalStatus>()
+  const [ownLocalStatus, setLocalStatus] = useState<LocalStatus>()
+  const localStatus = sharedLocalStatus ?? ownLocalStatus
   const [localMode, setLocalMode] = useState<LocalMode>('organize')
   const [localPrefs, setLocalPrefs] = useState<LocalCliPrefs>({
     models: {},
@@ -114,7 +119,7 @@ export default function Assistant({
     }
   }, [localPrefs])
   useEffect(() => {
-    if (!open || !snapshot?.initialized) return
+    if (localStatusManaged || sharedLocalStatus !== undefined || !open || !snapshot?.initialized) return
     let active = true
     live<LocalStatus>('localStatus', {})
       .then((res) => {
@@ -126,7 +131,7 @@ export default function Assistant({
     return () => {
       active = false
     }
-  }, [open, snapshot?.initialized])
+  }, [localStatusManaged, sharedLocalStatus, open, snapshot?.initialized])
   const local: Engine | undefined = snapshot?.initialized
     ? choice === 'local:codex'
       ? 'codex'

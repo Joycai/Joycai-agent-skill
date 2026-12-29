@@ -30,10 +30,14 @@ import {
 } from '../../../server/project/repair'
 import { imageFile } from '../../../server/project/media'
 import {
-  listWorkspaceDocuments,
+  listWorkspaceDocumentsState,
+  mutateDocumentCategory,
   readWorkspaceDocument,
   readWorkspaceDocumentImage,
+  saveWorkspaceDocument,
+  updateWorkspaceDocumentMeta,
 } from '../../../server/project/documents'
+import type { DocumentCategoryOp } from '../../../shared/documents'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -58,12 +62,51 @@ export async function POST(req: NextRequest) {
     }
     if (action === 'documents') {
       if (!id) throw new SyncError('无效项目。', 400)
-      return jsonOk({ documents: await listWorkspaceDocuments(db, id) })
+      return jsonOk(await listWorkspaceDocumentsState(db, id))
     }
     if (action === 'document') {
       if (!id || typeof params.path !== 'string')
         throw new SyncError('无效文档请求。', 400)
       return jsonOk(await readWorkspaceDocument(db, id, params.path))
+    }
+    if (action === 'saveDocument') {
+      if (
+        !id ||
+        typeof params.path !== 'string' ||
+        typeof params.content !== 'string'
+      )
+        throw new SyncError('无效文档保存请求。', 400)
+      const expectedMtimeMs =
+        typeof params.expectedMtimeMs === 'number' &&
+        Number.isFinite(params.expectedMtimeMs)
+          ? params.expectedMtimeMs
+          : undefined
+      return jsonOk(
+        await saveWorkspaceDocument(
+          db,
+          id,
+          params.path,
+          params.content,
+          expectedMtimeMs,
+        ),
+      )
+    }
+    if (action === 'updateDocumentMeta') {
+      if (!id || typeof params.path !== 'string')
+        throw new SyncError('无效文档属性请求。', 400)
+      return jsonOk(
+        await updateWorkspaceDocumentMeta(db, id, params.path, {
+          origin: params.origin,
+          category: params.category,
+        }),
+      )
+    }
+    if (action === 'documentCategoryOp') {
+      if (!id || !params.op || typeof params.op !== 'object')
+        throw new SyncError('无效文档分类请求。', 400)
+      return jsonOk(
+        await mutateDocumentCategory(db, id, params.op as DocumentCategoryOp),
+      )
     }
     if (
       ['page', 'refs', 'rows', 'scope', 'propose', 'warnings', 'export'].includes(

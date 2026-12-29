@@ -85,6 +85,7 @@ const AGENT_ACTIONS = new Set([
   'cancelRun',
   'executePlan',
   'approve',
+  'updateReferenceIndex',
 ])
 
 function endpointForAction(action: string): string {

@@ -1,9 +1,15 @@
 import {
+  buildDocumentCategoryItems,
   extractMarkdownExcerpt,
   extractMarkdownTitle,
+  isDefaultIndexPath,
+  isDocumentOrigin,
   isMarkdownPath,
   isReservedWorkspacePath,
+  isSystemDocumentCategory,
   sortWorkspaceDocuments,
+  validateDocumentCategoryName,
+  type DocumentCategoryItem,
   type DocumentOrigin,
   type DocumentStatus,
   type WorkspaceDocument,
@@ -75,6 +81,29 @@ export function demo(): Project {
 }
 
 export function demoDocuments(): WorkspaceDocument[] {
+  const indexMd = `# 标准参考索引 · 风之信使
+
+> 本索引按部位与分类组织当前项目的首选参考和补充参考，修改样本分类结构后可调用 AI 自动更新。
+
+## 按部位查找
+
+| 部位或问题 | 首选参考 | 补充参考及适用范围 |
+| --- | --- | --- |
+| 角色服装与配饰 | [CHARACTER.md](CHARACTER.md) | 浅灰飞行夹克、深蓝背带短裤、邮差包与黄铜罗盘 |
+| 环境与载具 | 工作区样本库 · 场景 / 道具 | 海岬灯塔、赤翼水上飞机与港湾透视参考 |
+
+## 参考登记
+
+- **R-DOC-1** · [CHARACTER.md](CHARACTER.md) — 已确认角色基础外观与肩带叠压规范
+
+## 用户明确确认的设定
+
+- 主角飞行夹克为浅灰色防风面料，领口与邮差包肩带叠压关系需保持清晰。
+
+## 待确认与冲突
+
+- 驾驶舱内景仪表盘发光色调尚待补充参考。
+`
   const characterMd = `# 风之信使 · 角色设定
 
 > 本示例文档用于演示工作区 Markdown 设定资料的阅读与检索能力。
@@ -116,6 +145,21 @@ export function demoDocuments(): WorkspaceDocument[] {
 阅读主角色设定：[references/CHARACTER.md](references/CHARACTER.md)。
 `
   return sortWorkspaceDocuments([
+    {
+      path: 'references/INDEX.md',
+      title: '标准参考索引 · 风之信使',
+      category: '参考索引',
+      origin: 'index',
+      status: 'confirmed',
+      scope: '汇总当前项目的样本分类与参考文档映射。',
+      source: '示例项目内置索引',
+      confirmation: '示例已确认索引',
+      exists: true,
+      bytes: indexMd.length,
+      excerpt: extractMarkdownExcerpt(indexMd),
+      content: indexMd,
+      indexStale: true,
+    },
     {
       path: 'references/CHARACTER.md',
       title: '风之信使 · 角色设定',
@@ -324,11 +368,12 @@ export async function readFolder(files: File[]) {
   }
   for (const ref of project.references ?? []) {
     if (isMarkdownPath(ref.path)) {
+      const defaultIndex = isDefaultIndexPath(ref.path)
       addDocDraft({
         path: ref.path,
         explicitTitle: ref.title,
-        category: ref.category?.trim() || '未分类',
-        origin: 'reference',
+        category: ref.category?.trim() || (defaultIndex ? '参考索引' : '未分类'),
+        origin: defaultIndex ? 'index' : 'reference',
         status: ref.status ?? 'unregistered',
         scope: ref.scope,
         source: ref.source,
@@ -341,11 +386,12 @@ export async function readFolder(files: File[]) {
   for (const ref of project.references ?? []) {
     for (const doc of ref.documents ?? []) {
       if (!doc.path || !isMarkdownPath(doc.path)) continue
+      const defaultIndex = isDefaultIndexPath(doc.path)
       addDocDraft({
         path: doc.path,
         explicitTitle: doc.title,
-        category: doc.category?.trim() || '未分类',
-        origin: 'reference',
+        category: doc.category?.trim() || (defaultIndex ? '参考索引' : '未分类'),
+        origin: defaultIndex ? 'index' : 'reference',
         status: doc.status ?? ref.status ?? 'unregistered',
         scope: doc.scope,
         source: doc.source,
@@ -384,10 +430,11 @@ export async function readFolder(files: File[]) {
   for (const path of allPaths) {
     if (isReservedWorkspacePath(path) || !isMarkdownPath(path)) continue
     if (path.startsWith('references/')) {
+      const defaultIndex = isDefaultIndexPath(path)
       addDocDraft({
         path,
-        category: '未分类',
-        origin: 'reference',
+        category: defaultIndex ? '参考索引' : '未分类',
+        origin: defaultIndex ? 'index' : 'reference',
         status: 'unregistered',
       })
     } else if (path.startsWith('tasks/') && path.split('/').length <= 5) {
@@ -408,6 +455,34 @@ export async function readFolder(files: File[]) {
         origin: 'workspace',
         status: 'unregistered',
       })
+    }
+  }
+  let customDocCategories: string[] = []
+  if (index.has('.studio/documents.json')) {
+    try {
+      const tax = await json<{
+        schema_version?: number
+        categories?: unknown[]
+        overrides?: Record<string, { origin?: unknown; category?: unknown }>
+      }>('.studio/documents.json')
+      if (tax?.schema_version === 1) {
+        if (Array.isArray(tax.categories)) {
+          customDocCategories = tax.categories
+            .map((c) => validateDocumentCategoryName(c))
+            .filter((c): c is string => Boolean(c && !isSystemDocumentCategory(c)))
+        }
+        if (tax.overrides && typeof tax.overrides === 'object') {
+          for (const draft of docDrafts.values()) {
+            const ov = tax.overrides[draft.path]
+            if (!ov || typeof ov !== 'object') continue
+            if (isDocumentOrigin(ov.origin)) draft.origin = ov.origin
+            const cat = validateDocumentCategoryName(ov.category)
+            if (cat) draft.category = cat
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed offline documents.json
     }
   }
   const documents: WorkspaceDocument[] = []
@@ -458,6 +533,11 @@ export async function readFolder(files: File[]) {
       ...(truncated && { truncated: true }),
     })
   }
+  const sortedDocuments = sortWorkspaceDocuments(documents)
+  const documentCategories: DocumentCategoryItem[] = buildDocumentCategoryItems(
+    sortedDocuments,
+    customDocCategories,
+  )
   return {
     project: {
       id: 'local:' + crypto.randomUUID(),
@@ -466,7 +546,9 @@ export async function readFolder(files: File[]) {
       meta,
     },
     media,
-    documents: sortWorkspaceDocuments(documents),
+    documents: sortedDocuments,
+    documentCategories,
+    customDocCategories,
     docImages,
   }
 }
