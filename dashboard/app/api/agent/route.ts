@@ -22,6 +22,10 @@ import {
   cancelRun,
   executePlan,
 } from '../../../server/agent/orchestrator'
+import {
+  updateReferenceIndexWithAi,
+  type UpdateReferenceIndexInput,
+} from '../../../server/agent/document-index'
 import type { LocalRoute, Proposal, RunInput, RunKey } from '../../../shared/agent'
 
 export const runtime = 'nodejs'
@@ -74,6 +78,15 @@ export async function POST(req: NextRequest) {
         params.query as Parameters<typeof parseQuery>[0],
       )
       return jsonOk(await approve(db, params.key as Proposal, query))
+    }
+    if (action === 'updateReferenceIndex') {
+      return jsonOk(
+        await updateReferenceIndexWithAi(
+          db,
+          params as unknown as UpdateReferenceIndexInput,
+          req.signal,
+        ),
+      )
     }
     throw new SyncError('无效请求。', 400)
   } catch (e) {

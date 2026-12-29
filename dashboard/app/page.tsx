@@ -40,7 +40,15 @@ import {
   validateMeta,
 } from '../shared/library'
 import {
+  applyDocumentCategoryOpInMemory,
+  buildDocumentCategoryItems,
+  extractMarkdownExcerpt,
+  extractMarkdownTitle,
   resolveDocumentRelativePath,
+  sortWorkspaceDocuments,
+  type DocumentCategoryItem,
+  type DocumentCategoryOp,
+  type DocumentOrigin,
   type WorkspaceDocument,
 } from '../shared/documents'
 import { demo, demoDocuments, readFolder } from './browser-library'
@@ -50,7 +58,7 @@ import List from './list'
 import Review from './review'
 import Settings from './settings'
 import type { ProviderState } from '../shared/providers'
-import type { Proposal } from '../shared/agent'
+import type { LocalStatus, Proposal } from '../shared/agent'
 import Assistant from './assistant'
 import {
   ComboInput,
@@ -89,7 +97,11 @@ import {
   CategorySidebar,
   type CategorySortMode,
 } from './components/workspace/CategorySidebar'
-import { DocumentsView } from './components/documents/DocumentsView'
+import {
+  DocumentsView,
+  type AiIndexTarget,
+} from './components/documents/DocumentsView'
+import type { DocumentAiProposal } from './components/documents/DocumentEditor'
 import { ProjectWarnings } from './components/workspace/ProjectWarnings'
 import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
 const example = demo()
@@ -123,6 +135,11 @@ export default function Dashboard() {
   const [documents, setDocuments] = useState<WorkspaceDocument[]>(() =>
     demoDocuments(),
   )
+  const [documentCategories, setDocumentCategories] = useState<
+    DocumentCategoryItem[]
+  >(() => buildDocumentCategoryItems(demoDocuments()))
+  const [customDocCategories, setCustomDocCategories] = useState<string[]>([])
+  const [localStatus, setLocalStatus] = useState<LocalStatus>()
   const [documentsLoading, setDocumentsLoading] = useState(false)
   const [selectedDocPath, setSelectedDocPath] = useState<string | null>(null)
   const [loadingDocPath, setLoadingDocPath] = useState<string | null>(null)
@@ -520,11 +537,45 @@ export default function Dashboard() {
     }
   }
 
+  useEffect(() => {
+    if (!snapshot?.initialized) {
+      setLocalStatus(undefined)
+      return
+    }
+    let active = true
+    live<LocalStatus>('localStatus', {})
+      .then((res) => {
+        if (active) setLocalStatus(res)
+      })
+      .catch(() => {
+        if (active) setLocalStatus({})
+      })
+    return () => {
+      active = false
+    }
+  }, [snapshot?.initialized])
+
+  function applyDocState(next: {
+    documents: WorkspaceDocument[]
+    categories: DocumentCategoryItem[]
+  }) {
+    setDocuments(next.documents)
+    setDocumentCategories(next.categories)
+    setSelectedDocPath((prev) =>
+      prev && next.documents.some((d) => d.path === prev)
+        ? prev
+        : (next.documents[0]?.path ?? null),
+    )
+  }
+
   async function refreshDocuments(projectId: string) {
     const reqId = ++docsRequestRef.current
     setDocumentsLoading(true)
     try {
-      const res = await live<{ documents: WorkspaceDocument[] }>('documents', {
+      const res = await live<{
+        documents: WorkspaceDocument[]
+        categories?: DocumentCategoryItem[]
+      }>('documents', {
         id: projectId,
       })
       if (
@@ -533,22 +584,201 @@ export default function Dashboard() {
       )
         return
       const nextDocs = res.documents ?? []
-      setDocuments(nextDocs)
-      setSelectedDocPath((prev) =>
-        prev && nextDocs.some((d) => d.path === prev)
-          ? prev
-          : (nextDocs[0]?.path ?? null),
-      )
+      applyDocState({
+        documents: nextDocs,
+        categories: res.categories ?? buildDocumentCategoryItems(nextDocs),
+      })
     } catch {
       if (
         docsRequestRef.current === reqId &&
         activeProjectIdRef.current === projectId
       ) {
         setDocuments([])
+        setDocumentCategories(buildDocumentCategoryItems([]))
       }
     } finally {
       if (docsRequestRef.current === reqId) setDocumentsLoading(false)
     }
+  }
+
+  async function handleSaveDocument(
+    docPath: string,
+    content: string,
+    expectedMtimeMs?: number,
+  ): Promise<{ ok: true } | { ok: false; conflict?: boolean; message: string }> {
+    if (snapshot && snapshot.initialized && !readOnly) {
+      try {
+        const res = await live<{
+          state: {
+            documents: WorkspaceDocument[]
+            categories: DocumentCategoryItem[]
+          }
+        }>('saveDocument', {
+          id: project.id,
+          path: docPath,
+          content,
+          ...(expectedMtimeMs !== undefined && { expectedMtimeMs }),
+        })
+        applyDocState(res.state)
+        tell('文档已保存')
+        return { ok: true }
+      } catch (e) {
+        return {
+          ok: false,
+          conflict: e instanceof SyncConflict,
+          message: e instanceof Error ? e.message : '保存文档失败。',
+        }
+      }
+    }
+    const nextDocs = documents.map((d) =>
+      d.path === docPath
+        ? {
+            ...d,
+            content,
+            bytes: new TextEncoder().encode(content).byteLength,
+            title: extractMarkdownTitle(content, d.path),
+            excerpt: extractMarkdownExcerpt(content),
+            ...(d.origin === 'index' && { indexStale: false }),
+          }
+        : d,
+    )
+    applyDocState({
+      documents: nextDocs,
+      categories: buildDocumentCategoryItems(nextDocs, customDocCategories),
+    })
+    tell('已保存到示例预览（连接本机项目可写回磁盘）')
+    return { ok: true }
+  }
+
+  async function handleUpdateDocumentMeta(
+    docPath: string,
+    patch: { origin?: DocumentOrigin; category?: string },
+  ): Promise<boolean> {
+    if (snapshot && snapshot.initialized && !readOnly) {
+      try {
+        const res = await live<{
+          documents: WorkspaceDocument[]
+          categories: DocumentCategoryItem[]
+        }>('updateDocumentMeta', {
+          id: project.id,
+          path: docPath,
+          ...patch,
+        })
+        applyDocState(res)
+        tell('已更新文档属性')
+        return true
+      } catch (e) {
+        report(e)
+        return false
+      }
+    }
+    const nextDocs = sortWorkspaceDocuments(
+      documents.map((d) =>
+        d.path === docPath
+          ? {
+              ...d,
+              ...(patch.origin !== undefined && { origin: patch.origin }),
+              ...(patch.category !== undefined && { category: patch.category }),
+            }
+          : d,
+      ),
+    )
+    applyDocState({
+      documents: nextDocs,
+      categories: buildDocumentCategoryItems(nextDocs, customDocCategories),
+    })
+    tell('已更新文档属性（示例预览）')
+    return true
+  }
+
+  async function handleMutateDocumentCategory(
+    op: DocumentCategoryOp,
+  ): Promise<boolean> {
+    if (snapshot && snapshot.initialized && !readOnly) {
+      try {
+        const res = await live<{
+          documents: WorkspaceDocument[]
+          categories: DocumentCategoryItem[]
+        }>('documentCategoryOp', {
+          id: project.id,
+          op,
+        })
+        applyDocState(res)
+        tell(
+          op.type === 'create'
+            ? '已新建文档分类'
+            : op.type === 'rename'
+              ? '已重命名文档分类'
+              : '已删除文档分类',
+        )
+        return true
+      } catch (e) {
+        report(e)
+        return false
+      }
+    }
+    try {
+      const next = applyDocumentCategoryOpInMemory(
+        documents,
+        customDocCategories,
+        op,
+      )
+      setCustomDocCategories(next.customCategories)
+      applyDocState({
+        documents: next.documents,
+        categories: next.categories,
+      })
+      tell(
+        op.type === 'create'
+          ? '已新建文档分类（示例预览）'
+          : op.type === 'rename'
+            ? '已重命名文档分类（示例预览）'
+            : '已删除文档分类（示例预览）',
+      )
+      return true
+    } catch (e) {
+      report(e)
+      return false
+    }
+  }
+
+  async function handleUpdateReferenceIndex(
+    docPath: string,
+    target: AiIndexTarget,
+    signal: AbortSignal,
+  ): Promise<DocumentAiProposal> {
+    if (!snapshot?.initialized) {
+      throw new Error('请先连接并启用本机项目同步。')
+    }
+    if (target.kind === 'local') {
+      return live<DocumentAiProposal>(
+        'updateReferenceIndex',
+        {
+          id: project.id,
+          path: docPath,
+          local: {
+            engine: target.engine,
+            stamp: target.stamp,
+            ...(target.model ? { model: target.model } : {}),
+            ...(target.effort ? { effort: target.effort } : {}),
+            authorized: true,
+          },
+        },
+        signal,
+      )
+    }
+    return live<DocumentAiProposal>(
+      'updateReferenceIndex',
+      {
+        id: project.id,
+        path: docPath,
+        modelId: target.modelId,
+        model: target.model,
+        endpoint: target.endpoint,
+        verifiedAt: target.verifiedAt,
+      },
+      signal,
+    )
   }
 
   async function loadFullDocument(docPath: string) {
@@ -634,6 +864,7 @@ export default function Dashboard() {
         docsRequestRef.current++
         setDocumentsLoading(false)
         setDocuments([])
+        setDocumentCategories(buildDocumentCategoryItems([]))
         setSelectedDocPath(null)
       } else {
         void refreshDocuments(id)
@@ -650,6 +881,7 @@ export default function Dashboard() {
       setDocumentsLoading(false)
       setLoadingDocPath(null)
       setDocuments([])
+      setDocumentCategories(buildDocumentCategoryItems([]))
       setSelectedDocPath(null)
     } else if (workspaceMode === 'documents') {
       void refreshDocuments(id)
@@ -817,6 +1049,9 @@ export default function Dashboard() {
     let nextMedia = blank
     let nextDocs: WorkspaceDocument[] =
       !files && (!info || info.id === 'demo') ? demoDocuments() : []
+    let nextDocCats: DocumentCategoryItem[] =
+      buildDocumentCategoryItems(nextDocs)
+    let nextCustomDocCats: string[] = []
     let nextDocImages = new Map<string, string>()
     try {
       let next = example
@@ -825,6 +1060,8 @@ export default function Dashboard() {
         next = loaded.project
         nextMedia = loaded.media
         nextDocs = loaded.documents
+        nextDocCats = loaded.documentCategories
+        nextCustomDocCats = loaded.customDocCategories
         nextDocImages = loaded.docImages
         // Reconnect only when the user explicitly chose a saved directory entry.
         if (info) {
@@ -889,6 +1126,8 @@ export default function Dashboard() {
       setProject(next)
       setMedia(nextMedia)
       setDocuments(nextDocs)
+      setDocumentCategories(nextDocCats)
+      setCustomDocCategories(nextCustomDocCats)
       setDocImageUrls(nextDocImages)
       setSelectedDocPath(nextDocs[0]?.path ?? null)
       remember(next)
@@ -1463,12 +1702,23 @@ export default function Dashboard() {
             <DocumentsView
               projectKey={project.id}
               documents={documents}
+              categories={documentCategories}
               loading={documentsLoading}
               selectedPath={selectedDocPath}
               onSelectPath={setSelectedDocPath}
               canLoadFullContent={!!snapshot && !snapshot.offline}
               onLoadFullContent={loadFullDocument}
               loadingContentPath={loadingDocPath}
+              canEdit={!readOnly && (!snapshot || snapshot.initialized)}
+              isLiveSynced={Boolean(snapshot && snapshot.initialized && !readOnly)}
+              providers={providers}
+              localStatus={localStatus}
+              onOpenAiSettings={() => void loadProviders(true, 'providers')}
+              onSaveDocument={handleSaveDocument}
+              onUpdateDocumentMeta={handleUpdateDocumentMeta}
+              onMutateDocumentCategory={handleMutateDocumentCategory}
+              onUpdateReferenceIndex={handleUpdateReferenceIndex}
+              onConfirm={confirm}
               resolveImageUrl={resolveDocImageUrl}
               searchInputRef={docSearchRef}
               onNotify={tell}
@@ -1715,6 +1965,8 @@ export default function Dashboard() {
           catalog={remoteScope}
           snapshot={snapshot}
           providers={providers}
+          localStatus={localStatus}
+          localStatusManaged
           settings={() => void loadProviders(true, 'providers')}
           approve={(key, changes) => commit(changes, undefined, key)}
           meta={meta}

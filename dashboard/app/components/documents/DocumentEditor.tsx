@@ -1,0 +1,167 @@
+'use client'
+
+import { useState } from 'react'
+import {
+  Check,
+  CircleAlert,
+  Columns2,
+  RotateCcw,
+  Save,
+  Sparkles,
+  X,
+} from 'lucide-react'
+import { MarkdownContent } from './MarkdownContent'
+
+export type DocumentAiProposal = {
+  path: string
+  content: string
+  summary: string
+  engineLabel: string
+  baseMtimeMs?: number
+}
+
+export function DocumentEditor({
+  docPath,
+  value,
+  originalValue,
+  saving,
+  conflictMessage,
+  aiProposal,
+  resolveImageUrl,
+  onOpenDocument,
+  onChange,
+  onSave,
+  onRevert,
+  onReload,
+  onAcceptAiProposal,
+  onDiscardAiProposal,
+}: {
+  docPath: string
+  value: string
+  originalValue: string
+  saving: boolean
+  conflictMessage: string
+  aiProposal: DocumentAiProposal | null
+  resolveImageUrl: (docPath: string, href: string) => string | null
+  onOpenDocument: (path: string) => void
+  onChange: (next: string) => void
+  onSave: () => void
+  onRevert: () => void
+  onReload: () => void
+  onAcceptAiProposal: () => void
+  onDiscardAiProposal: () => void
+}) {
+  const [splitPreview, setSplitPreview] = useState(true)
+  const isDirty = value !== originalValue
+
+  return (
+    <div className="doc-editor">
+      <div className="doc-editor-bar">
+        <div className="doc-editor-status">
+          {isDirty ? (
+            <span className="doc-badge stale">未保存</span>
+          ) : (
+            <span className="doc-badge status-confirmed">已同步</span>
+          )}
+          <span className="docs-size">⌘S 保存</span>
+        </div>
+        <div className="doc-editor-actions">
+          <button
+            type="button"
+            className={'btn sm ghost' + (splitPreview ? ' active' : '')}
+            aria-pressed={splitPreview}
+            onClick={() => setSplitPreview((v) => !v)}
+          >
+            <Columns2 size={13} />
+            分栏预览
+          </button>
+          <button
+            type="button"
+            className="btn sm ghost"
+            disabled={saving || !isDirty}
+            onClick={onRevert}
+          >
+            <RotateCcw size={13} />
+            还原
+          </button>
+          <button
+            type="button"
+            className="btn sm primary"
+            disabled={saving || !isDirty}
+            onClick={onSave}
+          >
+            <Save size={13} />
+            {saving ? '保存中…' : '保存'}
+          </button>
+        </div>
+      </div>
+
+      {conflictMessage && (
+        <div className="docs-notice doc-editor-banner" role="alert">
+          <CircleAlert size={15} />
+          <span>{conflictMessage}</span>
+          <button type="button" className="btn sm" onClick={onReload}>
+            重新载入最新内容
+          </button>
+        </div>
+      )}
+
+      {aiProposal && (
+        <div className="doc-ai-proposal" role="status">
+          <div className="doc-ai-proposal-head">
+            <Sparkles size={14} />
+            <strong>AI 已生成参考索引更新草案</strong>
+            <span className="doc-badge origin-index">{aiProposal.engineLabel}</span>
+          </div>
+          <p className="doc-ai-proposal-summary">{aiProposal.summary}</p>
+          <div className="doc-ai-proposal-actions">
+            <button
+              type="button"
+              className="btn sm primary"
+              disabled={saving}
+              onClick={onAcceptAiProposal}
+            >
+              <Check size={13} />
+              保存更新
+            </button>
+            <button
+              type="button"
+              className="btn sm ghost"
+              disabled={saving}
+              onClick={onDiscardAiProposal}
+            >
+              <X size={13} />
+              放弃草案
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className={'doc-editor-panes' + (splitPreview ? ' split' : '')}>
+        <textarea
+          className="doc-editor-textarea"
+          aria-label="编辑 Markdown 内容"
+          spellCheck={false}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault()
+              if (!saving && isDirty) onSave()
+            }
+          }}
+        />
+        {splitPreview && (
+          <div className="doc-editor-preview" aria-label="实时预览">
+            <MarkdownContent
+              content={value}
+              docPath={docPath}
+              resolveImageUrl={resolveImageUrl}
+              onOpenDocument={onOpenDocument}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
