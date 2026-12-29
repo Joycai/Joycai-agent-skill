@@ -15,6 +15,24 @@ export const defaultQuery: CatalogQuery = {
   decision: null,
   sort: 'default',
 }
+export function pickCatalogQuery(query: CatalogQuery): CatalogQuery {
+  return {
+    search: query.search,
+    category: query.category,
+    subcategory: query.subcategory ?? null,
+    decision: query.decision,
+    sort: query.sort,
+  }
+}
+export function sameCatalogQuery(a: CatalogQuery, b: CatalogQuery): boolean {
+  return (
+    a.search === b.search &&
+    a.category === b.category &&
+    (a.subcategory ?? null) === (b.subcategory ?? null) &&
+    a.decision === b.decision &&
+    a.sort === b.sort
+  )
+}
 export type CatalogRow = {
   sample: Sample
   code?: string

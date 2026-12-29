@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { copyFile, readFile, writeFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
-import { defaultQuery, pageSize } from '../shared/catalog.ts'
+import {
+  defaultQuery,
+  pageSize,
+  pickCatalogQuery,
+  sameCatalogQuery,
+} from '../shared/catalog.ts'
 import { browse, parseQuery } from '../server/storage/browse.ts'
 import { synchronize, lookupPrompt, register } from '../server/project/sync.ts'
 import { undoMutation } from '../server/storage/undo.ts'
@@ -213,4 +218,120 @@ test('undo restores content-change warnings even for a repeated pending decision
       0,
     )
   }
+})
+
+test('subcategory query helpers, parseQuery, and SQLite catalog filtering stay aligned', async (t) => {
+  const f = await setup(t)
+  const { root } = f
+  const files = [
+    'inputs/s1.png',
+    'inputs/s2.png',
+    'inputs/s3.png',
+    'inputs/s4.png',
+  ]
+  await Promise.all(
+    files.map((path) => copyFile(join(root, 'inputs/a.png'), join(root, path))),
+  )
+
+  const q1 = { ...defaultQuery, category: 'CatA', subcategory: 'Sub1' }
+  const q2 = { ...defaultQuery, category: 'CatA', subcategory: 'Sub2' }
+  const qLegacy = {
+    search: '',
+    category: 'CatA',
+    subcategory: undefined,
+    decision: null,
+    sort: 'default',
+  }
+  assert.deepEqual(pickCatalogQuery(q1), q1)
+  assert.equal(pickCatalogQuery(qLegacy).subcategory, null)
+  assert.equal(sameCatalogQuery(q1, { ...q1 }), true)
+  assert.equal(sameCatalogQuery(q1, q2), false)
+  assert.equal(
+    sameCatalogQuery({ ...defaultQuery, category: 'CatA' }, q1),
+    false,
+  )
+  assert.equal(
+    sameCatalogQuery({ ...defaultQuery, category: 'CatA' }, qLegacy),
+    true,
+  )
+
+  assert.deepEqual(
+    parseQuery({ category: 'CatA', subcategory: 'Sub1' }),
+    q1,
+  )
+  assert.deepEqual(parseQuery({ subcategory: null }), defaultQuery)
+  assert.throws(() => parseQuery({ subcategory: 123 }), { status: 400 })
+  assert.throws(() => parseQuery({ category: 'CatA', offset: 0 }), {
+    status: 400,
+  })
+
+  const preview = await compact(f, 'open')
+  const first = await compact(f, 'initialize', preview.fingerprint)
+  const edit = {
+    operation_id: randomUUID(),
+    base_revision: first.meta.revision,
+    fingerprint: first.fingerprint,
+    categories: ['CatA', 'CatB'],
+    subcategories: { CatA: ['Sub1', 'Sub2'], CatB: ['Sub1'] },
+    changes: [
+      { path: 'inputs/a.png', patch: { category: 'CatA', subcategory: 'Sub1' } },
+      { path: 'inputs/s1.png', patch: { category: 'CatA', subcategory: 'Sub1' } },
+      { path: 'inputs/s2.png', patch: { category: 'CatA', subcategory: 'Sub2' } },
+      { path: 'inputs/s3.png', patch: { category: 'CatA', subcategory: '' } },
+      { path: 'inputs/s4.png', patch: { category: 'CatB', subcategory: 'Sub1' } },
+    ],
+  }
+  const saved = await compact(f, 'apply', first.fingerprint, edit, q1)
+  assert.equal(saved.page.total, 2)
+  assert.deepEqual(
+    saved.page.samples.map((s) => s.path),
+    ['inputs/a.png', 'inputs/s1.png'],
+  )
+  assert.deepEqual(saved.counts.bySubcategory, {
+    CatA: [
+      ['Sub1', 2],
+      ['Sub2', 1],
+    ],
+    CatB: [['Sub1', 1]],
+  })
+
+  const sub1Page = read(f, saved, 'page', { query: q1 })
+  assert.equal(sub1Page.total, 2)
+  assert.deepEqual(
+    sub1Page.samples.map((s) => s.path),
+    ['inputs/a.png', 'inputs/s1.png'],
+  )
+  const sub1Refs = read(f, saved, 'refs', { query: q1 })
+  assert.deepEqual(
+    sub1Refs.map((r) => r.path),
+    ['inputs/a.png', 'inputs/s1.png'],
+  )
+  const sub1Scope = read(f, saved, 'scope', {
+    query: q1,
+    paths: ['inputs/a.png', 'inputs/s1.png'],
+  })
+  assert.deepEqual(
+    sub1Scope.samples.map((s) => s.path),
+    ['inputs/a.png', 'inputs/s1.png'],
+  )
+  assert.match(
+    read(f, saved, 'propose', { query: q1, instruction: '统计' }).text,
+    /共 2 张/,
+  )
+
+  const sub2Page = read(f, saved, 'page', { query: q2 })
+  assert.equal(sub2Page.total, 1)
+  assert.deepEqual(
+    sub2Page.samples.map((s) => s.path),
+    ['inputs/s2.png'],
+  )
+
+  const parentAll = read(f, saved, 'page', {
+    query: { ...defaultQuery, category: 'CatA', subcategory: null },
+  })
+  assert.equal(parentAll.total, 4)
+  assert.deepEqual(
+    parentAll.samples.map((s) => s.path),
+    ['inputs/a.png', 'inputs/s1.png', 'inputs/s2.png', 'inputs/s3.png'],
+  )
 })

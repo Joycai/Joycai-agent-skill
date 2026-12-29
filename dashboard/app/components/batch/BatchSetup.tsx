@@ -94,6 +94,7 @@ export function BatchSetup({
         new Set(samples).size !== count
       )
         throw Error('任务范围已变化，请重新同步后再试。')
+      const activeCategory = catalog?.query?.category ?? snapshot.query?.category
       submit({
         op: 'start',
         id: snapshot.id,
@@ -106,8 +107,8 @@ export function BatchSetup({
         mode,
         batchSize,
         ...(mode === 'subcategory' &&
-          snapshot.query?.category && {
-            parentCategory: snapshot.query.category,
+          activeCategory && {
+            parentCategory: activeCategory,
           }),
       })
     } catch (e) {

@@ -1040,17 +1040,17 @@ export default function Dashboard() {
     try {
       const nextQuery =
         op.type === 'rename' && category === op.from
-          ? { ...query, category: op.to, offset: 0 }
+          ? { ...query, category: op.to }
           : op.type === 'delete' && category === op.name
-            ? { ...query, category: null, subcategory: null, offset: 0 }
+            ? { ...query, category: null, subcategory: null }
             : op.type === 'rename_sub' &&
                 category === op.category &&
                 subcategory === op.from
-              ? { ...query, subcategory: op.to, offset: 0 }
+              ? { ...query, subcategory: op.to }
               : op.type === 'delete_sub' &&
                   category === op.category &&
                   subcategory === op.name
-                ? { ...query, subcategory: null, offset: 0 }
+                ? { ...query, subcategory: null }
                 : query
       const toastText =
         op.type === 'rename'
@@ -1087,7 +1087,10 @@ export default function Dashboard() {
           return false
         }
         adopt(saved)
-        if (op.type === 'rename' && category === op.from) setCategory(op.to)
+        if (op.type === 'rename' && category === op.from) {
+          setCategory(op.to)
+          if (subcategory) setSubcategory(subcategory)
+        }
         if (op.type === 'delete' && category === op.name) {
           setCategory(null)
           setSubcategory(null)
