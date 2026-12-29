@@ -559,6 +559,7 @@
 }
 
 .docs-index-bar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -568,14 +569,24 @@
   border-bottom: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--accent-tint) 65%, var(--bg-surface));
   flex: none;
+  overflow: hidden;
 }
 
 .docs-index-bar.is-stale {
   background: color-mix(in srgb, var(--warn-tint) 75%, var(--bg-surface));
 }
 
+.docs-index-bar.is-running {
+  background: color-mix(in srgb, var(--accent-tint) 82%, var(--bg-surface));
+}
+
+.docs-index-bar.is-review {
+  background: color-mix(in srgb, var(--ok-tint) 62%, var(--bg-surface));
+}
+
 .docs-index-info {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   font-size: 0.78125rem;
@@ -583,11 +594,54 @@
   min-width: 0;
 }
 
+.docs-index-stage {
+  font-weight: 550;
+}
+
+.docs-index-elapsed {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  color: var(--accent);
+}
+
+.docs-index-hint {
+  font-size: 0.72rem;
+  color: var(--ink-2);
+}
+
+.docs-index-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  overflow: hidden;
+}
+
+.docs-index-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 32%;
+  background: var(--accent);
+  border-radius: 99px;
+  animation: task-indeterminate 1.4s ease-in-out infinite;
+}
+
 .docs-index-bar.is-stale .docs-index-info svg {
   color: var(--warn);
 }
 
-.docs-index-bar:not(.is-stale) .docs-index-info svg {
+.docs-index-bar.is-review .docs-index-info svg {
+  color: var(--ok);
+}
+
+.docs-index-bar:not(.is-stale):not(.is-review) .docs-index-info svg {
   color: var(--accent);
 }
 

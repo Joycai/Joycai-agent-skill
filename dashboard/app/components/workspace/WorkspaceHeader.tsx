@@ -13,9 +13,11 @@ import {
   Sun,
   Undo2,
 } from 'lucide-react'
+import type { AiTaskRecord } from '../../../shared/tasks'
 import type { Snapshot } from '../../sync'
 import { useTheme, type ThemeMode } from '../../theme'
 import { SegmentedControl } from '../ui'
+import { TaskActivityButton } from './TaskActivityButton'
 
 const viewOptions = [
   { value: 0, label: '画廊', ariaLabel: '画廊视图' },
@@ -57,6 +59,14 @@ export function WorkspaceHeader({
   onOpenSettings,
   assistantOpen,
   onToggleAssistant,
+  tasks = [],
+  activeTaskCount = 0,
+  reviewTaskCount = 0,
+  currentProjectId = '',
+  onOpenTask,
+  onCancelTask,
+  onDismissTask,
+  onClearFinishedTasks,
 }: {
   workspaceMode?: 'samples' | 'documents'
   sidebarOpen: boolean
@@ -80,6 +90,14 @@ export function WorkspaceHeader({
   onOpenSettings: () => void
   assistantOpen: boolean
   onToggleAssistant: () => void
+  tasks?: AiTaskRecord[]
+  activeTaskCount?: number
+  reviewTaskCount?: number
+  currentProjectId?: string
+  onOpenTask?: (task: AiTaskRecord) => void
+  onCancelTask?: (taskId: string) => void
+  onDismissTask?: (taskId: string) => void
+  onClearFinishedTasks?: () => void
 }) {
   const { mode, setMode } = useTheme()
   return (
@@ -170,6 +188,18 @@ export function WorkspaceHeader({
         options={themeOptions}
         onChange={setMode}
       />
+      {onOpenTask && onCancelTask && onDismissTask && onClearFinishedTasks && (
+        <TaskActivityButton
+          tasks={tasks}
+          activeCount={activeTaskCount}
+          reviewCount={reviewTaskCount}
+          currentProjectId={currentProjectId}
+          onOpenTask={onOpenTask}
+          onCancelTask={onCancelTask}
+          onDismissTask={onDismissTask}
+          onClearFinished={onClearFinishedTasks}
+        />
+      )}
       <button
         type="button"
         className="icon settings-trigger"

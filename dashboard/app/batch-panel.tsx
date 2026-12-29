@@ -60,6 +60,7 @@ export default function BatchPanel(props: BatchPanelProps) {
       const data = await live<BatchSummary>('batch', { request })
       setJob(data.state === 'discarded' ? null : data)
       setDraft(false)
+      props.onMutated?.()
     } catch (e) {
       setError(batchMessage(e))
     } finally {

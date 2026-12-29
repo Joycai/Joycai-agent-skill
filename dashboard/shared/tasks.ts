@@ -1,0 +1,91 @@
+import type {
+  Artwork,
+  Deletion,
+  ImagePlan,
+  ImportProposal,
+  Proposal,
+  ReplaceProposal,
+} from './agent.ts'
+import type { Change } from './library.ts'
+
+export type AiTaskKind = 'index_update' | 'assistant_run' | 'image_plan' | 'batch'
+
+export type AiTaskStatus =
+  | 'running'
+  | 'needs_review'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+
+export type AiTaskProgress = {
+  stage: string
+  current?: number
+  total?: number
+  detail?: string
+}
+
+export type IndexUpdateTaskResult = {
+  path: string
+  content: string
+  summary: string
+  engineLabel: string
+  baseMtimeMs?: number
+}
+
+export type AssistantRunTaskResult = {
+  thread: string
+  runId: string
+  query: string
+  source?: string
+  text: string
+  tokens?: number
+  matches?: string[]
+  descriptions?: string[]
+  proposal?: Proposal
+  changes: Change[]
+  deletions?: Deletion[]
+  artwork?: Artwork
+  imagePlan?: ImagePlan
+  imports?: ImportProposal[]
+  replacements?: ReplaceProposal[]
+}
+
+export type ImagePlanTaskResult = {
+  thread: string
+  runId: string
+  proposal: Proposal
+  artwork: Artwork
+  text: string
+}
+
+export type AiTaskResult =
+  | IndexUpdateTaskResult
+  | AssistantRunTaskResult
+  | ImagePlanTaskResult
+
+export type AiTaskRecord = {
+  taskId: string
+  projectId: string
+  projectTitle?: string
+  kind: AiTaskKind
+  title: string
+  subtitle?: string
+  status: AiTaskStatus
+  progress: AiTaskProgress
+  startedAt: number
+  updatedAt: number
+  finishedAt?: number
+  error?: string
+  docPath?: string
+  thread?: string
+  runId?: string
+  batchJobId?: string
+  hasResult?: boolean
+  result?: AiTaskResult
+}
+
+export type AiTasksSnapshot = {
+  activeCount: number
+  reviewCount: number
+  tasks: AiTaskRecord[]
+}

@@ -26,6 +26,17 @@ import {
   updateReferenceIndexWithAi,
   type UpdateReferenceIndexInput,
 } from '../../../server/agent/document-index'
+import {
+  cancelAiTask,
+  clearFinishedAiTasks,
+  dismissAiTask,
+  getAiTask,
+  listAiTasks,
+  markRunTaskResolved,
+  startAssistantTask,
+  startImagePlanTask,
+  startIndexUpdateTask,
+} from '../../../server/agent/task-manager'
 import type { LocalRoute, Proposal, RunInput, RunKey } from '../../../shared/agent'
 
 export const runtime = 'nodejs'
@@ -60,8 +71,64 @@ export async function POST(req: NextRequest) {
 
   const db = connect()
   try {
+    if (action === 'listTasks') {
+      return jsonOk(
+        listAiTasks(
+          db,
+          typeof params.projectId === 'string' ? params.projectId : undefined,
+        ),
+      )
+    }
+    if (action === 'getTask') {
+      const task = getAiTask(db, String(params.taskId ?? ''))
+      if (!task) throw new SyncError('找不到指定的后台任务。', 404)
+      return jsonOk({ task })
+    }
+    if (action === 'startIndexUpdate') {
+      return jsonOk({
+        task: await startIndexUpdateTask(
+          db,
+          params as unknown as UpdateReferenceIndexInput,
+        ),
+      })
+    }
+    if (action === 'startAgent') {
+      return jsonOk({
+        task: startAssistantTask(
+          db,
+          params.input as RunInput,
+          typeof params.source === 'string' ? params.source : undefined,
+        ),
+      })
+    }
+    if (action === 'startImagePlan') {
+      return jsonOk({
+        task: startImagePlanTask(
+          db,
+          params.key as Proposal,
+          params.local as LocalRoute,
+        ),
+      })
+    }
+    if (action === 'cancelTask') {
+      return jsonOk(await cancelAiTask(db, String(params.taskId ?? '')))
+    }
+    if (action === 'dismissTask') {
+      return jsonOk(
+        dismissAiTask(
+          String(params.taskId ?? ''),
+          params.resolution === 'applied' ? 'applied' : 'dismissed',
+        ),
+      )
+    }
+    if (action === 'clearFinishedTasks') {
+      return jsonOk(clearFinishedAiTasks())
+    }
     if (action === 'cancelRun') {
-      return jsonOk(cancelRun(db, params.key as RunKey))
+      const key = params.key as RunKey
+      const res = cancelRun(db, key)
+      if (res.cancelled) markRunTaskResolved(key.runId, 'cancelled')
+      return jsonOk(res)
     }
     if (action === 'executePlan') {
       return jsonOk(
@@ -74,10 +141,13 @@ export async function POST(req: NextRequest) {
       )
     }
     if (action === 'approve') {
+      const key = params.key as Proposal
       const query = parseQuery(
         params.query as Parameters<typeof parseQuery>[0],
       )
-      return jsonOk(await approve(db, params.key as Proposal, query))
+      const res = await approve(db, key, query)
+      markRunTaskResolved(key.runId, 'applied')
+      return jsonOk(res)
     }
     if (action === 'updateReferenceIndex') {
       return jsonOk(

@@ -77,6 +77,8 @@ import {
 } from '../shared/recent'
 import { useWorkspaceDocuments } from './hooks/useWorkspaceDocuments'
 import { useRecentWorkspaces } from './hooks/useRecentWorkspaces'
+import { useAiTasks } from './hooks/useAiTasks'
+import type { AiTaskRecord } from '../shared/tasks'
 import { CategoryModals } from './components/workspace/CategoryModals'
 import { SampleModals } from './components/workspace/SampleModals'
 
@@ -100,7 +102,6 @@ import {
 import { ProjectsModal } from './components/workspace/ProjectsModal'
 import {
   DocumentsView,
-  type AiIndexTarget,
 } from './components/documents/DocumentsView'
 import { ProjectWarnings } from './components/workspace/ProjectWarnings'
 import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
@@ -200,6 +201,20 @@ export default function Dashboard() {
   const [message, tell] = useState('')
   const [toastText, setToastText] = useState('')
   const [session, setSession] = useState(0)
+  const [sessionReady, setSessionReady] = useState(false)
+  const [openDraftRequest, setOpenDraftRequest] = useState<{
+    seq: number
+    docPath: string
+    taskId: string
+  } | null>(null)
+  const [assistantFocus, setAssistantFocus] = useState<{
+    seq: number
+    tab: 'chat' | 'batch'
+    taskId?: string
+  } | null>(null)
+  const [pendingTaskFocus, setPendingTaskFocus] = useState<AiTaskRecord | null>(
+    null,
+  )
   const dialog = useRef<HTMLDialogElement>(null)
   const dialogTitleId = useId()
   const contentRef = useRef<HTMLDivElement>(null)
@@ -405,7 +420,7 @@ export default function Dashboard() {
     saveDocument: handleSaveDocument,
     updateDocumentMeta: handleUpdateDocumentMeta,
     mutateDocumentCategory: handleMutateDocumentCategory,
-    updateReferenceIndex: handleUpdateReferenceIndex,
+    startReferenceIndexUpdate: handleStartReferenceIndexUpdate,
     resolveDocImageUrl,
   } = useWorkspaceDocuments({
     projectId: project.id,
@@ -415,6 +430,71 @@ export default function Dashboard() {
     tell,
     report,
   })
+  const {
+    tasks: aiTasks,
+    activeCount: activeTaskCount,
+    reviewCount: reviewTaskCount,
+    refresh: refreshAiTasks,
+    fetchTask: fetchAiTask,
+    cancelTask: cancelAiTask,
+    dismissTask: dismissAiTask,
+    clearFinished: clearFinishedAiTasks,
+  } = useAiTasks({
+    enabled: sessionReady,
+    onTaskFinished: (task) => {
+      if (task.status === 'needs_review') {
+        if (task.kind === 'index_update') {
+          tell('参考索引更新草案已就绪，可在顶栏任务中审阅保存')
+        } else {
+          tell('AI 助手方案已就绪，可打开助手确认')
+        }
+      } else if (task.status === 'completed') {
+        tell(`${task.title} 已完成`)
+      } else if (task.status === 'failed') {
+        tell(`${task.title} 失败：${task.error || '请重试'}`)
+      }
+    },
+  })
+  function applyTaskFocus(task: AiTaskRecord) {
+    if (task.kind === 'index_update' && task.docPath) {
+      setWorkspaceMode('documents')
+      setSelectedDocPath(task.docPath)
+      if (snapshot && !snapshot.offline) {
+        void refreshDocuments(task.projectId)
+      }
+      if (task.status === 'needs_review') {
+        setOpenDraftRequest({
+          seq: Date.now(),
+          docPath: task.docPath,
+          taskId: task.taskId,
+        })
+      }
+      return
+    }
+    if (task.kind === 'assistant_run' || task.kind === 'image_plan') {
+      setAssistant(true)
+      setAssistantFocus({ seq: Date.now(), tab: 'chat', taskId: task.taskId })
+      return
+    }
+    if (task.kind === 'batch') {
+      setAssistant(true)
+      setAssistantFocus({ seq: Date.now(), tab: 'batch', taskId: task.taskId })
+    }
+  }
+  function handleOpenTask(task: AiTaskRecord) {
+    if (task.projectId !== project.id) {
+      setPendingTaskFocus(task)
+      void loadLive('open', task.projectId)
+      return
+    }
+    applyTaskFocus(task)
+  }
+  useEffect(() => {
+    if (!pendingTaskFocus || pendingTaskFocus.projectId !== project.id) return
+    const target = pendingTaskFocus
+    setPendingTaskFocus(null)
+    applyTaskFocus(target)
+  }, [pendingTaskFocus, project.id])
   const {
     setRecent,
     recentBusyId,
@@ -464,6 +544,7 @@ export default function Dashboard() {
       .then(async ([drafts, linked]) => {
         const list = mergeRecents([...linked, ...drafts], 10)
         if (!active) return
+        setSessionReady(true)
         setRecent(list)
         void loadProviders()
         const last = mostRecentWorkspace(list) ?? example
@@ -669,6 +750,7 @@ export default function Dashboard() {
     setBusy(true)
     try {
       const next = await live(action, { id, known: snapshot?.fingerprint })
+      setSessionReady(true)
       adopt(next, true)
       setSession((s) => s + 1)
       setPast([])
@@ -1441,6 +1523,22 @@ export default function Dashboard() {
           onOpenSettings={() => void loadProviders(true, 'appearance')}
           assistantOpen={assistant}
           onToggleAssistant={() => setAssistant(!assistant)}
+          tasks={aiTasks}
+          activeTaskCount={activeTaskCount}
+          reviewTaskCount={reviewTaskCount}
+          currentProjectId={project.id}
+          onOpenTask={handleOpenTask}
+          onCancelTask={(taskId) => {
+            void cancelAiTask(taskId)
+              .then(() => tell('已请求停止后台任务'))
+              .catch(report)
+          }}
+          onDismissTask={(taskId) => {
+            void dismissAiTask(taskId, 'dismissed').catch(report)
+          }}
+          onClearFinishedTasks={() => {
+            void clearFinishedAiTasks().catch(report)
+          }}
         />
         <div className="content" ref={contentRef}>
           {workspaceMode === 'documents' ? (
@@ -1462,7 +1560,22 @@ export default function Dashboard() {
               onSaveDocument={handleSaveDocument}
               onUpdateDocumentMeta={handleUpdateDocumentMeta}
               onMutateDocumentCategory={handleMutateDocumentCategory}
-              onUpdateReferenceIndex={handleUpdateReferenceIndex}
+              indexTasks={aiTasks.filter(
+                (t) =>
+                  t.projectId === project.id && t.kind === 'index_update',
+              )}
+              onStartReferenceIndexUpdate={async (docPath, target) => {
+                const task = await handleStartReferenceIndexUpdate(
+                  docPath,
+                  target,
+                )
+                void refreshAiTasks()
+                return task
+              }}
+              onCancelTask={cancelAiTask}
+              onDismissTask={dismissAiTask}
+              onFetchTask={fetchAiTask}
+              openDraftRequest={openDraftRequest}
               onConfirm={confirm}
               resolveImageUrl={resolveDocImageUrl}
               searchInputRef={docSearchRef}
@@ -1704,7 +1817,7 @@ export default function Dashboard() {
         inert={!assistant || undefined}
       >
         <Assistant
-          key={session + '-' + project.id}
+          key={project.id}
           open={assistant}
           onSelect={(ids) => void selectRange(ids)}
           catalog={remoteScope}
@@ -1712,6 +1825,9 @@ export default function Dashboard() {
           providers={providers}
           localStatus={localStatus}
           localStatusManaged
+          backgroundTasks={aiTasks.filter((t) => t.projectId === project.id)}
+          onTasksMutated={() => void refreshAiTasks()}
+          focusRequest={assistantFocus}
           settings={() => void loadProviders(true, 'providers')}
           approve={(key, changes) => commit(changes, undefined, key)}
           meta={meta}

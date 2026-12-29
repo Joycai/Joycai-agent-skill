@@ -10,11 +10,16 @@ import BatchPanel from './batch-panel'
 import { Sample, Meta, Change, propose } from '../shared/library'
 import { previewUrl } from './browser-library'
 
-import { askAgent, live, type Snapshot } from './sync'
+import { live, type Snapshot } from './sync'
 import type { CatalogScope } from '../shared/catalog'
 import { readTargets, useAssistantRows } from './use-assistant-rows'
 import type { ProviderState } from '../shared/providers'
 import { resolveProtocolEndpoint } from '../shared/model-presets'
+import type {
+  AiTaskRecord,
+  AssistantRunTaskResult,
+  ImagePlanTaskResult,
+} from '../shared/tasks'
 import {
   visionLimit,
   engines,
@@ -24,10 +29,6 @@ import {
   type LocalMode,
   type RunKey,
   type Proposal,
-  type Deletion,
-  type ImagePlan,
-  type ImportProposal,
-  type ReplaceProposal,
 } from '../shared/agent'
 import { AssistantDock } from './components/assistant/AssistantDock'
 import { AssistantHeader } from './components/assistant/AssistantHeader'
@@ -53,6 +54,9 @@ export default function Assistant({
   approve,
   localStatus: sharedLocalStatus,
   localStatusManaged = false,
+  backgroundTasks = [],
+  onTasksMutated,
+  focusRequest,
 }: {
   open: boolean
   onSelect: (ids: string[]) => void
@@ -69,6 +73,9 @@ export default function Assistant({
   approve: (key: Proposal, changes: Change[]) => Promise<boolean>
   localStatus?: LocalStatus
   localStatusManaged?: boolean
+  backgroundTasks?: AiTaskRecord[]
+  onTasksMutated?: () => void
+  focusRequest?: { seq: number; tab: 'chat' | 'batch'; taskId?: string } | null
 }) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [previewed, setPreviewed] = useState<string>()
@@ -82,9 +89,16 @@ export default function Assistant({
   const [batch, setBatch] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
   const thread = useRef('')
-  const active = useRef<{ key?: RunKey; controller: AbortController } | null>(
-    null,
-  )
+  const active = useRef<{
+    key?: RunKey
+    taskId?: string
+    controller?: AbortController
+  } | null>(null)
+  const localAbortRef = useRef<AbortController | null>(null)
+  const hydratedTasksRef = useRef<Set<string>>(new Set())
+  const lastFocusSeqRef = useRef(0)
+  const onTasksMutatedRef = useRef(onTasksMutated)
+  onTasksMutatedRef.current = onTasksMutated
   const conversationRef = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
@@ -255,20 +269,343 @@ export default function Assistant({
     }
   }, [turns, previewed, open, batch])
   function stop() {
+    localAbortRef.current?.abort()
+    localAbortRef.current = null
     const a = active.current
     if (!a) return
     active.current = null
-    a.controller.abort()
-    if (a.key) void rejectRun(a.key)
+    a.controller?.abort()
+    if (a.taskId) {
+      const targetTaskId = a.taskId
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.taskId === targetTaskId
+            ? {
+                ...t,
+                taskRunning: false,
+                status: '',
+                error: true,
+                text: t.text || '已停止，未应用修改。',
+              }
+            : t,
+        ),
+      )
+      void live('cancelTask', { taskId: targetTaskId })
+        .catch(() => null)
+        .finally(() => onTasksMutatedRef.current?.())
+    } else if (a.key) {
+      void rejectRun(a.key).finally(() => onTasksMutatedRef.current?.())
+    }
+    setRunning(false)
   }
+
   useEffect(() => {
-    const cleanup = () => stop()
-    window.addEventListener('pagehide', cleanup)
     return () => {
-      window.removeEventListener('pagehide', cleanup)
-      stop()
+      // Only abort local pre-request controllers; background server tasks stay alive.
+      localAbortRef.current?.abort()
+      localAbortRef.current = null
     }
   }, [])
+
+  // Handle explicit focus requests from the top-bar task indicator
+  useEffect(() => {
+    if (!focusRequest || focusRequest.seq === lastFocusSeqRef.current) return
+    lastFocusSeqRef.current = focusRequest.seq
+    setBatch(focusRequest.tab === 'batch')
+    if (focusRequest.tab === 'chat' && conversationRef.current) {
+      conversationRef.current.scrollTop = conversationRef.current.scrollHeight
+    }
+  }, [focusRequest])
+
+  // Hydrate running / needs_review background assistant tasks after reload or switch
+  useEffect(() => {
+    if (!snapshot?.id || !backgroundTasks.length) return
+    const candidates = backgroundTasks.filter(
+      (t) =>
+        t.projectId === snapshot.id &&
+        (t.kind === 'assistant_run' || t.kind === 'image_plan') &&
+        (t.status === 'running' || t.status === 'needs_review') &&
+        !hydratedTasksRef.current.has(t.taskId) &&
+        !turns.some(
+          (turn) =>
+            turn.taskId === t.taskId ||
+            turn.planTaskId === t.taskId ||
+            (t.runId && turn.runKey?.runId === t.runId),
+        ),
+    )
+    if (!candidates.length) return
+    let mounted = true
+    for (const candidate of candidates) {
+      hydratedTasksRef.current.add(candidate.taskId)
+      void live<{ task: AiTaskRecord }>('getTask', { taskId: candidate.taskId })
+        .then(({ task }) => {
+          if (!mounted) return
+          if (task.kind === 'assistant_run') {
+            if (!task.result) return
+            const res = task.result as AssistantRunTaskResult
+            if (res.thread) thread.current = res.thread
+            const runKey = {
+              id: task.projectId,
+              thread: res.thread,
+              runId: res.runId,
+            }
+            const nextTurn: Turn = {
+              taskId: task.taskId,
+              taskRunning: task.status === 'running',
+              runKey,
+              user: res.query,
+              source: res.source ?? task.subtitle,
+              text: res.text,
+              status: task.status === 'running' ? task.progress.stage : '',
+              tokens: res.tokens,
+              matches: res.matches,
+              descriptions: res.descriptions,
+              proposal: res.proposal,
+              changes: res.changes ?? [],
+              deletions: res.deletions,
+              artwork: res.artwork,
+              imagePlan: res.imagePlan,
+              imports: res.imports,
+              replacements: res.replacements,
+              rev: meta.revision,
+              fingerprint: snapshot.fingerprint,
+              previous: new Map(
+                (snapshot.meta.samples ?? []).map((s) => [s.path, s]),
+              ),
+              urls: new Map(
+                snapshot.inventory.map((item) => [item.path, item.url]),
+              ),
+            }
+            if (task.status === 'running') {
+              active.current = { key: runKey, taskId: task.taskId }
+              setRunning(true)
+            } else if (task.status === 'needs_review') {
+              active.current = { key: runKey, taskId: task.taskId }
+            }
+            setTurns((prev) =>
+              prev.some(
+                (p) =>
+                  p.taskId === task.taskId ||
+                  (res.runId && p.runKey?.runId === res.runId),
+              )
+                ? prev
+                : [...prev, nextTurn],
+            )
+          } else if (task.kind === 'image_plan') {
+            if (task.status === 'running') {
+              const nextTurn: Turn = {
+                planTaskId: task.taskId,
+                runKey:
+                  task.thread && task.runId
+                    ? {
+                        id: task.projectId,
+                        thread: task.thread,
+                        runId: task.runId,
+                      }
+                    : undefined,
+                user: task.title,
+                source: task.subtitle,
+                text: '',
+                status: task.progress.stage,
+                changes: [],
+                planRunning: true,
+                rev: meta.revision,
+                fingerprint: snapshot.fingerprint,
+                previous: new Map(),
+              }
+              setTurns((prev) =>
+                prev.some((p) => p.planTaskId === task.taskId)
+                  ? prev
+                  : [...prev, nextTurn],
+              )
+              return
+            }
+            if (!task.result) return
+            const res = task.result as ImagePlanTaskResult
+            if (res.thread) thread.current = res.thread
+            const runKey = {
+              id: task.projectId,
+              thread: res.thread,
+              runId: res.runId,
+            }
+            const nextTurn: Turn = {
+              planTaskId: task.taskId,
+              runKey,
+              user: '执行生图方案',
+              source: task.subtitle,
+              text: res.text,
+              status: '',
+              proposal: res.proposal,
+              artwork: res.artwork,
+              changes: [],
+              planRunning: false,
+              rev: meta.revision,
+              fingerprint: snapshot.fingerprint,
+              previous: new Map(),
+            }
+            setTurns((prev) =>
+              prev.some((p) => p.planTaskId === task.taskId)
+                ? prev
+                : [...prev, nextTurn],
+            )
+          }
+        })
+        .catch(() => {
+          hydratedTasksRef.current.delete(candidate.taskId)
+        })
+    }
+    return () => {
+      mounted = false
+    }
+  }, [snapshot?.id, backgroundTasks, turns, meta.revision, snapshot?.fingerprint])
+
+  // Poll active background assistant / image plan tasks
+  const activeRunTaskId = turns.find(
+    (t) => t.taskId && t.taskRunning,
+  )?.taskId
+  const activePlanTaskId = turns.find(
+    (t) => t.planTaskId && t.planRunning,
+  )?.planTaskId
+
+  useEffect(() => {
+    const pollingId = activePlanTaskId || activeRunTaskId
+    if (!pollingId) return
+    let mounted = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    async function poll() {
+      if (!mounted) return
+      try {
+        const { task } = await live<{ task: AiTaskRecord }>('getTask', {
+          taskId: pollingId,
+        })
+        if (!mounted) return
+        if (task.kind === 'image_plan') {
+          if (task.status === 'running') {
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.planTaskId === task.taskId
+                  ? { ...t, status: task.progress.stage, planRunning: true }
+                  : t,
+              ),
+            )
+          } else if (task.status === 'needs_review' && task.result) {
+            const res = task.result as ImagePlanTaskResult
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.planTaskId === task.taskId
+                  ? {
+                      ...t,
+                      planRunning: false,
+                      status: '',
+                      imagePlan: undefined,
+                      proposal: res.proposal,
+                      artwork: res.artwork,
+                      text: res.text || t.text,
+                    }
+                  : t,
+              ),
+            )
+            onTasksMutatedRef.current?.()
+            return
+          } else {
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.planTaskId === task.taskId
+                  ? {
+                      ...t,
+                      planRunning: false,
+                      status: '',
+                      error: task.status === 'failed',
+                      text:
+                        task.status === 'cancelled'
+                          ? '已停止生成。'
+                          : task.error || '执行生图方案失败。',
+                    }
+                  : t,
+              ),
+            )
+            onTasksMutatedRef.current?.()
+            return
+          }
+        } else if (task.kind === 'assistant_run') {
+          const res = task.result as AssistantRunTaskResult | undefined
+          if (task.status === 'running') {
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.taskId === task.taskId
+                  ? {
+                      ...t,
+                      taskRunning: true,
+                      text: res?.text ?? t.text,
+                      status: res?.text ? '' : task.progress.stage,
+                      tokens: res?.tokens ?? t.tokens,
+                      matches: res?.matches ?? t.matches,
+                      descriptions: res?.descriptions ?? t.descriptions,
+                    }
+                  : t,
+              ),
+            )
+          } else {
+            setTurns((prev) =>
+              prev.map((t) => {
+                if (t.taskId !== task.taskId) return t
+                if (task.status === 'cancelled') {
+                  return {
+                    ...t,
+                    taskRunning: false,
+                    status: '',
+                    error: true,
+                    text: '已停止，未应用修改。',
+                  }
+                }
+                if (task.status === 'failed') {
+                  return {
+                    ...t,
+                    taskRunning: false,
+                    status: '',
+                    error: true,
+                    text: task.error || '请求未完成。',
+                  }
+                }
+                return {
+                  ...t,
+                  taskRunning: false,
+                  status: '',
+                  text: res?.text ?? t.text,
+                  tokens: res?.tokens ?? t.tokens,
+                  matches: res?.matches ?? t.matches,
+                  descriptions: res?.descriptions ?? t.descriptions,
+                  proposal: res?.proposal,
+                  artwork: res?.artwork,
+                  changes: res?.changes ?? [],
+                  deletions: res?.deletions,
+                  imagePlan: res?.imagePlan,
+                  imports: res?.imports,
+                  replacements: res?.replacements,
+                }
+              }),
+            )
+            if (active.current?.taskId === task.taskId && task.status !== 'needs_review') {
+              active.current = null
+            }
+            setRunning(false)
+            onTasksMutatedRef.current?.()
+            return
+          }
+        }
+      } catch {
+        // Keep polling on transient error
+      }
+      if (mounted) timer = setTimeout(poll, 450)
+    }
+
+    timer = setTimeout(poll, 350)
+    return () => {
+      mounted = false
+      if (timer) clearTimeout(timer)
+    }
+  }, [activeRunTaskId, activePlanTaskId])
   useEffect(() => {
     if (!pending) return
     function expire() {
@@ -400,70 +737,61 @@ export default function Assistant({
       runId: crypto.randomUUID(),
     }
     const controller = new AbortController()
-    active.current = { key, controller }
+    localAbortRef.current = controller
     setRunning(true)
     setConsent('')
     setVisionConsent('')
+    const sourceLabel = local
+      ? engines[local] +
+        (localModel ? ' · ' + localModel : '') +
+        (localEffort ? ' · 强度' + localEffortLabels[localEffort] : '') +
+        ' · ' +
+        (generate
+          ? count > 0
+            ? `参考图生成 (${count})`
+            : '生成图片'
+          : editImage
+            ? count > 1
+              ? `修改图片 (${count} 图参考)`
+              : '修改图片'
+            : count +
+              ' 张' +
+              (vision
+                ? count > visionLimit
+                  ? ' · 分批看图'
+                  : ' · 附缩略图'
+                : '') +
+              (turnAttachments.length
+                ? ` · 附件 ${turnAttachments.length}`
+                : '') +
+              (notes ? ' · 含备注' : ''))
+      : provider!.name +
+        ' · ' +
+        model!.name +
+        ' · ' +
+        count +
+        ' 张' +
+        (vision
+          ? count > visionLimit
+            ? ' · 分批视觉分析'
+            : ' · 视觉分析'
+          : '') +
+        (turnAttachments.length
+          ? ` · 附件 ${turnAttachments.length}`
+          : '') +
+        (notes ? ' · 含备注' : '')
     setTurns((t) => [
       ...t,
       {
         ...base,
+        runKey: key,
         attachments: turnAttachments.length ? turnAttachments : undefined,
         text: '',
         changes: [],
-        status: '连接中…',
-        source: local
-          ? engines[local] +
-            (localModel ? ' · ' + localModel : '') +
-            (localEffort ? ' · 强度' + localEffortLabels[localEffort] : '') +
-            ' · ' +
-            (generate
-              ? count > 0
-                ? `参考图生成 (${count})`
-                : '生成图片'
-              : editImage
-                ? count > 1
-                  ? `修改图片 (${count} 图参考)`
-                  : '修改图片'
-                : count +
-                  ' 张' +
-                  (vision
-                    ? count > visionLimit
-                      ? ' · 分批看图'
-                      : ' · 附缩略图'
-                    : '') +
-                  (turnAttachments.length
-                    ? ` · 附件 ${turnAttachments.length}`
-                    : '') +
-                  (notes ? ' · 含备注' : ''))
-          : provider!.name +
-            ' · ' +
-            model!.name +
-            ' · ' +
-            count +
-            ' 张' +
-            (vision
-              ? count > visionLimit
-                ? ' · 分批视觉分析'
-                : ' · 视觉分析'
-              : '') +
-            (turnAttachments.length
-              ? ` · 附件 ${turnAttachments.length}`
-              : '') +
-            (notes ? ' · 含备注' : ''),
+        status: '正在启动后台任务…',
+        source: sourceLabel,
       },
     ])
-    let text = ''
-    let artwork: Artwork | undefined
-    let proposal: Proposal | undefined
-    let changes: Change[] = []
-    let deletions: Deletion[] | undefined
-    let imagePlan: ImagePlan | undefined
-    let imports: ImportProposal[] | undefined
-    let replacements: ReplaceProposal[] | undefined
-    let matches: string[] | undefined
-    let descriptions: string[] | undefined
-    let step = ''
     try {
       const resolved =
         !(generate && !count) && catalog
@@ -481,8 +809,10 @@ export default function Assistant({
           ]),
         ),
       })
-      await askAgent(
-        {
+      localAbortRef.current = null
+      const { task } = await live<{ task: AiTaskRecord }>('startAgent', {
+        source: sourceLabel,
+        input: {
           ...key,
           ...(local
             ? {
@@ -518,81 +848,23 @@ export default function Assistant({
           notes,
           ...(sentAttachments ? { attachments: sentAttachments } : {}),
         },
-        controller.signal,
-        (event) => {
-          if (controller.signal.aborted) return
-          switch (event.type) {
-            case 'vision':
-              update({
-                status:
-                  event.stage === 'prepare'
-                    ? '正在本机准备 ' + event.count + ' 张缩略图…'
-                    : '正在分析 ' + event.count + ' 张图片…',
-              })
-              break
-            case 'observations':
-              descriptions = event.descriptions
-              break
-            case 'matches':
-              matches = event.ids
-              break
-            case 'round':
-              text = ''
-              update({
-                text,
-                status: step ? step + ' · 正在处理…' : '正在思考…',
-              })
-              break
-            case 'text':
-              text += event.text
-              update({ text, status: '' })
-              break
-            case 'tool':
-              step = toolLabels[event.name] ?? event.name
-              update({ status: step + '…' })
-              break
-            case 'usage':
-              update({ tokens: event.usage.total_tokens })
-              break
-            case 'proposal':
-              artwork = event.artwork
-              proposal = event.proposal
-              changes = event.changes
-              deletions = event.deletions
-              imagePlan = event.imagePlan
-              imports = event.imports
-              replacements = event.replacements
-              break
-          }
-        },
-      )
-      controller.signal.throwIfAborted()
-      update({
-        status: '',
-        proposal,
-        artwork,
-        changes,
-        deletions,
-        imagePlan,
-        imports,
-        replacements,
-        matches,
-        descriptions,
       })
-      if (!proposal) active.current = null
+      hydratedTasksRef.current.add(task.taskId)
+      active.current = { key, taskId: task.taskId }
+      update({ taskId: task.taskId, taskRunning: true, status: task.progress.stage })
+      onTasksMutatedRef.current?.()
     } catch (e) {
+      localAbortRef.current = null
       const cancelled = controller.signal.aborted
-      stop()
       update({
         status: '',
         text: cancelled
           ? '已停止，未应用修改。'
           : e instanceof Error
             ? e.message
-            : '请求未完成。',
+            : '启动后台任务失败。',
         error: true,
       })
-    } finally {
       setRunning(false)
     }
   }
@@ -625,6 +897,7 @@ export default function Assistant({
           busy={busy}
           approve={approve}
           onSelect={onSelect}
+          onMutated={onTasksMutated}
         />
       )}
       <div
@@ -760,7 +1033,20 @@ export default function Assistant({
                 previewed={previewed}
                 onPreviewReady={(runId) => setPreviewed(runId)}
                 onCancel={() => {
+                  const target = turns[i]
                   stop()
+                  if (target?.taskId) {
+                    void live('dismissTask', {
+                      taskId: target.taskId,
+                      resolution: 'dismissed',
+                    }).finally(() => onTasksMutated?.())
+                  }
+                  if (target?.planTaskId) {
+                    void live('dismissTask', {
+                      taskId: target.planTaskId,
+                      resolution: 'dismissed',
+                    }).finally(() => onTasksMutated?.())
+                  }
                   updateAt(i, { result: '已取消' })
                 }}
                 onApprove={async (effectiveChanges) => {
@@ -772,6 +1058,7 @@ export default function Assistant({
                     : await save(effectiveChanges)
                   if (ok) {
                     active.current = null
+                    onTasksMutated?.()
                     update({
                       result: turn.artwork
                         ? '已作为新样本加入项目'
@@ -799,36 +1086,36 @@ export default function Assistant({
                   planEffort,
                 ) => {
                   if (!turn.proposal || !turn.imagePlan) return
-                  updateAt(i, { planRunning: true })
+                  updateAt(i, { planRunning: true, status: '正在启动生图任务…' })
                   try {
-                    const res = await live<{
-                      proposal: Proposal
-                      artwork: Artwork
-                      text: string
-                    }>('executePlan', {
-                      key: turn.proposal,
-                      local: {
-                        engine,
-                        stamp: engineStamp,
-                        mode: turn.imagePlan.mode,
-                        ...(planModel ? { model: planModel } : {}),
-                        ...(planEffort ? { effort: planEffort } : {}),
-                        authorized: true,
+                    const { task } = await live<{ task: AiTaskRecord }>(
+                      'startImagePlan',
+                      {
+                        key: turn.proposal,
+                        local: {
+                          engine,
+                          stamp: engineStamp,
+                          mode: turn.imagePlan.mode,
+                          ...(planModel ? { model: planModel } : {}),
+                          ...(planEffort ? { effort: planEffort } : {}),
+                          authorized: true,
+                        },
                       },
-                    })
+                    )
+                    hydratedTasksRef.current.add(task.taskId)
                     updateAt(i, {
-                      planRunning: false,
-                      imagePlan: undefined,
-                      proposal: res.proposal,
-                      artwork: res.artwork,
-                      text: res.text || turn.text,
+                      planTaskId: task.taskId,
+                      planRunning: true,
+                      status: task.progress.stage,
                     })
+                    onTasksMutated?.()
                   } catch (e) {
                     updateAt(i, {
                       planRunning: false,
+                      status: '',
                       error: true,
                       text:
-                        e instanceof Error ? e.message : '执行生图方案失败。',
+                        e instanceof Error ? e.message : '启动生图方案失败。',
                     })
                   }
                 }}

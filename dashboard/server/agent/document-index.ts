@@ -8,6 +8,7 @@ import {
   type Engine,
   type LocalEffort,
 } from '../../shared/agent.ts'
+import type { AiTaskProgress } from '../../shared/tasks.ts'
 import { SyncError } from '../core/errors.ts'
 import {
   listWorkspaceDocumentsState,
@@ -359,10 +360,90 @@ export function parseReferenceIndexReply(rawText: string): {
   throw new SyncError('AI 未返回有效的 Markdown 内容，请重试。')
 }
 
+export async function validateReferenceIndexInput(
+  db: DatabaseSync,
+  input: UpdateReferenceIndexInput,
+): Promise<{
+  engineLabel: string
+  providerName?: string
+  route?: Awaited<ReturnType<typeof resolveModel>>['route']
+}> {
+  if (!input || typeof input.id !== 'string' || !input.id.trim()) {
+    throw new SyncError('无效项目。', 400)
+  }
+  if (typeof input.path !== 'string' || !input.path.trim()) {
+    throw new SyncError('无效文档路径。', 400)
+  }
+
+  const docState = await listWorkspaceDocumentsState(db, input.id)
+  const docEntry = docState.documents.find((d) => d.path === input.path)
+  if (!docEntry || !docEntry.exists) {
+    throw new SyncError('找不到指定的参考索引文档。', 404)
+  }
+  if (docEntry.origin !== 'index') {
+    throw new SyncError('仅“参考索引”类型的文档支持 AI 自动更新。', 400)
+  }
+
+  const local = input.local
+  if (local) {
+    if (
+      local.authorized !== true ||
+      typeof local.engine !== 'string' ||
+      !Object.hasOwn(engines, local.engine) ||
+      typeof local.stamp !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(local.stamp)
+    ) {
+      throw new SyncError('请先选择可用的本机 CLI 代理。', 400)
+    }
+    if (
+      local.model !== undefined &&
+      (typeof local.model !== 'string' || !localModelPattern.test(local.model))
+    ) {
+      throw new SyncError('本机模型名称无效。', 400)
+    }
+    if (
+      local.effort !== undefined &&
+      (typeof local.effort !== 'string' ||
+        !engineEfforts[local.engine].includes(local.effort))
+    ) {
+      throw new SyncError('该本机代理不支持所选思考强度。', 400)
+    }
+    return {
+      engineLabel:
+        engines[local.engine] + (local.model ? ' · ' + local.model : ''),
+    }
+  }
+
+  if (typeof input.modelId !== 'string' || !input.modelId.trim()) {
+    throw new SyncError('请先在设置中配置并验证 AI 模型，或安装本机 CLI。', 400)
+  }
+
+  const { route } = await resolveModel(db, input.modelId)
+  const config = await providerAction(db, { op: 'list' })
+  const model = config.models.find((m) => m.id === input.modelId)
+  const provider = config.providers.find((p) => p.id === model?.providerId)
+  if (
+    !model ||
+    !provider ||
+    !model.verifiedAt ||
+    (input.endpoint !== undefined && route.endpoint !== input.endpoint) ||
+    (input.model !== undefined && route.model !== input.model) ||
+    (input.verifiedAt !== undefined && model.verifiedAt !== input.verifiedAt)
+  ) {
+    throw new SyncError('AI 模型线路已更改，请刷新页面后重试。', 409)
+  }
+  return {
+    engineLabel: `${provider.name} · ${model.name}`,
+    providerName: provider.name,
+    route,
+  }
+}
+
 export async function updateReferenceIndexWithAi(
   db: DatabaseSync,
   input: UpdateReferenceIndexInput,
   clientSignal: AbortSignal,
+  onProgress?: (progress: AiTaskProgress) => void,
 ) {
   if (!input || typeof input.id !== 'string' || !input.id.trim()) {
     throw new SyncError('无效项目。', 400)
@@ -371,6 +452,7 @@ export async function updateReferenceIndexWithAi(
     throw new SyncError('无效文档路径。', 400)
   }
 
+  onProgress?.({ stage: '正在读取分类与参考数据…' })
   const { currentDoc, systemPrompt, userPrompt } =
     await buildReferenceIndexPromptData(db, input.id, input.path)
 
@@ -403,6 +485,12 @@ export async function updateReferenceIndexWithAi(
     ) {
       throw new SyncError('该本机代理不支持所选思考强度。', 400)
     }
+    const engineLabel =
+      engines[local.engine] + (local.model ? ' · ' + local.model : '')
+    onProgress?.({
+      stage: `正在调用 ${engines[local.engine]} 生成参考索引…`,
+      detail: engineLabel,
+    })
     const { text } = await invokeLocal(
       {
         engine: local.engine,
@@ -416,9 +504,8 @@ export async function updateReferenceIndexWithAi(
       [],
       signal,
     )
+    onProgress?.({ stage: '正在校验 Markdown 结构…', detail: engineLabel })
     const parsed = parseReferenceIndexReply(text)
-    const engineLabel =
-      engines[local.engine] + (local.model ? ' · ' + local.model : '')
     return {
       path: input.path,
       content: parsed.markdown,
@@ -447,6 +534,14 @@ export async function updateReferenceIndexWithAi(
     throw new SyncError('AI 模型线路已更改，请刷新页面后重试。', 409)
   }
 
+  const engineLabel = `${provider.name} · ${model.name}`
+  onProgress?.({
+    stage: `正在调用 ${provider.name} 生成参考索引…`,
+    detail: engineLabel,
+  })
+  let receivedChars = 0
+  let lastReportedChars = 0
+  let lastReportedAt = Date.now()
   try {
     const reply = await chat(
       route,
@@ -456,14 +551,29 @@ export async function updateReferenceIndexWithAi(
       ],
       [],
       signal,
-      () => {},
+      (delta) => {
+        receivedChars += delta.length
+        const now = Date.now()
+        if (
+          receivedChars - lastReportedChars >= 120 ||
+          now - lastReportedAt >= 300
+        ) {
+          lastReportedChars = receivedChars
+          lastReportedAt = now
+          onProgress?.({
+            stage: `正在生成参考索引（已接收 ${receivedChars} 字）…`,
+            detail: engineLabel,
+          })
+        }
+      },
     )
+    onProgress?.({ stage: '正在校验 Markdown 结构…', detail: engineLabel })
     const parsed = parseReferenceIndexReply(reply.text)
     return {
       path: input.path,
       content: parsed.markdown,
       summary: parsed.summary,
-      engineLabel: `${provider.name} · ${model.name}`,
+      engineLabel,
       baseMtimeMs: currentDoc.mtimeMs,
     }
   } catch (err) {

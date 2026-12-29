@@ -124,6 +124,18 @@
     font-size: 0.875rem;
   }
 }
+@media (max-width: 680px) {
+  .task-pill {
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .task-pill-label {
+    display: none;
+  }
+  .task-pill-count {
+    display: inline;
+  }
+}
 @media (max-width: 520px) {
   .toolbar {
     padding: 0 8px;

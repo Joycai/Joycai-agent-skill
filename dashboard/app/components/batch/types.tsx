@@ -19,6 +19,7 @@ export type BatchPanelProps = {
   busy: boolean
   approve: (key: Proposal, changes: Change[]) => Promise<boolean>
   onSelect: (ids: string[]) => void
+  onMutated?: () => void
 }
 
 export type BatchControls = BatchPanelProps & {
