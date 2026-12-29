@@ -1,27 +1,15 @@
 import { validateMeta } from '../../../shared/library'
-import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  connectDrafts,
+  listRecentDrafts,
+  loadDraft,
+  pinDraft,
+  removeDraft,
+  saveDraft,
+} from '../../../server/storage/drafts'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-// Only local draft metadata. Never accept a filesystem path or store image bytes.
-function connect() {
-  const dir = join(
-    process.cwd(),
-    '.local',
-    process.env.FRAMEBASE_TEST === '1' ? 'test' : '',
-  )
-  mkdirSync(dir, { recursive: true })
-  const db = new DatabaseSync(join(dir, 'prototype.sqlite'))
-  db.exec(`PRAGMA busy_timeout=2500;
-    CREATE TABLE IF NOT EXISTS drafts (
-      id TEXT PRIMARY KEY, title TEXT NOT NULL, folder TEXT NOT NULL,
-      meta TEXT NOT NULL, version INTEGER NOT NULL, opened INTEGER NOT NULL
-    )`)
-  return db
-}
 
 export async function POST(request: Request) {
   const host = request.headers.get('host')
@@ -40,28 +28,35 @@ export async function POST(request: Request) {
   } catch {
     return new Response(null, { status: 400 })
   }
-  const { action, id, title, folder, meta, version } = parsed ?? {}
-  const db = connect()
+  const { action, id, title, folder, meta, version, pinned } = parsed ?? {}
+  const db = connectDrafts()
   try {
-    if (action === 'recent')
-      return Response.json(
-        db
-          .prepare(
-            'SELECT id,title,folder,opened FROM drafts ORDER BY opened DESC LIMIT 10',
-          )
-          .all(),
-      )
+    if (action === 'recent') return Response.json(listRecentDrafts(db))
     if (typeof id !== 'string' || !id)
       return new Response(null, { status: 400 })
-    if (action === 'load') {
-      const saved = db
-        .prepare('SELECT meta,version FROM drafts WHERE id=?')
-        .get(id)
-      return Response.json(
-        saved
-          ? { meta: JSON.parse(String(saved.meta)), version: saved.version }
-          : null,
-      )
+    if (action === 'load') return Response.json(loadDraft(db, id))
+    if (action === 'pin') {
+      if (typeof pinned !== 'boolean')
+        return new Response(null, { status: 400 })
+      const seed =
+        id === 'demo' &&
+        typeof title === 'string' &&
+        typeof folder === 'string' &&
+        meta?.schema_version === 1 &&
+        Array.isArray(meta.samples)
+          ? { title, folder, meta }
+          : undefined
+      try {
+        const res = pinDraft(db, id, pinned, seed)
+        if (!res) return new Response(null, { status: 404 })
+        return Response.json(res)
+      } catch {
+        return new Response(null, { status: 422 })
+      }
+    }
+    if (action === 'remove') {
+      if (id === 'demo') return new Response(null, { status: 400 })
+      return Response.json(removeDraft(db, id))
     }
     if (
       action !== 'save' ||
@@ -77,18 +72,9 @@ export async function POST(request: Request) {
     } catch {
       return new Response(null, { status: 422 })
     }
-    const result =
-      version === 0
-        ? db
-            .prepare('INSERT OR IGNORE INTO drafts VALUES (?,?,?,?,1,?)')
-            .run(id, title, folder, JSON.stringify(meta), Date.now())
-        : db
-            .prepare(
-              'UPDATE drafts SET title=?,folder=?,meta=?,version=version+1,opened=? WHERE id=? AND version=?',
-            )
-            .run(title, folder, JSON.stringify(meta), Date.now(), id, version)
-    if (!result.changes) return new Response(null, { status: 409 })
-    return Response.json({ version: version + 1 })
+    const result = saveDraft(db, { id, title, folder, meta, version })
+    if (!result) return new Response(null, { status: 409 })
+    return Response.json(result)
   } finally {
     db.close()
   }

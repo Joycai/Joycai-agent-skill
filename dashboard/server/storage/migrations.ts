@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-export const CURRENT_SCHEMA_VERSION = 1
+export const CURRENT_SCHEMA_VERSION = 2
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
   return !!db
@@ -38,7 +38,8 @@ function migrateV1(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS projects(
       id TEXT PRIMARY KEY, root TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
       project_id TEXT, fingerprint TEXT, cached TEXT, stamp TEXT,
-      dirty INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL
+      dirty INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL,
+      pinned INTEGER NOT NULL DEFAULT 0, pinned_at INTEGER
     );
     CREATE TABLE IF NOT EXISTS samples(
       project TEXT REFERENCES projects(id) ON DELETE CASCADE, sample_id TEXT,
@@ -182,6 +183,13 @@ function migrateV1(db: DatabaseSync) {
   ])
 }
 
+export function ensureProjectColumns(db: DatabaseSync) {
+  addMissingColumns(db, 'projects', [
+    ['pinned', 'INTEGER NOT NULL DEFAULT 0'],
+    ['pinned_at', 'INTEGER'],
+  ])
+}
+
 export function ensureProviderColumns(db: DatabaseSync) {
   addMissingColumns(db, 'provider_routes', [
     ['baseUrl', 'TEXT'],
@@ -208,8 +216,14 @@ export function runMigrations(db: DatabaseSync) {
   // upgrade cleanly and non-destructively in place.
   if (version < 1) {
     migrateV1(db)
+    ensureProjectColumns(db)
+    db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
+  } else if (version < 2) {
+    ensureProjectColumns(db)
+    ensureProviderColumns(db)
     db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
   } else {
+    ensureProjectColumns(db)
     ensureProviderColumns(db)
   }
 }
