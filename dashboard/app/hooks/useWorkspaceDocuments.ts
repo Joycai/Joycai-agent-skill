@@ -52,6 +52,7 @@ export function useWorkspaceDocuments({
   >(() => buildDocumentCategoryItems(demoDocuments()))
   const [customDocCategories, setCustomDocCategories] = useState<string[]>([])
   const [documentsLoading, setDocumentsLoading] = useState(false)
+  const [documentsError, setDocumentsError] = useState('')
   const [selectedDocPath, setSelectedDocPath] = useState<string | null>(null)
   const [loadingDocPath, setLoadingDocPath] = useState<string | null>(null)
   const [docImageUrls, setDocImageUrls] = useState<Map<string, string>>(
@@ -85,11 +86,13 @@ export function useWorkspaceDocuments({
 
   function resetDocumentsForSwitch(options?: { offline?: boolean }) {
     docLoadReqRef.current++
+    docsRequestRef.current++
+    loadedProjectIdRef.current = null
+    setDocumentsLoading(false)
+    setDocumentsError('')
     setLoadingDocPath(null)
     setDocImageUrls(new Map())
     if (options?.offline) {
-      docsRequestRef.current++
-      setDocumentsLoading(false)
       setDocuments([])
       setDocumentCategories(buildDocumentCategoryItems([]))
       setSelectedDocPath(null)
@@ -116,6 +119,7 @@ export function useWorkspaceDocuments({
   async function refreshDocuments(targetProjectId: string) {
     const reqId = ++docsRequestRef.current
     setDocumentsLoading(true)
+    setDocumentsError('')
     try {
       const res = await live<{
         documents: WorkspaceDocument[]
@@ -134,14 +138,18 @@ export function useWorkspaceDocuments({
         documents: nextDocs,
         categories: res.categories ?? buildDocumentCategoryItems(nextDocs),
       })
-    } catch {
+    } catch (e) {
       if (
         docsRequestRef.current === reqId &&
-        activeProjectIdRef.current === targetProjectId &&
-        loadedProjectIdRef.current !== targetProjectId
+        activeProjectIdRef.current === targetProjectId
       ) {
-        setDocuments([])
-        setDocumentCategories(buildDocumentCategoryItems([]))
+        setDocumentsError(
+          e instanceof Error ? e.message : '读取工作区文档失败。',
+        )
+        if (loadedProjectIdRef.current !== targetProjectId) {
+          setDocuments([])
+          setDocumentCategories(buildDocumentCategoryItems([]))
+        }
       }
     } finally {
       if (docsRequestRef.current === reqId) setDocumentsLoading(false)
@@ -170,6 +178,8 @@ export function useWorkspaceDocuments({
         if (activeProjectIdRef.current !== targetProjectId) {
           return { ok: true }
         }
+        docsRequestRef.current++
+        docLoadReqRef.current++
         applyDocState(res.state)
         tell('文档已保存')
         return { ok: true }
@@ -217,6 +227,8 @@ export function useWorkspaceDocuments({
           ...patch,
         })
         if (activeProjectIdRef.current !== targetProjectId) return true
+        docsRequestRef.current++
+        docLoadReqRef.current++
         applyDocState(res)
         tell('已更新文档属性')
         return true
@@ -258,6 +270,8 @@ export function useWorkspaceDocuments({
           op,
         })
         if (activeProjectIdRef.current !== targetProjectId) return true
+        docsRequestRef.current++
+        docLoadReqRef.current++
         applyDocState(res)
         tell(
           op.type === 'create'
@@ -402,6 +416,7 @@ export function useWorkspaceDocuments({
     customDocCategories,
     setCustomDocCategories,
     documentsLoading,
+    documentsError,
     setDocumentsLoading,
     selectedDocPath,
     setSelectedDocPath,

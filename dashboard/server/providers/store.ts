@@ -521,7 +521,7 @@ export function recordVisionProbe(
     .prepare(
       'UPDATE models SET visionVerifiedAt=? WHERE id=? AND stamp=? AND verifiedAt IS NOT NULL',
     )
-    .run(passed ? Date.now() : null, modelId, stamp)
+    .run(passed ? Date.now() : 0, modelId, stamp)
   if (!updated.changes)
     throw new SyncError('检测期间配置已变化，请重新检测。', 409)
 }

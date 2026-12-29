@@ -165,6 +165,22 @@
   gap: 7px;
   padding: 8px 12px 12px;
   border-top: 1px solid var(--border-subtle);
+}
+.assistant-dock-meta {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 40dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  scrollbar-width: thin;
+}
+.assistant-dock .compose {
+  flex: none;
+}
+.assistant-dock .dock-info {
+  max-height: 26dvh;
   overflow-y: auto;
 }
 .dock-strip {

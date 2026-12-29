@@ -124,6 +124,10 @@ export function ProviderOverview({
                             'zh-CN',
                           )}
                         </small>
+                      ) : model.visionVerifiedAt === 0 ? (
+                        <small className="llm-error" role="status">
+                          <CircleDashed size={13} /> 视觉检测未通过（已禁用图片发送）
+                        </small>
                       ) : model.supportsVision ? (
                         <small className="llm-verified">
                           <Eye size={13} /> 已启用图片输入（可选做色块检测）

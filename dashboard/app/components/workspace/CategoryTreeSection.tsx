@@ -573,7 +573,7 @@ export function CategoryTreeSection({
                     dropTarget.name === sub
                       ? dropTarget.pos
                       : undefined
-                  const subMenuKey = `sub:${c}:${sub}`
+                  const subMenuKey = JSON.stringify(['sub', c, sub])
                   const subMenuOpen = openMenu?.key === subMenuKey
                   return (
                     <li

@@ -194,14 +194,18 @@ export function ReplaceProposalCards({
             <div className="replace-meta">
               <strong>{rep.targetPath}</strong>
               <small>原因：{rep.reason}</small>
-              {rep.category && (
+              {(rep.category !== undefined || rep.subcategory !== undefined) && (
                 <small>
-                  分类：{rep.category}
-                  {rep.subcategory ? ' / ' + rep.subcategory : ''}
+                  分类：{rep.category ?? '保持原分类'}
+                  {rep.subcategory !== undefined
+                    ? ' / ' + (rep.subcategory || '清空二级分类')
+                    : ''}
                 </small>
               )}
               {rep.decision && <small>状态：{labels[rep.decision]}</small>}
-              {rep.note && <small>备注：{rep.note}</small>}
+              {rep.note !== undefined && (
+                <small>备注：{rep.note ? rep.note : '（清空备注）'}</small>
+              )}
             </div>
             <small className="replace-warn">
               原图将备份至 .studio/backups/replaced/ ，并记录到

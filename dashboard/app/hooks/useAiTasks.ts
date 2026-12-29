@@ -14,6 +14,32 @@ const EMPTY_SNAPSHOT: AiTasksSnapshot = {
   tasks: [],
 }
 
+function sameTasksSnapshot(a: AiTasksSnapshot, b: AiTasksSnapshot): boolean {
+  if (
+    a.activeCount !== b.activeCount ||
+    a.reviewCount !== b.reviewCount ||
+    a.tasks.length !== b.tasks.length
+  )
+    return false
+  for (let i = 0; i < a.tasks.length; i++) {
+    const x = a.tasks[i]
+    const y = b.tasks[i]
+    if (
+      x.taskId !== y.taskId ||
+      x.status !== y.status ||
+      x.updatedAt !== y.updatedAt ||
+      x.error !== y.error ||
+      x.canCancel !== y.canCancel ||
+      x.progress.stage !== y.progress.stage ||
+      x.progress.current !== y.progress.current ||
+      x.progress.total !== y.progress.total
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 export function useAiTasks({
   enabled,
   onTaskFinished,
@@ -54,7 +80,12 @@ export function useAiTasks({
     }
     seenStatusRef.current = nextMap
     activeCountRef.current = next.activeCount
-    setSnapshot(next)
+    setSnapshot((curr) => (sameTasksSnapshot(curr, next) ? curr : next))
+  }, [])
+
+  const trackStartedTask = useCallback((task: AiTaskRecord) => {
+    if (!seenStatusRef.current) seenStatusRef.current = new Map()
+    seenStatusRef.current.set(task.taskId, 'running')
   }, [])
 
   const refresh = useCallback(async () => {
@@ -166,6 +197,7 @@ export function useAiTasks({
     reviewCount: snapshot.reviewCount,
     loading,
     refresh,
+    trackStartedTask,
     fetchTask,
     cancelTask,
     dismissTask,

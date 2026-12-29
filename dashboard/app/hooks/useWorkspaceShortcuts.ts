@@ -20,6 +20,8 @@ export function useWorkspaceShortcuts({
       const el = e.target as HTMLElement | null
       if (
         e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
         !el ||
         el.matches('input,textarea,select') ||
         el.isContentEditable ||
@@ -28,7 +30,7 @@ export function useWorkspaceShortcuts({
       ) {
         return
       }
-      if (e.key === '/') {
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         if (workspaceMode === 'documents') docSearchRef.current?.focus()
         else sampleSearchRef.current?.focus()

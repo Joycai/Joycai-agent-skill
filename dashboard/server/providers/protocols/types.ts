@@ -115,6 +115,8 @@ export async function* events(
   signal.addEventListener('abort', cancel, { once: true })
   let bytes = 0
   let pending = ''
+  let dataLines: string[] = []
+  let eventError = false
   try {
     while (true) {
       signal.throwIfAborted()
@@ -127,15 +129,35 @@ export async function* events(
       )
       pending = done ? '' : lines.pop()!
       for (const line of lines) {
-        if (line.startsWith('event:') && /error|failed/i.test(line))
-          throw new ChatError('模型服务返回错误，请检查供应商状态。')
+        if (line === '') {
+          if (eventError)
+            throw new ChatError('模型服务返回错误，请检查供应商状态。')
+          if (dataLines.length) {
+            const payload = dataLines.join('\n').trim()
+            dataLines = []
+            if (payload === '[DONE]') return
+            if (payload) yield parse(payload)
+          }
+          continue
+        }
+        if (line.startsWith('event:') && /error|failed/i.test(line)) {
+          eventError = true
+          continue
+        }
         if (line.startsWith('data:')) {
-          const data = line.slice(5).trim()
-          if (data === '[DONE]') return
-          if (data) yield parse(data)
+          const piece = line.slice(5)
+          dataLines.push(piece.startsWith(' ') ? piece.slice(1) : piece)
         }
       }
       if (done) {
+        if (eventError)
+          throw new ChatError('模型服务返回错误，请检查供应商状态。')
+        if (dataLines.length) {
+          const payload = dataLines.join('\n').trim()
+          dataLines = []
+          if (payload === '[DONE]') return
+          if (payload) yield parse(payload)
+        }
         if (allowEof) return
         throw new ChatError('模型未完整返回流式响应，请检查线路或重新发送。')
       }

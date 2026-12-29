@@ -36,6 +36,7 @@ export function getEffectiveVisionVerifiedAt(
   model?: Pick<Model, 'visionVerifiedAt' | 'supportsVision' | 'verifiedAt'> | null,
 ): number | null {
   if (!model) return null
+  if (model.visionVerifiedAt === 0) return null
   return model.visionVerifiedAt ?? (model.supportsVision ? model.verifiedAt : null)
 }
 

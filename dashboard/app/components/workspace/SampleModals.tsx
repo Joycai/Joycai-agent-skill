@@ -24,6 +24,8 @@ import {
 } from '../ui'
 import type { Snapshot } from '../../sync'
 
+export const UNCHANGED_CATEGORY = '\0__unchanged__'
+
 export type SampleModalKind = 'edit' | 'export' | 'delete'
 
 export type SampleModalsProps = {
@@ -93,21 +95,22 @@ export function SampleModals({
             e.preventDefault()
             const data = new FormData(e.currentTarget)
             const patch: Patch = {}
-            if (editCategory !== '-1') patch.category = editCategory
+            const hasCategory = editCategory !== UNCHANGED_CATEGORY
+            if (hasCategory) patch.category = editCategory
             const nextSub =
-              editCategory && editCategory !== '-1'
-                ? editSubcategory.trim()
-                : ''
+              editCategory && hasCategory ? editSubcategory.trim() : ''
             if (data.get('decision'))
               patch.decision = data.get('decision') as Status
             if (one) {
               const note = String(data.get('note'))
+              const categoryChanged =
+                hasCategory && editCategory !== one.category
               if (note !== one.note) patch.note = note
               if (patch.category === one.category) delete patch.category
               if (patch.decision === one.decision) delete patch.decision
-              if (nextSub !== (one.subcategory ?? ''))
+              if (categoryChanged || nextSub !== (one.subcategory ?? ''))
                 patch.subcategory = nextSub
-            } else if (editCategory && editCategory !== '-1' && nextSub) {
+            } else if (editCategory && hasCategory && nextSub) {
               patch.subcategory = nextSub
             }
             if (!Object.keys(patch).length) {
@@ -152,7 +155,7 @@ export function SampleModals({
                 align="left"
                 value={editCategory}
                 options={[
-                  ...(!one ? [{ value: '-1', label: '保持不变' }] : []),
+                  ...(!one ? [{ value: UNCHANGED_CATEGORY, label: '保持不变' }] : []),
                   ...[...meta.categories, ''].map((c) => ({
                     value: c,
                     label: c || uncategorized,
@@ -160,7 +163,8 @@ export function SampleModals({
                 ]}
                 onChange={(next) => {
                   onEditCategoryChange(next)
-                  if (!next || next === '-1') onEditSubcategoryChange('')
+                  if (!next || next === UNCHANGED_CATEGORY)
+                    onEditSubcategoryChange('')
                   else if (
                     one &&
                     next !== one.category &&
@@ -195,16 +199,16 @@ export function SampleModals({
               name="subcategory"
               ariaLabel="二级分类"
               maxLength={28}
-              disabled={!editCategory || editCategory === '-1'}
+              disabled={!editCategory || editCategory === UNCHANGED_CATEGORY}
               value={editSubcategory}
               onChange={onEditSubcategoryChange}
               suggestions={
-                editCategory && editCategory !== '-1'
+                editCategory && editCategory !== UNCHANGED_CATEGORY
                   ? getSubcategories(meta, editCategory)
                   : []
               }
               placeholder={
-                !editCategory || editCategory === '-1'
+                !editCategory || editCategory === UNCHANGED_CATEGORY
                   ? '请先选择一级分类'
                   : '输入或选择二级分类…'
               }

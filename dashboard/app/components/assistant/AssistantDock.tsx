@@ -181,6 +181,7 @@ export function AssistantDock({
 }) {
   return (
     <div className="assistant-dock" hidden={batch || reviewingImage}>
+      <div className="assistant-dock-meta">
       {local && (
         <div className="dock-strip">
           <div className="dock-local-head">
@@ -432,7 +433,7 @@ export function AssistantDock({
           ) : !media && count > 100 ? (
             <small>请将整理范围缩小至 100 张以内。</small>
           ) : null}
-          {(editImage || vision) && targets.error && (
+          {(editImage || vision || (generate && count > 0)) && targets.error && (
             <small role="alert">
               {targets.error}{' '}
               <button className="retry" onClick={targets.retry}>
@@ -488,6 +489,7 @@ export function AssistantDock({
           连接本机项目并启用同步后可使用模型。
         </small>
       )}
+      </div>
       <div
         className={
           'compose' + (vision ? ' visual' : '') + (dragging ? ' dragging' : '')
@@ -565,7 +567,7 @@ export function AssistantDock({
               {available.length ? '管理模型' : '配置模型'}
             </button>
           )}
-          {snapshot?.initialized && !media && (
+          {snapshot?.initialized && !media && (local || route) && (
             <button
               type="button"
               className="dock-upload-btn"

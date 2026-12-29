@@ -137,31 +137,42 @@ export function TurnHeader({
           className="observations"
           summary={`逐图观察 · ${turn.descriptions.length} 张`}
         >
-          {[...turn.previous.values()].map((s, index) => {
-            const url =
-              snapshot?.fingerprint === turn.fingerprint
-                ? turn.urls?.get(s.path)
-                : undefined
-            return (
-              <div className="match" key={s.path}>
-                {url && (
-                  <img
-                    src={previewUrl(url)}
-                    alt=""
-                    width="54"
-                    height="54"
-                    loading="lazy"
-                  />
-                )}
+          {turn.previous.size === turn.descriptions.length ? (
+            [...turn.previous.values()].map((s, index) => {
+              const url =
+                snapshot?.fingerprint === turn.fingerprint
+                  ? turn.urls?.get(s.path)
+                  : undefined
+              return (
+                <div className="match" key={s.path}>
+                  {url && (
+                    <img
+                      src={previewUrl(url)}
+                      alt=""
+                      width="54"
+                      height="54"
+                      loading="lazy"
+                    />
+                  )}
+                  <div>
+                    <strong>
+                      {index + 1}. <bdi>{s.title || s.path}</bdi>
+                    </strong>
+                    <div dir="auto">{turn.descriptions?.[index]}</div>
+                  </div>
+                </div>
+              )
+            })
+          ) : (
+            turn.descriptions.map((desc, index) => (
+              <div className="match" key={index}>
                 <div>
-                  <strong>
-                    {index + 1}. <bdi>{s.title || s.path}</bdi>
-                  </strong>
-                  <div dir="auto">{turn.descriptions?.[index]}</div>
+                  <strong>观察 #{index + 1}</strong>
+                  <div dir="auto">{desc}</div>
                 </div>
               </div>
-            )
-          })}
+            ))
+          )}
         </Disclosure>
       )}
     </>

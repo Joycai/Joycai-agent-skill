@@ -45,13 +45,15 @@ export function useRecentWorkspaces({
   const [recentBusyId, setRecentBusyId] = useState<string | null>(null)
   const recentRef = useRef<Recent[]>(recent)
   recentRef.current = recent
+  const activeProjectIdRef = useRef(project.id)
+  activeProjectIdRef.current = project.id
 
   const workspaces = mergeRecents(
     [...recent, ...(recent.some((r) => r.id === 'demo') ? [] : [example])],
     11,
   )
 
-  function remember(p: Recent) {
+  function remember(p: Recent, options?: { touchOpened?: boolean }) {
     const { id, title, folder, opened, pinned, pinnedAt } = p
     setRecent((list) => {
       const existing = list.find((r) => r.id === id)
@@ -61,7 +63,7 @@ export function useRecentWorkspaces({
             id,
             title,
             folder,
-            opened: opened ?? Date.now(),
+            opened: options?.touchOpened ? Date.now() : (opened ?? Date.now()),
             pinned: pinned ?? existing?.pinned ?? false,
             pinnedAt: pinnedAt ?? existing?.pinnedAt,
           },
@@ -161,30 +163,22 @@ export function useRecentWorkspaces({
       } else {
         await api('remove', { id: item.id })
       }
-      setRecent((list) => {
-        remaining = list.filter((r) => r.id !== item.id)
-        return remaining
-      })
+      const remaining = recentRef.current.filter((r) => r.id !== item.id)
+      setRecent(remaining)
       onClearRepair?.(item.id)
+      setRecentBusyId(null)
+      if (item.id === activeProjectIdRef.current) {
+        const nextTarget = mostRecentWorkspace(remaining) ?? example
+        const switched = await open(nextTarget)
+        if (!switched && nextTarget.id !== 'demo') {
+          await open(example)
+        }
+      }
+      tell(`已移除记录「${item.title}」（本地文件未删除）`)
     } catch (e) {
       setRecentBusyId(null)
       report(e)
-      return
     }
-    setRecentBusyId(null)
-    if (item.id === project.id) {
-      const nextTarget =
-        mostRecentWorkspace(
-          remaining.length
-            ? remaining
-            : recentRef.current.filter((r) => r.id !== item.id),
-        ) ?? example
-      const switched = await open(nextTarget)
-      if (!switched && nextTarget.id !== 'demo') {
-        await open(example)
-      }
-    }
-    tell(`已移除记录「${item.title}」（本地文件未删除）`)
   }
 
   return {

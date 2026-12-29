@@ -146,6 +146,7 @@ export function demoDocuments(): WorkspaceDocument[] {
 
 阅读主角色设定：[references/CHARACTER.md](references/CHARACTER.md)。
 `
+  const utf8Len = (s: string) => new TextEncoder().encode(s).byteLength
   return sortWorkspaceDocuments([
     {
       path: 'references/INDEX.md',
@@ -157,7 +158,7 @@ export function demoDocuments(): WorkspaceDocument[] {
       source: '示例项目内置索引',
       confirmation: '示例已确认索引',
       exists: true,
-      bytes: indexMd.length,
+      bytes: utf8Len(indexMd),
       excerpt: extractMarkdownExcerpt(indexMd),
       content: indexMd,
       indexStale: true,
@@ -174,7 +175,7 @@ export function demoDocuments(): WorkspaceDocument[] {
       referenceId: 'R-DOC-1',
       referenceTitle: '角色设定文档',
       exists: true,
-      bytes: characterMd.length,
+      bytes: utf8Len(characterMd),
       excerpt: extractMarkdownExcerpt(characterMd),
       content: characterMd,
     },
@@ -185,7 +186,7 @@ export function demoDocuments(): WorkspaceDocument[] {
       origin: 'workspace',
       status: 'unregistered',
       exists: true,
-      bytes: readmeMd.length,
+      bytes: utf8Len(readmeMd),
       excerpt: extractMarkdownExcerpt(readmeMd),
       content: readmeMd,
     },

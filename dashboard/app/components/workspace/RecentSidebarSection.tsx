@@ -38,7 +38,7 @@ export function RecentSidebarSection({
   const renderRecentRow = (r: RecentWorkspace) => {
     const isActive = r.id === currentProjectId
     const isDemo = r.id === 'demo'
-    const rowBusy = busy || recentBusyId === r.id
+    const rowBusy = busy || recentBusyId !== null
     const Icon = isActive ? FolderOpen : isDemo ? Sparkles : Folder
     return (
       <div

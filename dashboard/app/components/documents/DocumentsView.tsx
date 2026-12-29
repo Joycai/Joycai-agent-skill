@@ -32,6 +32,8 @@ export type { AiIndexTarget }
 export function DocumentsView({
   projectKey,
   documents,
+  documentsError,
+  onRetryDocuments,
   categories: categoryItems,
   loading,
   selectedPath,
@@ -62,6 +64,8 @@ export function DocumentsView({
 }: {
   projectKey: string
   documents: WorkspaceDocument[]
+  documentsError?: string
+  onRetryDocuments?: () => void
   categories: DocumentCategoryItem[]
   loading: boolean
   selectedPath: string | null
@@ -563,6 +567,16 @@ export function DocumentsView({
 
       {loading && !documents.length ? (
         <div className="empty" role="status">正在读取工作区文档…</div>
+      ) : documentsError && !documents.length ? (
+        <div className="empty" role="alert">
+          <CircleAlert />
+          <p>{documentsError}</p>
+          {onRetryDocuments && (
+            <button type="button" className="btn" onClick={onRetryDocuments}>
+              重试
+            </button>
+          )}
+        </div>
       ) : !documents.length ? (
         <div className="empty">
           <FileText />

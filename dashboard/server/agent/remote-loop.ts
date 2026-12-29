@@ -108,8 +108,10 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
       throw new SyncError('线路已更改，请刷新并重新确认接收方。')
     if (remoteVisualCount > 0) {
       const effectiveVision =
-        model.visionVerifiedAt ??
-        (model.supportsVision ? model.verifiedAt : null)
+        model.visionVerifiedAt === 0
+          ? null
+          : model.visionVerifiedAt ??
+            (model.supportsVision ? model.verifiedAt : null)
       if (effectiveVision !== visionVerifiedAt)
         throw new SyncError(
           '视觉检测未通过或已变化，请重新核对设置和图片授权。',

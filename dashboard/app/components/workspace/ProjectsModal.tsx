@@ -87,7 +87,7 @@ export function ProjectsModal({
     const isActive = r.id === currentProjectId
     const isDemo = r.id === 'demo'
     const isSync = r.id.startsWith('sync:')
-    const rowBusy = busy || recentBusyId === r.id
+    const rowBusy = busy || recentBusyId !== null
     const timeLabel = formatRelativeTime(r.opened)
     const badgeLabel = isSync ? '本机同步' : isDemo ? '内置示例' : '离线草稿'
     const badgeClass = isSync ? 'is-sync' : isDemo ? 'demo' : 'draft'

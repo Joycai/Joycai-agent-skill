@@ -20,149 +20,249 @@ function renderInline(
   keyPrefix: string,
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = []
-  let rest = text
   let idx = 0
+  let pos = 0
+  let textBuf = ''
 
-  // Match inline code, images, links, bold, italic, strikethrough
-  const pattern =
-    /(`[^`]+`|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\n]+\*)/
-
-  while (rest.length > 0) {
-    const match = pattern.exec(rest)
-    if (!match) {
-      nodes.push(rest)
-      break
+  const flushText = () => {
+    if (textBuf) {
+      nodes.push(textBuf)
+      textBuf = ''
     }
-    if (match.index > 0) {
-      nodes.push(rest.slice(0, match.index))
-    }
-    const token = match[0]
-    const key = `${keyPrefix}-${idx++}`
+  }
 
-    if (token.startsWith('`') && token.endsWith('`')) {
-      nodes.push(
-        <code key={key} className="md-inline-code">
-          {token.slice(1, -1)}
-        </code>,
-      )
-    } else if (token.startsWith('![')) {
-      const m = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token)
-      if (m) {
-        const alt = m[1]
-        const rawSrc = m[2].trim().replace(/^<|>$/g, '')
-        const resolved = isSafeExternalUrl(rawSrc)
-          ? rawSrc
-          : resolveImageUrl(docPath, rawSrc)
-        if (resolved) {
-          nodes.push(
-            <img
-              key={key}
-              className="md-image"
-              src={resolved}
-              alt={alt}
-              loading="lazy"
-            />,
-          )
-        } else {
-          nodes.push(
-            <span key={key} className="md-missing-img">
-              [图片: {alt || rawSrc}]
-            </span>,
-          )
-        }
-      } else {
-        nodes.push(token)
+  while (pos < text.length) {
+    const ch = text[pos]
+    const key = `${keyPrefix}-${idx}`
+
+    // Inline code
+    if (ch === '`') {
+      const end = text.indexOf('`', pos + 1)
+      if (end > pos + 1) {
+        flushText()
+        nodes.push(
+          <code key={key} className="md-inline-code">
+            {text.slice(pos + 1, end)}
+          </code>,
+        )
+        idx++
+        pos = end + 1
+        continue
       }
-    } else if (token.startsWith('[')) {
-      const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)
-      if (m) {
-        const label = m[1]
-        const rawHref = m[2].trim().replace(/^<|>$/g, '')
-        if (isSafeExternalUrl(rawHref)) {
-          nodes.push(
-            <a
-              key={key}
-              className="md-link"
-              href={rawHref}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {label}
-            </a>,
-          )
-        } else {
-          const target = resolveDocumentRelativePath(docPath, rawHref)
-          if (target && isMarkdownPath(target)) {
+    }
+
+    // Image ![alt](url)
+    if (ch === '!' && text[pos + 1] === '[') {
+      const closeBracket = text.indexOf(']', pos + 2)
+      if (closeBracket !== -1 && text[closeBracket + 1] === '(') {
+        const closeParen = findBalancedUrlEnd(text, closeBracket + 2)
+        if (closeParen !== -1) {
+          flushText()
+          const alt = text.slice(pos + 2, closeBracket)
+          const rawSrc = text
+            .slice(closeBracket + 2, closeParen)
+            .trim()
+            .replace(/^<|>$/g, '')
+          const resolved = isSafeExternalUrl(rawSrc)
+            ? rawSrc
+            : resolveImageUrl(docPath, rawSrc)
+          if (resolved) {
             nodes.push(
-              <button
+              <img
                 key={key}
-                type="button"
-                className="md-link md-doc-link"
-                onClick={() => onOpenDocument(target)}
-              >
-                {label}
-              </button>,
+                className="md-image"
+                src={resolved}
+                alt={alt}
+                loading="lazy"
+              />,
             )
           } else {
             nodes.push(
-              <span key={key} className="md-link-disabled">
-                {label}
+              <span key={key} className="md-missing-img">
+                [图片: {alt || rawSrc}]
               </span>,
             )
           }
+          idx++
+          pos = closeParen + 1
+          continue
         }
-      } else {
-        nodes.push(token)
       }
-    } else if (token.startsWith('**') && token.endsWith('**')) {
-      nodes.push(
-        <strong key={key}>
-          {renderInline(
-            token.slice(2, -2),
-            docPath,
-            resolveImageUrl,
-            onOpenDocument,
-            key,
-          )}
-        </strong>,
-      )
-    } else if (token.startsWith('~~') && token.endsWith('~~')) {
-      nodes.push(
-        <del key={key}>
-          {renderInline(
-            token.slice(2, -2),
-            docPath,
-            resolveImageUrl,
-            onOpenDocument,
-            key,
-          )}
-        </del>,
-      )
-    } else if (token.startsWith('*') && token.endsWith('*')) {
-      nodes.push(
-        <em key={key}>
-          {renderInline(
-            token.slice(1, -1),
-            docPath,
-            resolveImageUrl,
-            onOpenDocument,
-            key,
-          )}
-        </em>,
-      )
-    } else {
-      nodes.push(token)
     }
 
-    rest = rest.slice(match.index + token.length)
+    // Link [label](url)
+    if (ch === '[') {
+      const closeBracket = text.indexOf(']', pos + 1)
+      if (closeBracket > pos + 1 && text[closeBracket + 1] === '(') {
+        const closeParen = findBalancedUrlEnd(text, closeBracket + 2)
+        if (closeParen !== -1) {
+          flushText()
+          const label = text.slice(pos + 1, closeBracket)
+          const rawHref = text
+            .slice(closeBracket + 2, closeParen)
+            .trim()
+            .replace(/^<|>$/g, '')
+          if (isSafeExternalUrl(rawHref)) {
+            nodes.push(
+              <a
+                key={key}
+                className="md-link"
+                href={rawHref}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {label}
+              </a>,
+            )
+          } else {
+            const target = resolveDocumentRelativePath(docPath, rawHref)
+            if (target && isMarkdownPath(target)) {
+              nodes.push(
+                <button
+                  key={key}
+                  type="button"
+                  className="md-link md-doc-link"
+                  onClick={() => onOpenDocument(target)}
+                >
+                  {label}
+                </button>,
+              )
+            } else {
+              nodes.push(
+                <span key={key} className="md-link-disabled">
+                  {label}
+                </span>,
+              )
+            }
+          }
+          idx++
+          pos = closeParen + 1
+          continue
+        }
+      }
+    }
+
+    // Bold **...**
+    if (ch === '*' && text[pos + 1] === '*') {
+      const end = text.indexOf('**', pos + 2)
+      if (end > pos + 2) {
+        flushText()
+        nodes.push(
+          <strong key={key}>
+            {renderInline(
+              text.slice(pos + 2, end),
+              docPath,
+              resolveImageUrl,
+              onOpenDocument,
+              key,
+            )}
+          </strong>,
+        )
+        idx++
+        pos = end + 2
+        continue
+      }
+    }
+
+    // Strikethrough ~~...~~
+    if (ch === '~' && text[pos + 1] === '~') {
+      const end = text.indexOf('~~', pos + 2)
+      if (end > pos + 2) {
+        flushText()
+        nodes.push(
+          <del key={key}>
+            {renderInline(
+              text.slice(pos + 2, end),
+              docPath,
+              resolveImageUrl,
+              onOpenDocument,
+              key,
+            )}
+          </del>,
+        )
+        idx++
+        pos = end + 2
+        continue
+      }
+    }
+
+    // Italic *...*
+    if (ch === '*') {
+      const end = text.indexOf('*', pos + 1)
+      if (end > pos + 1 && !text.slice(pos + 1, end).includes('\n')) {
+        flushText()
+        nodes.push(
+          <em key={key}>
+            {renderInline(
+              text.slice(pos + 1, end),
+              docPath,
+              resolveImageUrl,
+              onOpenDocument,
+              key,
+            )}
+          </em>,
+        )
+        idx++
+        pos = end + 1
+        continue
+      }
+    }
+
+    textBuf += ch
+    pos++
   }
+
+  flushText()
   return nodes
 }
 
-function splitTableRow(line: string): string[] {
-  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
-  return trimmed.split('|').map((cell) => cell.trim())
+function findBalancedUrlEnd(text: string, start: number): number {
+  let depth = 0
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '\\' && i + 1 < text.length) {
+      i++
+      continue
+    }
+    if (ch === '(') depth++
+    else if (ch === ')') {
+      if (depth === 0) return i
+      depth--
+    } else if (ch === '\n' || ch === '\r') {
+      return -1
+    }
+  }
+  return -1
 }
+
+function splitTableRow(line: string): string[] {
+  let trimmed = line.trim()
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1)
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) {
+    trimmed = trimmed.slice(0, -1)
+  }
+  const cells: string[] = []
+  let buf = ''
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]
+    if (ch === '\\' && i + 1 < trimmed.length && trimmed[i + 1] === '|') {
+      buf += '|'
+      i++
+      continue
+    }
+    if (ch === '|') {
+      cells.push(buf.trim())
+      buf = ''
+    } else {
+      buf += ch
+    }
+  }
+  cells.push(buf.trim())
+  return cells
+}
+
+const MAX_TABLE_COLS = 40
+const MAX_TABLE_CELLS = 4000
 
 function isTableSeparator(line: string): boolean {
   const trimmed = line.trim()
@@ -196,19 +296,17 @@ export function MarkdownContent({
       continue
     }
 
-    // Fenced code block
-    const fence = /^(`{3,}|~{3,})\s*([^\s`~]*)?/.exec(trimmed)
+    // Fenced code block (CommonMark: 0-3 leading spaces)
+    const fence = /^ {0,3}(`{3,}|~{3,})\s*([^\s`~]*)?/.exec(line)
     if (fence) {
       const marker = fence[1][0]
       const minLen = fence[1].length
       const lang = fence[2] || ''
+      const closeRe = new RegExp(`^ {0,3}${marker}{${minLen},}\\s*$`)
       const codeLines: string[] = []
       i++
       while (i < lines.length) {
-        if (
-          lines[i].trim().startsWith(marker.repeat(minLen)) &&
-          lines[i].trim().replaceAll(marker, '') === ''
-        ) {
+        if (closeRe.test(lines[i])) {
           i++
           break
         }
@@ -234,11 +332,12 @@ export function MarkdownContent({
     }
 
     // Heading
-    const heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line)
+    const heading = /^ {0,3}(#{1,6})\s+(.+)$/.exec(line)
     if (heading) {
       const level = heading[1].length
+      const headingText = heading[2].replace(/\s+#+\s*$/, '').trim()
       const inner = renderInline(
-        heading[2],
+        headingText,
         docPath,
         resolveImageUrl,
         onOpenDocument,
@@ -280,12 +379,27 @@ export function MarkdownContent({
       i + 1 < lines.length &&
       isTableSeparator(lines[i + 1])
     ) {
+      const startIdx = i
       const headers = splitTableRow(line)
       i += 2
       const rows: string[][] = []
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
         rows.push(splitTableRow(lines[i]))
         i++
+      }
+      if (
+        headers.length > MAX_TABLE_COLS ||
+        headers.length * rows.length > MAX_TABLE_CELLS
+      ) {
+        blocks.push(
+          <div key={`tbl-${i}`} className="md-code-block">
+            <span className="md-code-lang">表格过大，已切换为源码显示</span>
+            <pre>
+              <code>{lines.slice(startIdx, i).join('\n')}</code>
+            </pre>
+          </div>,
+        )
+        continue
       }
       blocks.push(
         <div key={`tbl-${i}`} className="md-table-wrap">

@@ -83,7 +83,10 @@ import { useWorkspaceShortcuts } from './hooks/useWorkspaceShortcuts'
 import type { AiTaskRecord } from '../shared/tasks'
 import type { AiIndexTarget } from './lib/ai-targets'
 import { CategoryModals } from './components/workspace/CategoryModals'
-import { SampleModals } from './components/workspace/SampleModals'
+import {
+  SampleModals,
+  UNCHANGED_CATEGORY,
+} from './components/workspace/SampleModals'
 import type { RepairTarget } from './components/workspace/WorkspaceRecoveryCard'
 
 type Recent = RecentWorkspace
@@ -174,6 +177,7 @@ export default function Dashboard() {
     return confirmLeaveDocRef.current()
   }
   const providersAutoLoadedRef = useRef(false)
+  const providersSeqRef = useRef(0)
   const [providers, setProviders] = useState<ProviderState | null>(null)
   const [providersLoading, setProvidersLoading] = useState(false)
   const [settings, setSettings] = useState(false)
@@ -189,15 +193,17 @@ export default function Dashboard() {
       setSettingsTab(tab)
       setSettings(true)
     }
+    const seq = ++providersSeqRef.current
     setProvidersLoading(true)
     try {
-      setProviders(
-        await live<ProviderState>('providers', { request: { op: 'list' } }),
-      )
+      const next = await live<ProviderState>('providers', {
+        request: { op: 'list' },
+      })
+      if (seq === providersSeqRef.current) setProviders(next)
     } catch (e) {
-      if (!show) report(e)
+      if (!show && seq === providersSeqRef.current) report(e)
     } finally {
-      setProvidersLoading(false)
+      if (seq === providersSeqRef.current) setProvidersLoading(false)
     }
   }
   const [assistant, setAssistant] = useState(false)
@@ -417,6 +423,7 @@ export default function Dashboard() {
     setDocumentCategories,
     setCustomDocCategories,
     documentsLoading,
+    documentsError,
     setDocumentsLoading,
     selectedDocPath,
     setSelectedDocPath,
@@ -660,8 +667,10 @@ export default function Dashboard() {
     }
     picker.current?.setAttribute('webkitdirectory', '')
     setBusy(true)
-    Promise.all([api('recent'), live<Recent[]>('recent')])
-      .then(async ([drafts, linked]) => {
+    Promise.allSettled([api('recent'), live<Recent[]>('recent')])
+      .then(async ([draftsRes, linkedRes]) => {
+        const drafts = draftsRes.status === 'fulfilled' ? draftsRes.value : []
+        const linked = linkedRes.status === 'fulfilled' ? linkedRes.value : []
         const list = mergeRecents([...linked, ...drafts], 10)
         if (!active) return
         setSessionReady(true)
@@ -768,10 +777,7 @@ export default function Dashboard() {
   }
 
   useEffect(() => {
-    if (!snapshot?.initialized) {
-      setLocalStatus(undefined)
-      return
-    }
+    if (!sessionReady && !repairTarget && !assistant) return
     let active = true
     live<LocalStatus>('localStatus', {})
       .then((res) => {
@@ -783,7 +789,7 @@ export default function Dashboard() {
     return () => {
       active = false
     }
-  }, [snapshot?.initialized])
+  }, [sessionReady, snapshot?.initialized, Boolean(repairTarget), assistant])
 
   function adopt(next: Snapshot, switching = false) {
     const { id, title, folder, meta } = next
@@ -1144,6 +1150,7 @@ export default function Dashboard() {
             }))
           ) {
             release(nextMedia)
+            for (const url of nextDocImages.values()) URL.revokeObjectURL(url)
             return false
           }
           const seen = new Set(old.samples.map((s) => s.path))
@@ -1175,7 +1182,7 @@ export default function Dashboard() {
       setCustomDocCategories(nextCustomDocCats)
       setDocImageUrls(nextDocImages)
       setSelectedDocPath(nextDocs[0]?.path ?? null)
-      remember(next)
+      remember(next, { touchOpened: true })
       setPast([])
       reset()
       setModal(null)
@@ -1502,7 +1509,7 @@ export default function Dashboard() {
       }
     } else {
       setDetail(undefined)
-      setEditCategory('-1')
+      setEditCategory(UNCHANGED_CATEGORY)
       setEditSubcategory('')
       setEditDecision('')
     }
@@ -1673,7 +1680,11 @@ export default function Dashboard() {
             void refreshDocuments(snapshot.id)
           }
         }}
-        onReset={reset}
+        onReset={() => {
+          void guardDocumentLeave().then((ok) => {
+            if (ok) reset()
+          })
+        }}
         onSelectStatus={(next) => {
           void guardDocumentLeave().then((ok) => {
             if (!ok) return
@@ -1725,7 +1736,11 @@ export default function Dashboard() {
           setModal('delete-subcategory')
         }}
         onOpenProjects={() => setModal('projects')}
-        onOpenRecent={(r) => void open(r)}
+        onOpenRecent={(r) => {
+          void guardDocumentLeave().then((ok) => {
+            if (ok) void open(r)
+          })
+        }}
         onTogglePinRecent={(r) => void togglePinRecent(r)}
         onRemoveRecent={(r) => void removeRecent(r)}
       />
@@ -1777,6 +1792,10 @@ export default function Dashboard() {
             <DocumentsView
               projectKey={project.id}
               documents={documents}
+              documentsError={documentsError}
+              onRetryDocuments={() => {
+                if (snapshot && !snapshot.offline) void refreshDocuments(snapshot.id)
+              }}
               categories={documentCategories}
               loading={documentsLoading}
               selectedPath={selectedDocPath}
@@ -1980,6 +1999,7 @@ export default function Dashboard() {
           role="toolbar"
           aria-label="批量操作"
           aria-hidden={workspaceMode !== 'samples' || !selected.length}
+          inert={workspaceMode !== 'samples' || !selected.length || undefined}
         >
           <b>已选 {selected.length} 张</b>
           <span className="island-div" aria-hidden="true" />
@@ -1995,7 +2015,7 @@ export default function Dashboard() {
           <button
             type="button"
             className="btn sm primary"
-            disabled={busy || !selected.length}
+            disabled={busy || readOnly || !selected.length}
             onClick={() =>
               save(
                 selected.map((path) => ({
@@ -2069,7 +2089,10 @@ export default function Dashboard() {
           loading={providersLoading}
           initialTab={settingsTab}
           onReloadProviders={() => void loadProviders(false)}
-          onChange={setProviders}
+          onChange={(next) => {
+            providersSeqRef.current++
+            setProviders(next)
+          }}
           close={() => setSettings(false)}
         />
       )}
