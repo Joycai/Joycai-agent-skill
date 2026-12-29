@@ -10,15 +10,16 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
+import type { LocalStatus } from '../../../shared/agent'
+import type { ProviderState } from '../../../shared/providers'
 import { formatRelativeTime, type RecentWorkspace } from '../../../shared/recent'
+import type { AiTaskRecord } from '../../../shared/tasks'
+import type { AiIndexTarget } from '../../lib/ai-targets'
 import type { RepairReport } from '../../sync'
-
-type RepairTarget = {
-  repairToken?: string
-  repairId?: string
-  folder?: string
-  error: string
-}
+import {
+  WorkspaceRecoveryCard,
+  type RepairTarget,
+} from './WorkspaceRecoveryCard'
 
 export function ProjectsModal({
   workspaces,
@@ -27,6 +28,12 @@ export function ProjectsModal({
   recentBusyId,
   repairTarget,
   repairReport,
+  providers,
+  localStatus,
+  initTask,
+  initTaskDetail,
+  initStarting,
+  initApplying,
   onChooseLocal,
   onImportDraft,
   onOpenWorkspace,
@@ -34,6 +41,12 @@ export function ProjectsModal({
   onRemove,
   onDiagnoseRepair,
   onApplyRepair,
+  onStartAiInit,
+  onApplyAiInit,
+  onCancelAiInit,
+  onDismissAiInit,
+  onTemplateInit,
+  onOpenAiSettings,
   onClearRepair,
 }: {
   workspaces: RecentWorkspace[]
@@ -42,6 +55,12 @@ export function ProjectsModal({
   recentBusyId: string | null
   repairTarget: RepairTarget | null
   repairReport: RepairReport | null
+  providers: ProviderState | null
+  localStatus: LocalStatus | undefined
+  initTask: AiTaskRecord | null
+  initTaskDetail: AiTaskRecord | null
+  initStarting: boolean
+  initApplying: boolean
   onChooseLocal: () => void
   onImportDraft: () => void
   onOpenWorkspace: (item: RecentWorkspace) => void
@@ -49,6 +68,12 @@ export function ProjectsModal({
   onRemove: (item: RecentWorkspace) => void
   onDiagnoseRepair: () => void
   onApplyRepair: () => void
+  onStartAiInit: (target: AiIndexTarget) => void
+  onApplyAiInit: (taskId: string, planDigest: string) => void
+  onCancelAiInit: (taskId: string) => void
+  onDismissAiInit: (taskId: string) => void
+  onTemplateInit: () => void
+  onOpenAiSettings: () => void
   onClearRepair: () => void
 }) {
   const pinnedList = workspaces.filter((w) => w.pinned)
@@ -170,94 +195,26 @@ export function ProjectsModal({
       </div>
 
       {repairTarget && (
-        <div className="repair-card">
-          <strong>
-            项目校验失败
-            {repairTarget.folder ? `：${repairTarget.folder}` : ''}
-          </strong>
-          <p className="repair-error">{repairTarget.error}</p>
-          {!repairReport && (
-            <div className="repair-actions">
-              <button
-                type="button"
-                className="btn primary"
-                disabled={busy}
-                onClick={onDiagnoseRepair}
-              >
-                诊断并查看修复方案
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={onClearRepair}
-              >
-                取消
-              </button>
-            </div>
-          )}
-          {repairReport && (
-            <>
-              {repairReport.actions.length > 0 && (
-                <>
-                  <small className="repair-heading">
-                    将执行以下修复（修改前自动备份到 .studio/backups/）：
-                  </small>
-                  <ul className="repair-list">
-                    {repairReport.actions.map((act, i) => (
-                      <li key={`${act.code}-${act.file}-${i}`}>
-                        <strong>{act.summary}</strong>
-                        <span>
-                          {act.file} · {act.detail}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {repairReport.unfixable.length > 0 && (
-                <div className="repair-unfixable">
-                  <small className="repair-heading">
-                    以下问题需要手工处理：
-                  </small>
-                  <ul className="repair-list">
-                    {repairReport.unfixable.map((issue, i) => (
-                      <li key={`${issue.file}-${i}`}>
-                        <strong>{issue.file}</strong>
-                        <span>{issue.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              {repairReport.valid && repairReport.actions.length === 0 && (
-                <p className="repair-error">
-                  未发现结构异常，请尝试重新连接该目录。
-                </p>
-              )}
-              <div className="repair-actions">
-                {repairReport.can_apply && repairReport.actions.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn primary"
-                    disabled={busy}
-                    onClick={onApplyRepair}
-                  >
-                    备份并应用修复
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={onClearRepair}
-                >
-                  取消
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+        <WorkspaceRecoveryCard
+          repairTarget={repairTarget}
+          repairReport={repairReport}
+          providers={providers}
+          localStatus={localStatus}
+          initTask={initTask}
+          initTaskDetail={initTaskDetail}
+          busy={busy}
+          initStarting={initStarting}
+          initApplying={initApplying}
+          onDiagnoseRepair={onDiagnoseRepair}
+          onApplyRepair={onApplyRepair}
+          onStartAiInit={onStartAiInit}
+          onApplyAiInit={onApplyAiInit}
+          onCancelAiInit={onCancelAiInit}
+          onDismissAiInit={onDismissAiInit}
+          onTemplateInit={onTemplateInit}
+          onOpenAiSettings={onOpenAiSettings}
+          onClearRepair={onClearRepair}
+        />
       )}
 
       {pinnedList.length > 0 && (

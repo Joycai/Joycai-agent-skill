@@ -81,8 +81,10 @@ import { useRecentWorkspaces } from './hooks/useRecentWorkspaces'
 import { useAiTasks } from './hooks/useAiTasks'
 import { useWorkspaceShortcuts } from './hooks/useWorkspaceShortcuts'
 import type { AiTaskRecord } from '../shared/tasks'
+import type { AiIndexTarget } from './lib/ai-targets'
 import { CategoryModals } from './components/workspace/CategoryModals'
 import { SampleModals } from './components/workspace/SampleModals'
+import type { RepairTarget } from './components/workspace/WorkspaceRecoveryCard'
 
 type Recent = RecentWorkspace
 type Modal =
@@ -149,13 +151,13 @@ export default function Dashboard() {
     name?: string
   }>({ category: '' })
   const [deleteReason, setDeleteReason] = useState('用户从工作台删除')
-  const [repairTarget, setRepairTarget] = useState<{
-    repairToken?: string
-    repairId?: string
-    folder?: string
-    error: string
-  } | null>(null)
+  const [repairTarget, setRepairTarget] = useState<RepairTarget | null>(null)
   const [repairReport, setRepairReport] = useState<RepairReport | null>(null)
+  const [initTaskId, setInitTaskId] = useState<string | null>(null)
+  const [initTaskDetail, setInitTaskDetail] = useState<AiTaskRecord | null>(null)
+  const [initStarting, setInitStarting] = useState(false)
+  const [initApplying, setInitApplying] = useState(false)
+  const providersAutoLoadedRef = useRef(false)
   const [providers, setProviders] = useState<ProviderState | null>(null)
   const [providersLoading, setProvidersLoading] = useState(false)
   const [settings, setSettings] = useState(false)
@@ -435,6 +437,11 @@ export default function Dashboard() {
       if (task.status === 'needs_review') {
         if (task.kind === 'index_update') {
           tell('参考索引更新草案已就绪，可在顶栏任务中审阅保存')
+        } else if (task.kind === 'workspace_init') {
+          tell('AI 初始化方案已就绪，点击顶栏任务或项目窗口确认写入')
+          void fetchAiTask(task.taskId).then((full) => {
+            if (full) setInitTaskDetail(full)
+          })
         } else {
           tell('AI 助手方案已就绪，可打开助手确认')
         }
@@ -449,6 +456,59 @@ export default function Dashboard() {
     () => aiTasks.filter((t) => t.projectId === project.id),
     [aiTasks, project.id],
   )
+  const activeInitTask = useMemo(() => {
+    if (!repairTarget) return null
+    return (
+      aiTasks.find(
+        (t) =>
+          t.kind === 'workspace_init' &&
+          ((initTaskId && t.taskId === initTaskId) ||
+            (repairTarget.repairId && t.repairId === repairTarget.repairId) ||
+            (!repairTarget.repairId &&
+              repairTarget.folder &&
+              t.folder === repairTarget.folder)),
+      ) ?? null
+    )
+  }, [aiTasks, repairTarget, initTaskId])
+  useEffect(() => {
+    if (
+      activeInitTask?.status === 'needs_review' &&
+      initTaskDetail?.taskId !== activeInitTask.taskId
+    ) {
+      let alive = true
+      void fetchAiTask(activeInitTask.taskId).then((full) => {
+        if (!alive) return
+        if (full) {
+          setInitTaskDetail(full)
+        } else {
+          void refreshAiTasks()
+        }
+      })
+      return () => {
+        alive = false
+      }
+    }
+  }, [
+    activeInitTask?.taskId,
+    activeInitTask?.status,
+    initTaskDetail?.taskId,
+    fetchAiTask,
+    refreshAiTasks,
+  ])
+  useEffect(() => {
+    if (modal !== 'projects' || !repairTarget) {
+      providersAutoLoadedRef.current = false
+      return
+    }
+    if (
+      providers === null &&
+      !providersLoading &&
+      !providersAutoLoadedRef.current
+    ) {
+      providersAutoLoadedRef.current = true
+      void loadProviders(false)
+    }
+  }, [modal, repairTarget, providers, providersLoading])
   function applyTaskFocus(task: AiTaskRecord) {
     if (task.kind === 'index_update' && task.docPath) {
       setWorkspaceMode('documents')
@@ -476,6 +536,29 @@ export default function Dashboard() {
     }
   }
   function handleOpenTask(task: AiTaskRecord) {
+    if (task.kind === 'workspace_init') {
+      setInitTaskId(task.taskId)
+      setRepairTarget((curr) =>
+        curr &&
+        ((task.repairId && curr.repairId === task.repairId) ||
+          (task.folder && curr.folder === task.folder))
+          ? curr
+          : {
+              repairId: task.repairId,
+              folder: task.folder,
+              error: '可继续查看或确认 AI 工作区初始化方案。',
+              needsInit: task.initReason !== 'broken_manifest',
+              initReason: task.initReason,
+            },
+      )
+      setRepairReport(null)
+      setModal('projects')
+      void fetchAiTask(task.taskId).then((full) => {
+        if (full) setInitTaskDetail(full)
+        else void refreshAiTasks()
+      })
+      return
+    }
     if (task.projectId !== project.id) {
       setPendingTaskFocus(task)
       void loadLive('open', task.projectId).then((ok) => {
@@ -545,8 +628,27 @@ export default function Dashboard() {
         void loadProviders()
         const last = mostRecentWorkspace(list) ?? example
         if (last.id.startsWith('sync:')) {
-          const next = await live('open', { id: last.id })
-          if (active) adopt(next, true)
+          try {
+            const next = await live('open', { id: last.id })
+            if (active) adopt(next, true)
+          } catch (e) {
+            if (!active) return
+            if (e instanceof SyncRepairableError) {
+              setRepairTarget({
+                repairToken: e.repairToken,
+                repairId: e.repairId,
+                folder: e.folder,
+                error: e.message,
+                needsInit: e.needsInit,
+                initReason: e.initReason,
+                workspaceSummary: e.workspaceSummary,
+              })
+              setRepairReport(null)
+              setModal('projects')
+              return
+            }
+            report(e)
+          }
           return
         }
         const saved = await api('load', { id: last.id })
@@ -745,9 +847,14 @@ export default function Dashboard() {
           repairId: e.repairId,
           folder: e.folder,
           error: e.message,
+          needsInit: e.needsInit,
+          initReason: e.initReason,
+          workspaceSummary: e.workspaceSummary,
         })
         setRepairReport(null)
+        setInitTaskDetail(null)
         setModal('projects')
+        return false
       }
       report(e)
       return false
@@ -783,6 +890,96 @@ export default function Dashboard() {
       setSession((s) => s + 1)
       setPast([])
       tell(`已备份并修复 ${next.repair?.actions.length ?? 0} 项，项目已打开`)
+    } catch (e) {
+      report(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  function finishWorkspaceInit(next: Snapshot, message: string) {
+    adopt(next, true)
+    setSession((s) => s + 1)
+    setPast([])
+    setRepairTarget(null)
+    setRepairReport(null)
+    setInitTaskId(null)
+    setInitTaskDetail(null)
+    setModal(null)
+    void refreshAiTasks()
+    void live<Recent[]>('recent')
+      .then(async (linked) => {
+        const drafts = await api('recent')
+        setRecent(mergeRecents([...linked, ...drafts], 10))
+      })
+      .catch(() => {})
+    tell(message)
+  }
+  async function startWorkspaceInit(target: AiIndexTarget) {
+    if (initStarting || initApplying || !repairTarget) return
+    setInitStarting(true)
+    try {
+      const payload =
+        target.kind === 'local'
+          ? {
+              id: repairTarget.repairId,
+              repairToken: repairTarget.repairToken,
+              local: {
+                engine: target.engine,
+                stamp: target.stamp,
+                ...(target.model ? { model: target.model } : {}),
+                ...(target.effort ? { effort: target.effort } : {}),
+                authorized: true as const,
+              },
+            }
+          : {
+              id: repairTarget.repairId,
+              repairToken: repairTarget.repairToken,
+              modelId: target.modelId,
+              model: target.model,
+              endpoint: target.endpoint,
+              verifiedAt: target.verifiedAt,
+            }
+      const res = await live<{ task: AiTaskRecord }>(
+        'startWorkspaceInit',
+        payload,
+      )
+      setInitTaskId(res.task.taskId)
+      setInitTaskDetail(null)
+      await refreshAiTasks()
+      tell('已启动后台 AI 初始化任务，可关闭弹窗继续浏览')
+    } catch (e) {
+      report(e)
+    } finally {
+      setInitStarting(false)
+    }
+  }
+  async function applyWorkspaceInit(taskId: string, planDigest: string) {
+    if (initApplying || busy) return
+    setInitApplying(true)
+    try {
+      const next = await live<Snapshot>('applyWorkspaceInit', {
+        taskId,
+        planDigest,
+        query,
+      })
+      finishWorkspaceInit(next, '工作区已初始化并打开')
+    } catch (e) {
+      report(e)
+      void refreshAiTasks()
+    } finally {
+      setInitApplying(false)
+    }
+  }
+  async function runTemplateInit() {
+    if (busy || initStarting || initApplying || !repairTarget) return
+    setBusy(true)
+    try {
+      const next = await live<Snapshot>('templateInit', {
+        id: repairTarget.repairId,
+        repairToken: repairTarget.repairToken,
+        query,
+      })
+      finishWorkspaceInit(next, '已使用基础模板初始化并打开项目')
     } catch (e) {
       report(e)
     } finally {
@@ -1869,6 +2066,12 @@ export default function Dashboard() {
                 recentBusyId={recentBusyId}
                 repairTarget={repairTarget}
                 repairReport={repairReport}
+                providers={providers}
+                localStatus={localStatus}
+                initTask={activeInitTask}
+                initTaskDetail={initTaskDetail}
+                initStarting={initStarting}
+                initApplying={initApplying}
                 onChooseLocal={() => void loadLive('choose')}
                 onImportDraft={() => {
                   reconnect.current = false
@@ -1881,9 +2084,23 @@ export default function Dashboard() {
                 onRemove={(r) => void removeRecent(r)}
                 onDiagnoseRepair={() => void diagnoseRepair()}
                 onApplyRepair={() => void applyRepair()}
+                onStartAiInit={(target) => void startWorkspaceInit(target)}
+                onApplyAiInit={(taskId, digest) =>
+                  void applyWorkspaceInit(taskId, digest)
+                }
+                onCancelAiInit={(taskId) => {
+                  void cancelAiTask(taskId).catch(report)
+                }}
+                onDismissAiInit={(taskId) => {
+                  setInitTaskDetail(null)
+                  void dismissAiTask(taskId, 'dismissed').catch(report)
+                }}
+                onTemplateInit={() => void runTemplateInit()}
+                onOpenAiSettings={() => void loadProviders(true, 'providers')}
                 onClearRepair={() => {
                   setRepairTarget(null)
                   setRepairReport(null)
+                  setInitTaskDetail(null)
                 }}
               />
             )}

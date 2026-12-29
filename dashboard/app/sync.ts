@@ -1,6 +1,10 @@
 import { AGENT_ACTIONS, type AttachmentRef } from '../shared/agent'
 import type { CatalogCounts, CatalogPage, CatalogQuery } from '../shared/catalog'
 import { type Meta, type Media, type Change, type Patch, validateMeta } from '../shared/library'
+import type {
+  WorkspaceDirectorySummary,
+  WorkspaceInitReason,
+} from '../shared/workspace-init'
 
 export type BuildStatus = {
   fingerprint: string
@@ -68,14 +72,27 @@ export class SyncRepairableError extends Error {
   repairToken?: string
   repairId?: string
   folder?: string
+  needsInit?: boolean
+  initReason?: WorkspaceInitReason
+  workspaceSummary?: WorkspaceDirectorySummary
   constructor(
     message: string,
-    info: { repairToken?: string; repairId?: string; folder?: string },
+    info: {
+      repairToken?: string
+      repairId?: string
+      folder?: string
+      needsInit?: boolean
+      initReason?: WorkspaceInitReason
+      workspaceSummary?: WorkspaceDirectorySummary
+    },
   ) {
     super(message)
     this.repairToken = info.repairToken
     this.repairId = info.repairId
     this.folder = info.folder
+    this.needsInit = info.needsInit
+    this.initReason = info.initReason
+    this.workspaceSummary = info.workspaceSummary
   }
 }
 function endpointForAction(action: string): string {
@@ -126,6 +143,9 @@ export async function live<T = Snapshot>(
         repairToken: data.repairToken,
         repairId: data.repairId,
         folder: data.folder,
+        needsInit: Boolean(data.needsInit),
+        initReason: data.initReason,
+        workspaceSummary: data.workspaceSummary,
       })
     throw Error(message)
   }

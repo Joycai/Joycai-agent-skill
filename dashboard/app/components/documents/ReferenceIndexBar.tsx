@@ -10,87 +10,18 @@ import {
   Square,
   X,
 } from 'lucide-react'
-import { engines, localModelPattern, type Engine, type LocalEffort, type LocalStatus } from '../../../shared/agent'
-import { resolveProtocolEndpoint } from '../../../shared/model-presets'
-import type { ProviderState } from '../../../shared/providers'
 import { formatDuration, type AiTaskRecord } from '../../../shared/tasks'
-import { readLocalCliPrefs } from '../assistant/types'
 import { SelectMenu } from '../ui'
+import type { AiIndexTarget } from '../../lib/ai-targets'
+
+export {
+  buildAiIndexTargets,
+  resolveSelectedAiTarget,
+  withLocalCliPrefs,
+  type AiIndexTarget,
+} from '../../lib/ai-targets'
 
 const formatElapsed = formatDuration
-
-export type AiIndexTarget =
-  | {
-      kind: 'remote'
-      id: string
-      label: string
-      modelId: string
-      model: string
-      endpoint: string
-      verifiedAt: number
-    }
-  | {
-      kind: 'local'
-      id: string
-      label: string
-      engine: Engine
-      stamp: string
-      model?: string
-      effort?: LocalEffort
-    }
-
-export function buildAiIndexTargets(providers: ProviderState | null, localStatus: LocalStatus | undefined): AiIndexTarget[] {
-  const targets: AiIndexTarget[] = []
-  if (providers) {
-    const providerMap = new Map(providers.providers.map((p) => [p.id, p]))
-    for (const m of providers.models) {
-      if (!m.verifiedAt) continue
-      const p = providerMap.get(m.providerId)
-      if (!p) continue
-      targets.push({
-        kind: 'remote',
-        id: m.id,
-        label: `${p.name} · ${m.name}`,
-        modelId: m.id,
-        model: m.model,
-        endpoint: resolveProtocolEndpoint(p, m.protocol, m.model),
-        verifiedAt: m.verifiedAt,
-      })
-    }
-  }
-  if (localStatus?.agy) {
-    targets.push({ kind: 'local', id: 'local:agy', label: `${engines.agy} · 本机 CLI`, engine: 'agy', stamp: localStatus.agy })
-  }
-  if (localStatus?.codex) {
-    targets.push({ kind: 'local', id: 'local:codex', label: `${engines.codex} · 本机 CLI`, engine: 'codex', stamp: localStatus.codex })
-  }
-  return targets
-}
-
-export function resolveSelectedAiTarget(targets: AiIndexTarget[], aiTargetId: string, defaultModelId?: string | null) {
-  if (!targets.length) return null
-  if (aiTargetId) {
-    const exact = targets.find((t) => t.id === aiTargetId)
-    if (exact) return exact
-  }
-  if (defaultModelId) {
-    const def = targets.find((t) => t.id === defaultModelId)
-    if (def) return def
-  }
-  return targets[0]
-}
-
-export function withLocalCliPrefs(target: AiIndexTarget): AiIndexTarget {
-  if (target.kind !== 'local') return target
-  const prefs = readLocalCliPrefs()
-  const model = prefs.models[target.engine]?.trim()
-  const effort = prefs.efforts[target.engine]
-  return {
-    ...target,
-    ...(model && localModelPattern.test(model) ? { model } : {}),
-    ...(effort ? { effort } : {}),
-  }
-}
 
 export function ReferenceIndexBar({
   indexStale,

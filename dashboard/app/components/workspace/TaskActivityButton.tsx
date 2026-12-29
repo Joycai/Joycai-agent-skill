@@ -216,7 +216,8 @@ export function TaskActivityButton({
                   task.kind === 'index_update' ||
                   task.kind === 'assistant_run' ||
                   task.kind === 'image_plan' ||
-                  task.kind === 'batch'
+                  task.kind === 'batch' ||
+                  task.kind === 'workspace_init'
                 return (
                   <div
                     key={task.taskId}

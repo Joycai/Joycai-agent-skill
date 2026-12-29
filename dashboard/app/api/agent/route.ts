@@ -36,7 +36,9 @@ import {
   startAssistantTask,
   startImagePlanTask,
   startIndexUpdateTask,
+  startWorkspaceInitTask,
 } from '../../../server/agent/task-manager'
+import type { StartWorkspaceInitInput } from '../../../server/agent/workspace-init'
 import type { LocalRoute, Proposal, RunInput, RunKey } from '../../../shared/agent'
 
 export const runtime = 'nodejs'
@@ -93,6 +95,14 @@ export async function POST(req: NextRequest) {
         task: await startIndexUpdateTask(
           db,
           params as unknown as UpdateReferenceIndexInput,
+        ),
+      })
+    }
+    if (action === 'startWorkspaceInit') {
+      return jsonOk({
+        task: await startWorkspaceInitTask(
+          db,
+          params as unknown as StartWorkspaceInitInput,
         ),
       })
     }

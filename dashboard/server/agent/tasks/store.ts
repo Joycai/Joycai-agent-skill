@@ -6,7 +6,9 @@ import type {
   AiTaskResult,
   AiTaskStatus,
 } from '../../../shared/tasks.ts'
+import type { WorkspaceInitReason } from '../../../shared/workspace-init.ts'
 import { getRuntimeStore } from '../../core/runtime-store.ts'
+import type { NormalizedWorkspaceInitPlan } from '../../project/workspace-init.ts'
 
 export const FINISHED_TTL_MS = 30 * 60 * 1000
 export const DRAFT_TTL_MS = 2 * 60 * 60 * 1000
@@ -28,6 +30,15 @@ export type ServerAiTaskEntry = {
   docPath?: string
   thread?: string
   runId?: string
+  repairId?: string
+  folder?: string
+  initReason?: WorkspaceInitReason
+  /** Server-only private state, never serialized by toPublicTask. */
+  repairToken?: string
+  workspaceRoot?: string
+  workspaceInitPlan?: NormalizedWorkspaceInitPlan
+  workspaceProjectHash?: string | null
+  applying?: boolean
   stop: AbortController
   result?: AiTaskResult
 }
@@ -78,6 +89,9 @@ export function toPublicTask(
     ...(entry.docPath ? { docPath: entry.docPath } : {}),
     ...(entry.thread ? { thread: entry.thread } : {}),
     ...(entry.runId ? { runId: entry.runId } : {}),
+    ...(entry.repairId ? { repairId: entry.repairId } : {}),
+    ...(entry.folder ? { folder: entry.folder } : {}),
+    ...(entry.initReason ? { initReason: entry.initReason } : {}),
     hasResult: Boolean(entry.result),
     ...(includeResult && entry.result ? { result: entry.result } : {}),
   }
@@ -102,14 +116,18 @@ export function pruneTasks() {
         entry.finishedAt = now
         entry.progress = { stage: '提案已过期', detail: entry.progress.detail }
       } else if (
-        entry.kind === 'index_update' &&
+        (entry.kind === 'index_update' || entry.kind === 'workspace_init') &&
         now - (entry.finishedAt ?? entry.updatedAt) > DRAFT_TTL_MS
       ) {
         entry.status = 'cancelled'
         entry.updatedAt = now
         entry.finishedAt = now
-        entry.progress = { stage: '草案已过期', detail: entry.progress.detail }
+        entry.progress = {
+          stage: entry.kind === 'workspace_init' ? '方案已过期' : '草案已过期',
+          detail: entry.progress.detail,
+        }
         entry.result = undefined
+        entry.workspaceInitPlan = undefined
       }
     }
     if (isFinished(entry.status)) {

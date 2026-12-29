@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
@@ -13,6 +13,12 @@ import { getRuntimeStore } from '../core/runtime-store.ts'
 import type { CatalogQuery } from '../../shared/catalog.ts'
 import { getProjectRow } from './media.ts'
 import { register, synchronize } from './sync.ts'
+import {
+  applyWorkspaceInitPlan,
+  assertSafeWorkspaceRoot,
+  buildTemplateInitPlan,
+  inspectWorkspaceDirectory,
+} from './workspace-init.ts'
 
 export type RepairAction = {
   code: string
@@ -58,10 +64,24 @@ export function rememberRepair(root: string): string {
   return token
 }
 
-async function resolveRepairRoot(
+function isMissingEntryError(err: unknown): boolean {
+  if (
+    err &&
+    typeof err === 'object' &&
+    'code' in err &&
+    (err as NodeJS.ErrnoException).code === 'ENOENT'
+  ) {
+    return true
+  }
+  return err instanceof SyncError && err.message === '缺少项目登记表。'
+}
+
+export async function resolveRepairRoot(
   db: DatabaseSync,
   target: { id?: string; repairToken?: string },
+  options: { requireStudio?: boolean } = {},
 ): Promise<string> {
+  const requireStudio = options.requireStudio ?? true
   let root: string | undefined
   if (typeof target.id === 'string' && target.id) {
     root = getProjectRow(db, target.id).root
@@ -74,7 +94,11 @@ async function resolveRepairRoot(
   } else {
     throw new SyncError('无效的修复请求。', 400)
   }
-  await verify(root)
+  if (requireStudio) {
+    await verify(root)
+  } else {
+    await assertSafeWorkspaceRoot(root)
+  }
   return root
 }
 
@@ -102,19 +126,49 @@ async function runRepairCli(root: string, apply: boolean): Promise<RepairReport>
   return { ...parsed, folder: basename(root) }
 }
 
-export async function chooseProject(db: DatabaseSync, query?: CatalogQuery) {
-  const chosen = await chooseDirectory()
-  const root = await realpath(resolve(chosen))
+export async function openChosenRoot(
+  db: DatabaseSync,
+  chosenPath: string,
+  query?: CatalogQuery,
+) {
+  let root: string
+  try {
+    root = await realpath(resolve(chosenPath))
+  } catch (err) {
+    if (isMissingEntryError(err)) {
+      throw new SyncError('找不到该项目目录，请检查文件夹是否已被移动或删除。', 404)
+    }
+    throw err
+  }
   try {
     const id = await register(db, root)
     return await synchronize(db, id, 'open', undefined, undefined, query)
   } catch (err) {
+    if (isMissingEntryError(err)) {
+      const summary = await inspectWorkspaceDirectory(root)
+      if (!summary.hasProjectJson) {
+        throw new SyncError(
+          '该目录缺少 .studio/project.json 等工作区文件，可能是旧版 Skill 目录或尚未初始化。',
+          422,
+          {
+            repairToken: rememberRepair(root),
+            folder: summary.folder,
+            needsInit: true,
+            initReason: 'missing_studio',
+            workspaceSummary: summary,
+          },
+        )
+      }
+    }
     if (err instanceof SyncError && err.status === 422) {
       try {
         await verify(root)
+        const summary = await inspectWorkspaceDirectory(root).catch(() => undefined)
         throw new SyncError(err.message, 422, {
           repairToken: rememberRepair(root),
           folder: basename(root),
+          initReason: 'broken_manifest',
+          ...(summary ? { workspaceSummary: summary } : {}),
         })
       } catch (verifyErr) {
         if (verifyErr instanceof SyncError && verifyErr.extra?.repairToken)
@@ -125,12 +179,109 @@ export async function chooseProject(db: DatabaseSync, query?: CatalogQuery) {
   }
 }
 
+export async function chooseProject(db: DatabaseSync, query?: CatalogQuery) {
+  const chosen = await chooseDirectory()
+  return openChosenRoot(db, chosen, query)
+}
+
+export async function handleOpenFailure(
+  db: DatabaseSync,
+  id: string,
+  err: unknown,
+): Promise<never> {
+  let root: string
+  try {
+    root = getProjectRow(db, id).root
+  } catch {
+    throw err
+  }
+  try {
+    await stat(root)
+  } catch (statErr) {
+    if (isMissingEntryError(statErr)) {
+      throw new SyncError('找不到该项目目录，请检查文件夹是否已被移动或删除。', 404)
+    }
+    throw err
+  }
+  if (isMissingEntryError(err)) {
+    const summary = await inspectWorkspaceDirectory(root)
+    if (!summary.hasProjectJson) {
+      throw new SyncError(
+        '该目录缺少 .studio/project.json 等工作区文件，可能是旧版 Skill 目录或尚未初始化。',
+        422,
+        {
+          repairId: id,
+          folder: summary.folder,
+          needsInit: true,
+          initReason: 'missing_studio',
+          workspaceSummary: summary,
+        },
+      )
+    }
+  }
+  if (err instanceof SyncError && err.status === 422) {
+    const summary = await inspectWorkspaceDirectory(root).catch(() => undefined)
+    throw new SyncError(err.message, 422, {
+      repairId: id,
+      folder: basename(root),
+      initReason: 'broken_manifest',
+      ...(summary ? { workspaceSummary: summary } : {}),
+    })
+  }
+  throw err
+}
+
+export async function templateInitWorkspace(
+  db: DatabaseSync,
+  target: { id?: string; repairToken?: string },
+  query?: CatalogQuery,
+) {
+  const root = await resolveRepairRoot(db, target, { requireStudio: false })
+  const plan = await buildTemplateInitPlan(root)
+  const snapshot = await applyWorkspaceInitPlan(db, root, plan, query)
+  invalidatePendingWorkspaceInit(root)
+  if (target.repairToken) getRuntimeStore().repairs.delete(target.repairToken)
+  return snapshot
+}
+
 export async function diagnoseProject(
   db: DatabaseSync,
   target: { id?: string; repairToken?: string },
 ): Promise<RepairReport> {
   const root = await resolveRepairRoot(db, target)
   return runRepairCli(root, false)
+}
+
+function invalidatePendingWorkspaceInit(root: string) {
+  const now = Date.now()
+  const aiTasks = getRuntimeStore().aiTasks as Map<
+    string,
+    {
+      kind?: string
+      workspaceRoot?: string
+      status?: string
+      updatedAt?: number
+      finishedAt?: number
+      subtitle?: string
+      progress?: { stage: string; detail?: string }
+      result?: unknown
+      workspaceInitPlan?: unknown
+    }
+  >
+  for (const entry of aiTasks.values()) {
+    if (
+      entry.kind === 'workspace_init' &&
+      entry.workspaceRoot === root &&
+      entry.status === 'needs_review'
+    ) {
+      entry.status = 'cancelled'
+      entry.updatedAt = now
+      entry.finishedAt = now
+      entry.progress = { stage: '目录已更新，方案已失效', detail: entry.subtitle }
+      entry.result = undefined
+      entry.workspaceInitPlan = undefined
+    }
+  }
 }
 
 export async function repairProject(
@@ -140,6 +291,7 @@ export async function repairProject(
 ) {
   const root = await resolveRepairRoot(db, target)
   const report = await runRepairCli(root, true)
+  invalidatePendingWorkspaceInit(root)
   if (target.repairToken) getRuntimeStore().repairs.delete(target.repairToken)
   const id = await register(db, root)
   const snapshot = await synchronize(db, id, 'open', undefined, undefined, query)
