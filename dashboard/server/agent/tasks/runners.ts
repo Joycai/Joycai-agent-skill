@@ -1,0 +1,602 @@
+import { randomUUID } from 'node:crypto'
+import { basename } from 'node:path'
+import type { DatabaseSync } from 'node:sqlite'
+import {
+  engines,
+  toolLabels,
+  type AgentEvent,
+  type LocalRoute,
+  type Proposal,
+  type RunInput,
+} from '../../../shared/agent.ts'
+import type {
+  AiTaskRecord,
+  AiTasksSnapshot,
+  AiTaskStatus,
+  AssistantRunTaskResult,
+  ImagePlanTaskResult,
+  IndexUpdateTaskResult,
+} from '../../../shared/tasks.ts'
+import { SyncError } from '../../core/errors.ts'
+import { discardImage } from '../../media/backends/local-cli-backend.ts'
+import { connect } from '../../storage/db.ts'
+import {
+  executePreparedReferenceIndexUpdate,
+  prepareReferenceIndexUpdate,
+  type UpdateReferenceIndexInput,
+} from '../document-index.ts'
+import { validateLocalRoute } from '../local/validation.ts'
+import {
+  cancelRun,
+  executePlan,
+  runAgent,
+  safeFailure,
+  validateRunInput,
+} from '../orchestrator.ts'
+import type { ProposalPayload } from '../proposals/types.ts'
+import {
+  activeRuns,
+  ensureAgentSchema,
+  hashProposal,
+  validateRunKey,
+} from '../run-store.ts'
+import {
+  clearFinishedBatchTasks,
+  discardBatchTask,
+  pauseBatchTask,
+  readBatchTasks,
+} from './batch-adapter.ts'
+import {
+  getTaskMap,
+  isFinished,
+  lookupProjectTitle,
+  pruneTasks,
+  toPublicTask,
+  type ServerAiTaskEntry,
+} from './store.ts'
+
+export async function startIndexUpdateTask(
+  db: DatabaseSync,
+  input: UpdateReferenceIndexInput,
+): Promise<AiTaskRecord> {
+  pruneTasks()
+  const prepared = await prepareReferenceIndexUpdate(db, input)
+  const { engineLabel } = prepared
+  const map = getTaskMap()
+
+  for (const existing of map.values()) {
+    if (
+      existing.kind === 'index_update' &&
+      existing.projectId === input.id &&
+      existing.docPath === input.path &&
+      existing.status === 'running'
+    ) {
+      throw new SyncError('该参考索引正在后台更新中，请稍候。', 409)
+    }
+  }
+
+  const now = Date.now()
+  for (const existing of map.values()) {
+    if (
+      existing.kind === 'index_update' &&
+      existing.projectId === input.id &&
+      existing.docPath === input.path &&
+      existing.status === 'needs_review'
+    ) {
+      existing.status = 'cancelled'
+      existing.updatedAt = now
+      existing.finishedAt = now
+      existing.progress = { stage: '已被新任务替代', detail: existing.subtitle }
+      existing.result = undefined
+    }
+  }
+
+  const taskId = randomUUID()
+  const stop = new AbortController()
+  const entry: ServerAiTaskEntry = {
+    taskId,
+    projectId: input.id,
+    projectTitle: lookupProjectTitle(db, input.id),
+    kind: 'index_update',
+    title: `更新参考索引 · ${basename(input.path)}`,
+    subtitle: engineLabel,
+    status: 'running',
+    progress: { stage: '正在准备参考索引上下文…', detail: engineLabel },
+    startedAt: now,
+    updatedAt: now,
+    docPath: input.path,
+    stop,
+  }
+  map.set(taskId, entry)
+
+  void (async () => {
+    try {
+      const res: IndexUpdateTaskResult =
+        await executePreparedReferenceIndexUpdate(
+          prepared,
+          stop.signal,
+          (progress) => {
+            if (entry.status !== 'running') return
+            entry.progress = {
+              ...progress,
+              detail: progress.detail ?? engineLabel,
+            }
+            entry.updatedAt = Date.now()
+          },
+        )
+      if (stop.signal.aborted || entry.status !== 'running') return
+      const doneAt = Date.now()
+      entry.status = 'needs_review'
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+      entry.subtitle = res.engineLabel
+      entry.progress = {
+        stage: '草案已就绪，待审阅保存',
+        detail: res.engineLabel,
+      }
+      entry.result = res
+    } catch (err) {
+      if (entry.status !== 'running') return
+      const doneAt = Date.now()
+      if (stop.signal.aborted) {
+        entry.status = 'cancelled'
+        entry.progress = { stage: '已取消更新', detail: engineLabel }
+      } else {
+        entry.status = 'failed'
+        entry.error = safeFailure(err)
+        entry.progress = { stage: '更新失败', detail: engineLabel }
+      }
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+    }
+  })()
+
+  return toPublicTask(entry, false)
+}
+
+export function startAssistantTask(
+  db: DatabaseSync,
+  input: RunInput,
+  source?: string,
+): AiTaskRecord {
+  pruneTasks()
+  validateRunInput(input)
+  ensureAgentSchema(db)
+  if (activeRuns.size >= 4 || activeRuns.has(input.runId)) {
+    throw new SyncError('助手正忙，请稍后重试。', 429)
+  }
+
+  const now = Date.now()
+  const taskId = randomUUID()
+  const stop = new AbortController()
+  activeRuns.set(input.runId, stop)
+  const trimmedQuery = typeof input.query === 'string' ? input.query.trim() : ''
+  const title =
+    'AI 助手 · ' +
+    (trimmedQuery.slice(0, 28) + (trimmedQuery.length > 28 ? '…' : '') ||
+      '对话任务')
+  const accumulator: AssistantRunTaskResult = {
+    thread: input.thread,
+    runId: input.runId,
+    query: input.query,
+    ...(source ? { source } : {}),
+    text: '',
+    changes: [],
+  }
+  const entry: ServerAiTaskEntry = {
+    taskId,
+    projectId: input.id,
+    projectTitle: lookupProjectTitle(db, input.id),
+    kind: 'assistant_run',
+    title,
+    ...(source ? { subtitle: source } : {}),
+    status: 'running',
+    progress: {
+      stage: '正在连接 AI…',
+      ...(source ? { detail: source } : {}),
+    },
+    startedAt: now,
+    updatedAt: now,
+    thread: input.thread,
+    runId: input.runId,
+    stop,
+    result: accumulator,
+  }
+  getTaskMap().set(taskId, entry)
+
+  let lastStep = ''
+  const onEvent = (event: AgentEvent) => {
+    if (entry.status !== 'running') return
+    entry.updatedAt = Date.now()
+    switch (event.type) {
+      case 'vision':
+        entry.progress = {
+          stage:
+            event.stage === 'prepare'
+              ? `正在本机准备 ${event.count} 张缩略图…`
+              : `正在分析 ${event.count} 张图片…`,
+          ...(source ? { detail: source } : {}),
+        }
+        break
+      case 'tool':
+        lastStep = toolLabels[event.name] ?? event.name
+        entry.progress = {
+          stage: `${lastStep}…`,
+          ...(source ? { detail: source } : {}),
+        }
+        break
+      case 'round':
+        accumulator.text = ''
+        entry.progress = {
+          stage: lastStep ? `${lastStep} · 正在处理…` : '正在思考…',
+          ...(source ? { detail: source } : {}),
+        }
+        break
+      case 'text':
+        accumulator.text += event.text
+        entry.progress = {
+          stage: '正在生成回复…',
+          ...(source ? { detail: source } : {}),
+        }
+        break
+      case 'usage':
+        accumulator.tokens = event.usage.total_tokens
+        break
+      case 'matches':
+        accumulator.matches = event.ids
+        break
+      case 'observations':
+        accumulator.descriptions = event.descriptions
+        break
+      case 'proposal':
+        accumulator.proposal = event.proposal
+        accumulator.changes = event.changes
+        accumulator.deletions = event.deletions
+        accumulator.artwork = event.artwork
+        accumulator.imagePlan = event.imagePlan
+        accumulator.imports = event.imports
+        accumulator.replacements = event.replacements
+        break
+    }
+  }
+
+  void (async () => {
+    let taskDb: ReturnType<typeof connect> | undefined
+    try {
+      taskDb = connect()
+      await runAgent(taskDb, input, stop.signal, onEvent, {
+        reservedStop: stop,
+      })
+      if (stop.signal.aborted || entry.status !== 'running') return
+      const doneAt = Date.now()
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+      if (accumulator.proposal) {
+        entry.status = 'needs_review'
+        entry.progress = {
+          stage: '提案已就绪，待确认',
+          ...(source ? { detail: source } : {}),
+        }
+      } else {
+        entry.status = 'completed'
+        entry.progress = {
+          stage: '已完成',
+          ...(source ? { detail: source } : {}),
+        }
+      }
+    } catch (err) {
+      if (entry.status !== 'running') return
+      const doneAt = Date.now()
+      if (stop.signal.aborted) {
+        entry.status = 'cancelled'
+        entry.progress = {
+          stage: '已停止',
+          ...(source ? { detail: source } : {}),
+        }
+      } else {
+        entry.status = 'failed'
+        entry.error = safeFailure(err)
+        entry.progress = {
+          stage: '执行失败',
+          ...(source ? { detail: source } : {}),
+        }
+      }
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+    } finally {
+      if (activeRuns.get(input.runId) === stop) activeRuns.delete(input.runId)
+      taskDb?.close()
+    }
+  })()
+
+  return toPublicTask(entry, false)
+}
+
+export function startImagePlanTask(
+  db: DatabaseSync,
+  key: Proposal,
+  local: LocalRoute,
+): AiTaskRecord {
+  pruneTasks()
+  validateRunKey(key)
+  const validLocal = validateLocalRoute(local, { requireMode: false })
+  ensureAgentSchema(db)
+  const pendingRow = db
+    .prepare(
+      "SELECT proposal, digest FROM agent_runs WHERE project=? AND thread=? AND run=? AND state='pending'",
+    )
+    .get(key.id, key.thread, key.runId)
+  const pendingData: ProposalPayload | undefined =
+    pendingRow && JSON.parse(String(pendingRow.proposal))
+  if (
+    !pendingData ||
+    !pendingData.imagePlan ||
+    pendingData.id !== key.id ||
+    pendingData.thread !== key.thread ||
+    pendingData.runId !== key.runId ||
+    pendingRow?.digest !== key.digest ||
+    hashProposal(pendingData) !== key.digest ||
+    pendingData.expires <= Date.now() ||
+    key.expires !== pendingData.expires
+  ) {
+    throw new SyncError('提案已失效，请重新发送并核对。', 409)
+  }
+
+  const map = getTaskMap()
+  for (const existing of map.values()) {
+    if (
+      existing.kind === 'image_plan' &&
+      existing.runId === key.runId &&
+      existing.status === 'running'
+    ) {
+      throw new SyncError('生图方案正在执行中，请稍候。', 409)
+    }
+  }
+
+  const now = Date.now()
+  const taskId = randomUUID()
+  const stop = new AbortController()
+  const detail =
+    engines[validLocal.engine] +
+    (validLocal.model ? ' · ' + validLocal.model : '')
+  const entry: ServerAiTaskEntry = {
+    taskId,
+    projectId: key.id,
+    projectTitle: lookupProjectTitle(db, key.id),
+    kind: 'image_plan',
+    title: validLocal.mode === 'edit' ? '执行改图方案' : '执行生图方案',
+    subtitle: detail,
+    status: 'running',
+    progress: { stage: '正在按方案生成图片…', detail },
+    startedAt: now,
+    updatedAt: now,
+    thread: key.thread,
+    runId: key.runId,
+    stop,
+  }
+  map.set(taskId, entry)
+
+  void (async () => {
+    let taskDb: ReturnType<typeof connect> | undefined
+    try {
+      taskDb = connect()
+      const res = await executePlan(taskDb, key, validLocal, stop.signal)
+      if (stop.signal.aborted || entry.status !== 'running') return
+      const doneAt = Date.now()
+      for (const other of map.values()) {
+        if (
+          other.taskId !== taskId &&
+          other.kind === 'assistant_run' &&
+          other.runId === key.runId &&
+          other.status === 'needs_review'
+        ) {
+          other.status = 'completed'
+          other.updatedAt = doneAt
+          other.finishedAt = doneAt
+          other.progress = { stage: '已进入图片预览', detail: other.subtitle }
+        }
+      }
+      const result: ImagePlanTaskResult = {
+        thread: key.thread,
+        runId: key.runId,
+        proposal: res.proposal,
+        artwork: res.artwork,
+        text: res.text,
+      }
+      entry.status = 'needs_review'
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+      entry.progress = { stage: '图片已生成，待预览确认', detail }
+      entry.result = result
+    } catch (err) {
+      if (entry.status !== 'running') return
+      const doneAt = Date.now()
+      if (stop.signal.aborted) {
+        entry.status = 'cancelled'
+        entry.progress = { stage: '已停止', detail }
+      } else {
+        entry.status = 'failed'
+        entry.error = safeFailure(err)
+        entry.progress = { stage: '生成失败', detail }
+      }
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+    } finally {
+      taskDb?.close()
+    }
+  })()
+
+  return toPublicTask(entry, false)
+}
+
+export function listAiTasks(
+  db: DatabaseSync,
+  projectId?: string,
+): AiTasksSnapshot {
+  pruneTasks()
+  const map = getTaskMap()
+  const tasks: AiTaskRecord[] = []
+
+  for (const entry of map.values()) {
+    if (projectId && entry.projectId !== projectId) continue
+    tasks.push(toPublicTask(entry, false))
+  }
+
+  tasks.push(...readBatchTasks(db, projectId))
+
+  const rank = (s: AiTaskStatus) =>
+    s === 'running' ? 0 : s === 'needs_review' ? 1 : 2
+  tasks.sort((a, b) => {
+    const ra = rank(a.status)
+    const rb = rank(b.status)
+    if (ra !== rb) return ra - rb
+    if (ra === 0) return b.startedAt - a.startedAt
+    return b.updatedAt - a.updatedAt
+  })
+
+  let activeCount = 0
+  let reviewCount = 0
+  for (const t of tasks) {
+    if (t.status === 'running') activeCount++
+    else if (t.status === 'needs_review') reviewCount++
+  }
+  return { activeCount, reviewCount, tasks }
+}
+
+export function getAiTask(
+  db: DatabaseSync,
+  taskId: string,
+): AiTaskRecord | null {
+  pruneTasks()
+  if (taskId.startsWith('batch:')) {
+    const jobId = taskId.slice('batch:'.length)
+    return readBatchTasks(db).find((t) => t.batchJobId === jobId) ?? null
+  }
+  const entry = getTaskMap().get(taskId)
+  return entry ? toPublicTask(entry, true) : null
+}
+
+export async function cancelAiTask(
+  db: DatabaseSync,
+  taskId: string,
+): Promise<{ task: AiTaskRecord | null; cancelled: boolean }> {
+  if (taskId.startsWith('batch:')) {
+    return pauseBatchTask(db, taskId.slice('batch:'.length))
+  }
+
+  const entry = getTaskMap().get(taskId)
+  if (!entry) return { task: null, cancelled: false }
+  if (entry.status !== 'running') {
+    return { task: toPublicTask(entry, false), cancelled: false }
+  }
+  const now = Date.now()
+  entry.status = 'cancelled'
+  entry.updatedAt = now
+  entry.finishedAt = now
+  entry.progress = { stage: '已停止', detail: entry.subtitle }
+  entry.stop.abort()
+  if (entry.kind === 'assistant_run' && entry.thread && entry.runId) {
+    try {
+      cancelRun(db, {
+        id: entry.projectId,
+        thread: entry.thread,
+        runId: entry.runId,
+      })
+    } catch {
+      // ignore if already finished
+    }
+  }
+  return { task: toPublicTask(entry, false), cancelled: true }
+}
+
+export function dismissAiTask(
+  taskId: string,
+  resolution: 'applied' | 'dismissed' = 'dismissed',
+  db?: DatabaseSync,
+): { ok: boolean } {
+  if (taskId.startsWith('batch:')) {
+    if (!db) return { ok: false }
+    return { ok: discardBatchTask(db, taskId.slice('batch:'.length)) }
+  }
+  const map = getTaskMap()
+  const entry = map.get(taskId)
+  if (!entry) return { ok: false }
+  if (entry.status === 'running') return { ok: false }
+
+  if (resolution === 'applied' && entry.status === 'needs_review') {
+    const now = Date.now()
+    entry.status = 'completed'
+    entry.updatedAt = now
+    entry.finishedAt = now
+    entry.progress = {
+      stage: entry.kind === 'index_update' ? '已保存更新' : '已应用提案',
+      detail: entry.subtitle,
+    }
+    entry.result = undefined
+    return { ok: true }
+  }
+  if (
+    resolution === 'dismissed' &&
+    entry.status === 'needs_review' &&
+    (entry.kind === 'assistant_run' || entry.kind === 'image_plan') &&
+    entry.runId
+  ) {
+    discardImage(entry.runId)
+    if (db && entry.thread) {
+      try {
+        cancelRun(db, {
+          id: entry.projectId,
+          thread: entry.thread,
+          runId: entry.runId,
+        })
+      } catch {
+        // ignore if already resolved
+      }
+    }
+  }
+  map.delete(taskId)
+  return { ok: true }
+}
+
+export function clearFinishedAiTasks(db?: DatabaseSync): { cleared: number } {
+  const map = getTaskMap()
+  let cleared = 0
+  for (const [id, entry] of map.entries()) {
+    if (isFinished(entry.status)) {
+      map.delete(id)
+      cleared++
+    }
+  }
+  if (db) {
+    cleared += clearFinishedBatchTasks(db)
+  }
+  return { cleared }
+}
+
+export function markRunTaskResolved(
+  runId: string,
+  resolution: 'applied' | 'cancelled',
+) {
+  const now = Date.now()
+  for (const entry of getTaskMap().values()) {
+    if (entry.runId !== runId) continue
+    if (entry.kind !== 'assistant_run' && entry.kind !== 'image_plan') continue
+    if (resolution === 'applied' && entry.status === 'needs_review') {
+      entry.status = 'completed'
+      entry.updatedAt = now
+      entry.finishedAt = now
+      entry.progress = { stage: '已应用提案', detail: entry.subtitle }
+      entry.result = undefined
+    } else if (
+      resolution === 'cancelled' &&
+      (entry.status === 'running' || entry.status === 'needs_review')
+    ) {
+      entry.status = 'cancelled'
+      entry.updatedAt = now
+      entry.finishedAt = now
+      entry.progress = { stage: '已取消', detail: entry.subtitle }
+      entry.result = undefined
+      entry.stop.abort()
+    }
+  }
+}

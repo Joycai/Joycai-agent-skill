@@ -114,6 +114,12 @@ export function createProposalTools(
             )
             if ((original.subcategory ?? '') !== subcategory)
               next.subcategory = subcategory
+          } else if (
+            original.category !== value &&
+            original.subcategory &&
+            !('subcategory' in patch)
+          ) {
+            next.subcategory = ''
           }
           if (Object.keys(next).length) changes.set(key, next)
         }

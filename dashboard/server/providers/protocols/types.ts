@@ -1,3 +1,4 @@
+import type { FetchedModel, Provider } from '../../../shared/providers.ts'
 import type { Protocol, ReasoningEffort } from '../../../shared/model-presets.ts'
 
 export type ChatMessage = Record<string, unknown>
@@ -41,7 +42,15 @@ export type ProtocolAdapter = {
     signal: AbortSignal,
     onText: (delta: string) => void,
   ) => Promise<Reply>
+  listModels?: (ctx: {
+    baseUrl: string
+    apiKey?: string
+    auth: Provider['auth']
+    signal: AbortSignal
+  }) => Promise<FetchedModel[]>
 }
+
+import { isBlockedPrivateHost, isLoopbackHost } from '../secrets.ts'
 
 export class ChatError extends Error {}
 
@@ -133,8 +142,15 @@ export async function* events(
     }
   } finally {
     signal.removeEventListener('abort', cancel)
-    cancel()
-    reader.releaseLock()
+    try {
+      await reader.cancel().catch(() => {})
+    } finally {
+      try {
+        reader.releaseLock()
+      } catch {
+        // ignore releaseLock race on aborted stream
+      }
+    }
   }
 }
 
@@ -168,14 +184,15 @@ export function fragment(part: unknown): string {
 
 export function buildSafeUrl(endpoint: string) {
   const url = new URL(endpoint)
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  const local = isLoopbackHost(url.hostname)
   check(
-    (url.protocol === 'https:' || (local && url.protocol === 'http:')) &&
+    !isBlockedPrivateHost(url.hostname) &&
+      (url.protocol === 'https:' || (local && url.protocol === 'http:')) &&
       !url.username &&
       !url.password &&
       !url.search &&
       !url.hash,
-    '请使用 HTTPS 或本机 HTTP 线路，不要在地址中包含凭据或查询参数。',
+    '请使用公网 HTTPS 或本机 HTTP 线路，不要在地址中包含私网 IP、凭据或查询参数。',
   )
   return url
 }

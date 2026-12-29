@@ -65,7 +65,7 @@ export function DocumentsView({
   selectedPath: string | null
   onSelectPath: (path: string) => void
   canLoadFullContent: boolean
-  onLoadFullContent: (path: string) => Promise<void>
+  onLoadFullContent: (path: string) => Promise<{ content: string; mtimeMs: number } | null>
   loadingContentPath: string | null
   canEdit: boolean
   isLiveSynced: boolean
@@ -164,11 +164,15 @@ export function DocumentsView({
     }
     if (
       viewMode === 'edit' &&
-      (!canEdit || !activeDoc.exists || Boolean(activeDoc.truncated) || activeDoc.content === undefined)
+      (!canEdit ||
+        !activeDoc.exists ||
+        (Boolean(activeDoc.truncated) &&
+          !(aiProposal && aiProposal.path === activeDoc.path)) ||
+        activeDoc.content === undefined)
     ) {
       setViewMode('rendered')
     }
-  }, [activeDoc?.path, activeDoc?.content, activeDoc?.exists, activeDoc?.truncated, canEdit, viewMode])
+  }, [activeDoc?.path, activeDoc?.content, activeDoc?.exists, activeDoc?.truncated, canEdit, viewMode, aiProposal])
 
   useEffect(() => {
     if (!isDirty) return
@@ -273,10 +277,17 @@ export function DocumentsView({
 
   useEffect(() => {
     if (!openDraftRequest || openDraftRequest.seq === lastDraftReqSeqRef.current) return
-    if (!activeDoc || activeDoc.path !== openDraftRequest.docPath) return
+    if (!documents.some((d) => d.path === openDraftRequest.docPath)) return
+    if (!activeDoc || activeDoc.path !== openDraftRequest.docPath) {
+      setSearch('')
+      setOrigin('all')
+      setCategory('')
+      onSelectPath(openDraftRequest.docPath)
+      return
+    }
     lastDraftReqSeqRef.current = openDraftRequest.seq
     void openDraftFromTask(openDraftRequest.taskId, openDraftRequest.docPath)
-  }, [openDraftRequest, activeDoc?.path])
+  }, [openDraftRequest, activeDoc?.path, documents, onSelectPath])
 
   async function handleSelect(path: string) {
     if (activeDoc?.path === path) {
@@ -336,7 +347,11 @@ export function DocumentsView({
   async function handleReloadDoc() {
     if (!activeDoc || !canLoadFullContent) return
     try {
-      await onLoadFullContent(activeDoc.path)
+      const fresh = await onLoadFullContent(activeDoc.path)
+      if (fresh) {
+        setDraftContent(fresh.content)
+      }
+      setAiProposal((prev) => (prev && prev.path === activeDoc.path ? null : prev))
       setSaveConflict('')
       onNotify('已重新载入最新文档内容')
     } catch {
@@ -532,7 +547,14 @@ export function DocumentsView({
                     resolveImageUrl={resolveImageUrl}
                     onOpenDocument={(path) => void handleOpenRelativeDoc(path)}
                     onChange={setDraftContent}
-                    onSave={() => void handleSave()}
+                    onSave={() =>
+                      void handleSave(
+                        draftContent,
+                        aiProposal && aiProposal.path === activeDoc.path
+                          ? aiProposal.baseMtimeMs
+                          : undefined,
+                      )
+                    }
                     onRevert={() => { setDraftContent(originalContent); setSaveConflict('') }}
                     onReload={() => void handleReloadDoc()}
                     onAcceptAiProposal={() => { if (aiProposal) void handleSave(draftContent, aiProposal.baseMtimeMs) }}

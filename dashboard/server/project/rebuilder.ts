@@ -6,7 +6,7 @@ import {
   getRuntimeStore,
   setRebuilderWorker,
 } from '../core/runtime-store.ts'
-import { connect } from '../storage/db.ts'
+import { connect, withTransaction } from '../storage/db.ts'
 import * as queue from '../storage/rebuild.ts'
 import { getProjectRow, priorScan } from './media.ts'
 import { stamp } from './watcher.ts'
@@ -54,8 +54,7 @@ export async function runRebuild(
     )
       throw new SyncError('重建期间项目发生变化，请重新同步。', 409)
     const signature = await stamp(row.root)
-    db.exec('BEGIN IMMEDIATE')
-    try {
+    withTransaction(db, () => {
       if (queue.complete(db, run, built.incremental ? 'incremental' : 'full')) {
         db.prepare('UPDATE projects SET dirty=0, stamp=? WHERE id=?').run(
           signature,
@@ -67,11 +66,7 @@ export async function runRebuild(
           'UPDATE project_scans SET cache=? WHERE project=? AND fingerprint=?',
         ).run(JSON.stringify(built.cache), id, run.fingerprint)
       }
-      db.exec('COMMIT')
-    } catch (error) {
-      db.exec('ROLLBACK')
-      throw error
-    }
+    })
   } catch (error) {
     const message =
       error instanceof SyncError
@@ -114,5 +109,12 @@ export function startRebuilder(refresh?: RefreshFn) {
       active = false
     }
   }
-  setRebuilderWorker(setInterval(tick, 500).unref())
+  setRebuilderWorker(setInterval(tick, 500).unref(), () => {
+    try {
+      db?.close()
+    } catch {
+      // ignore already-closed DB
+    }
+    db = undefined
+  })
 }

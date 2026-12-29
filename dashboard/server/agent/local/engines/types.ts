@@ -25,6 +25,10 @@ export type LocalEngineAdapter = {
   label: string
   efforts: readonly LocalEffort[]
   supportsImageGeneration: boolean
+  formatMediaPromptInstructions?: (
+    mode: 'generate' | 'edit',
+    imageCount: number,
+  ) => string
   listModels: (cli: ExecutableInfo, signal: AbortSignal) => Promise<LocalModelOption[]>
   invoke: (ctx: LocalEngineInvokeContext) => Promise<{ text: string; output?: Buffer }>
 }

@@ -12,23 +12,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { AiTaskRecord } from '../../../shared/tasks'
+import { formatRelativeTime } from '../../../shared/recent'
+import { formatDuration, type AiTaskRecord } from '../../../shared/tasks'
 
-function formatDuration(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000))
-  const m = Math.floor(totalSec / 60)
-  const s = totalSec % 60
-  return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`
-}
-
-function formatRelative(ts: number, now: number): string {
-  const diffSec = Math.max(0, Math.floor((now - ts) / 1000))
-  if (diffSec < 10) return '刚刚'
-  if (diffSec < 60) return `${diffSec} 秒前`
-  const min = Math.floor(diffSec / 60)
-  if (min < 60) return `${min} 分钟前`
-  return `${Math.floor(min / 60)} 小时前`
-}
+const formatRelative = formatRelativeTime
 
 function StatusIcon({ status }: { status: AiTaskRecord['status'] }) {
   switch (status) {
@@ -117,7 +104,11 @@ export function TaskActivityButton({
           : '后台 AI 任务'
 
   return (
-    <div className="task-activity" ref={wrapRef}>
+    <div
+      className="task-activity"
+      ref={wrapRef}
+      data-popover-open={open ? 'true' : undefined}
+    >
       {activeCount > 0 ? (
         <button
           ref={triggerRef}

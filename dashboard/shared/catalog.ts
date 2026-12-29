@@ -51,6 +51,17 @@ export type CatalogScope = {
   paths?: string[]
   count: number
 }
+export function sampleImageUrl(
+  project: string,
+  sample: string,
+  version: string,
+): string {
+  return (
+    '/api/projects?' +
+    new URLSearchParams({ project, sample, v: version })
+  )
+}
+
 export type CatalogPage = {
   offset: number
   total: number

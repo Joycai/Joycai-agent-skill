@@ -8,6 +8,7 @@ type Edit = {
   fingerprint: string
   changes: Change[]
   category_op?: CategoryOp
+  subcategories?: Record<string, string[]>
 }
 type Inverse = {
   categories: string[]
@@ -59,10 +60,17 @@ export function undoMutation(
 }
 
 export function checkpoint(before: Meta, edit: Edit, undo?: string) {
+  const touchesSubcategories =
+    before.subcategories !== undefined ||
+    edit.subcategories !== undefined ||
+    edit.category_op?.type === 'rename_sub' ||
+    edit.category_op?.type === 'delete_sub' ||
+    edit.category_op?.type === 'reorder_sub' ||
+    edit.changes.some((c) => c.patch.subcategory !== undefined)
   const delta: Inverse = {
     categories: before.categories,
-    ...(before.subcategories !== undefined && {
-      subcategories: before.subcategories,
+    ...(touchesSubcategories && {
+      subcategories: before.subcategories ?? {},
     }),
     changes: [],
   }

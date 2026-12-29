@@ -23,7 +23,7 @@ import { ensureCatalog } from '../storage/catalog.ts'
 import * as queue from '../storage/rebuild.ts'
 import { mediaId, updateSampleIndex } from '../storage/sample-index.ts'
 import { checkpoint, saveUndo } from '../storage/undo.ts'
-import type { CatalogQuery } from '../../shared/catalog.ts'
+import { sampleImageUrl, type CatalogQuery } from '../../shared/catalog.ts'
 import type { CategoryOp } from '../../shared/library.ts'
 import {
   getProjectRow,
@@ -261,14 +261,16 @@ function present(
     .filter((x) => !x.archived && !x.deleted)
     .map((item) => {
       const sample = ids.get(item.path)!
-      const params = new URLSearchParams({
-        project: row.id,
-        sample: mediaId(state, sample),
-        v: sample.content_sha256 || state.fingerprint,
-      })
       return {
         ...item,
-        url: !offline && item.exists ? '/api/sync?' + params : undefined,
+        url:
+          !offline && item.exists
+            ? sampleImageUrl(
+                row.id,
+                mediaId(state, sample),
+                sample.content_sha256 || state.fingerprint,
+              )
+            : undefined,
       }
     })
   return {
@@ -318,10 +320,6 @@ export async function synchronize(
         signature === row.stamp
       )
         return null
-      if (monitor) {
-        monitor.changed = false
-        monitor.checked = Date.now()
-      }
       const prior = action === 'audit' ? undefined : priorScan(db, row)
       let loaded: Snapshot
       try {
@@ -331,6 +329,10 @@ export async function synchronize(
         // pass. Re-read once. Never replay an edit or bypass the CAS check.
         if (!(error instanceof SyncError && error.status === 409)) throw error
         loaded = await cli(root, 'inspect', stats, { prior })
+      }
+      if (monitor) {
+        monitor.changed = false
+        monitor.checked = Date.now()
       }
       let state = loaded.state
       if (
@@ -603,6 +605,17 @@ export async function deleteSamples(
     const row = getProjectRow(db, id)
     if (!row.fingerprint || known !== row.fingerprint)
       throw new SyncError('项目已在其他窗口更新，请重新载入后核对。', 409)
+    await verify(row.root)
+    const inspectStats = metrics()
+    const prior = priorScan(db, row)
+    const live = await cli(row.root, 'inspect', inspectStats, { prior })
+    if (
+      !live.state.initialized ||
+      live.state.fingerprint !== known ||
+      (row.project_id && live.state.meta.project_id !== row.project_id)
+    ) {
+      throw new SyncError('项目已在其他窗口更新，请重新载入后核对。', 409)
+    }
     await runDeleteCli(row.root, paths as string[], reason.trim())
   })()
   pending.set(id, task)

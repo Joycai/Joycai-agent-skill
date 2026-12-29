@@ -30,7 +30,8 @@ import {
 import { safePath } from '../../../shared/library.ts'
 import { verify } from '../../bridge/python-cli.ts'
 import { SyncError } from '../../core/errors.ts'
-import { getProjectRow, readImage } from '../media.ts'
+import { getRuntimeStore } from '../../core/runtime-store.ts'
+import { getProjectRow, readImage, verifyProjectIdentity } from '../media.ts'
 import { listWorkspaceDocumentsState } from './scanner.ts'
 import {
   computeSampleCategoriesHash,
@@ -41,25 +42,21 @@ import {
 export const MAX_DOC_BYTES = 2 * 1024 * 1024
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
 
-const globalQueues = globalThis as typeof globalThis & {
-  framebaseDocWriteQueues?: Map<string, Promise<unknown>>
-}
-const docWriteQueues = (globalQueues.framebaseDocWriteQueues ??= new Map())
-
 export async function withDocWriteLock<T>(
   projectId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const prev = docWriteQueues.get(projectId)
+  const queues = getRuntimeStore().edits
+  const prev = queues.get(projectId)
   const run = (async () => {
     if (prev) await prev.catch(() => {})
     return fn()
   })()
-  docWriteQueues.set(projectId, run)
+  queues.set(projectId, run)
   try {
     return await run
   } finally {
-    if (docWriteQueues.get(projectId) === run) docWriteQueues.delete(projectId)
+    if (queues.get(projectId) === run) queues.delete(projectId)
   }
 }
 
@@ -145,7 +142,8 @@ export async function readSafeMarkdownFile(
     if (code === 'ENOENT' || code === 'ENOTDIR') return { exists: false }
     return { exists: false, rejected: true }
   }
-  if (!isInsideRoot(root, real)) return { exists: false, rejected: true }
+  const inside = isInsideRoot(root, real)
+  if (!inside || !isMarkdownPath(inside)) return { exists: false, rejected: true }
   let handle: Awaited<ReturnType<typeof open>>
   try {
     handle = await open(
@@ -197,6 +195,7 @@ export async function readWorkspaceDocument(
 ) {
   const row = getProjectRow(db, projectId)
   await verify(row.root)
+  await verifyProjectIdentity(row.root, row.project_id)
   if (!safePath(relPath) || isReservedWorkspacePath(relPath))
     throw new SyncError('文档路径不可用。', 403)
   if (!isMarkdownPath(relPath))
@@ -233,6 +232,7 @@ export async function saveWorkspaceDocument(
     const row = getProjectRow(db, projectId)
     const root = row.root
     await verify(root)
+    await verifyProjectIdentity(root, row.project_id)
 
     if (!safePath(relPath) || isReservedWorkspacePath(relPath))
       throw new SyncError('文档路径不可用。', 403)
@@ -261,13 +261,25 @@ export async function saveWorkspaceDocument(
       throw new SyncError('文档路径不可用。', 403)
     }
 
+    const realRoot = await realpath(root)
+    let realParent: string
+    try {
+      realParent = await realpath(dirname(targetAbs))
+    } catch {
+      throw new SyncError('文档路径不可用。', 403)
+    }
+    const expectedParent = join(realRoot, relative(root, dirname(targetAbs)))
+    if (realParent !== expectedParent) {
+      throw new SyncError('不允许写入符号链接目录下的文档。', 403)
+    }
     let real: string
     try {
       real = await realpath(targetAbs)
     } catch {
       throw new SyncError('文档路径不可用。', 403)
     }
-    if (!isInsideRoot(root, real)) {
+    const inside = isInsideRoot(root, real)
+    if (!inside || !isMarkdownPath(inside)) {
       throw new SyncError('文档路径不可用。', 403)
     }
 
@@ -318,6 +330,7 @@ export async function readWorkspaceDocumentImage(
 ) {
   const row = getProjectRow(db, projectId)
   await verify(row.root)
+  await verifyProjectIdentity(row.root, row.project_id)
   if (
     !safePath(relPath) ||
     isReservedWorkspacePath(relPath) ||

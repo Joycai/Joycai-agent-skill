@@ -124,6 +124,8 @@ export function CategoryTreeSection({
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
         setSortMenuOpen(false)
         setOpenMenu(null)
       }
@@ -134,11 +136,11 @@ export function CategoryTreeSection({
     }
     const scroller = scrollerRef.current
     document.addEventListener('mousedown', onDocClick)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     scroller?.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       document.removeEventListener('mousedown', onDocClick)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       scroller?.removeEventListener('scroll', onScroll)
     }
   }, [sortMenuOpen, openMenu, scrollerRef])

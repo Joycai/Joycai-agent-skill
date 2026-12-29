@@ -99,15 +99,6 @@ export async function approveProposal(
   )
     throw stale()
 
-  if (
-    !db
-      .prepare(
-        "UPDATE agent_runs SET state='approved' WHERE run=? AND state='pending' AND expires>?",
-      )
-      .run(runId, Date.now()).changes
-  )
-    throw stale()
-
   const ctx: ProposalExecutionContext = {
     db,
     key,
@@ -124,8 +115,26 @@ export async function approveProposal(
     usedUploadIds: new Set<string>(),
   }
 
+  const activeHandlers = registry.list().filter((h) => h.matches(ctx))
+  if (!activeHandlers.length) {
+    throw new SyncError(
+      data.imagePlan
+        ? '该生图方案尚未执行，请先点击确认生成。'
+        : '提案不包含可应用的修改。',
+      400,
+    )
+  }
+
+  if (
+    !db
+      .prepare(
+        "UPDATE agent_runs SET state='approved' WHERE run=? AND state='pending' AND expires>?",
+      )
+      .run(runId, Date.now()).changes
+  )
+    throw stale()
+
   try {
-    const activeHandlers = registry.list().filter((h) => h.matches(ctx))
     // Pre-resolve and transcode all uploads before mutating disk so a shared
     // uploadId or invalid attachment fails cleanly without partial writes.
     for (const handler of activeHandlers) {

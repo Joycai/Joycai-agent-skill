@@ -1,18 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { SyncError } from '../core/errors'
-import { connect } from '../storage/db'
-import { runAgent, safeFailure } from '../agent/orchestrator'
-import type { AgentEvent, RunInput } from '../../shared/agent'
+import { getRuntimeStore } from '../core/runtime-store'
 
 export const SESSION_COOKIE = 'framebase-session'
 
-const g = globalThis as typeof globalThis & {
-  framebaseHttpSession?: string
-}
-
 export function getSessionToken(): string {
-  return (g.framebaseHttpSession ??= randomUUID())
+  const store = getRuntimeStore()
+  return (store.httpSession ??= randomUUID())
 }
 
 export const noStore = {
@@ -113,39 +108,4 @@ export async function readJsonBody(
   } catch {
     return { ok: false, response: new Response(null, { status: 400 }) }
   }
-}
-
-export function streamAgentResponse(input: RunInput, client: AbortSignal) {
-  const db = connect()
-  const encoder = new TextEncoder()
-  const closed = new AbortController()
-  const signal = AbortSignal.any([client, closed.signal])
-  const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      function send(event: AgentEvent) {
-        if (!signal.aborted)
-          controller.enqueue(
-            encoder.encode('data: ' + JSON.stringify(event) + '\n\n'),
-          )
-      }
-      try {
-        await runAgent(db, input, signal, send)
-      } catch (e) {
-        send({ type: 'error', message: safeFailure(e) })
-      } finally {
-        db.close()
-        if (!closed.signal.aborted) controller.close()
-      }
-    },
-    cancel() {
-      closed.abort()
-    },
-  })
-  return new Response(body, {
-    headers: {
-      ...noStore,
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'X-Accel-Buffering': 'no',
-    },
-  })
 }

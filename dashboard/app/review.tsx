@@ -26,6 +26,13 @@ export default function Review(p: ViewProps) {
   const pitch = 60
   useLayoutEffect(() => {
     const el = strip.current!
+    const left = i * pitch
+    if (left < el.scrollLeft || left + pitch > el.scrollLeft + el.clientWidth)
+      el.scrollLeft = left - (el.clientWidth - pitch) / 2
+  }, [i])
+  useLayoutEffect(() => {
+    const el = strip.current!
+    if (!virtual) return
     function update() {
       setRange({
         from: Math.max(0, Math.floor(el.scrollLeft / pitch) - 3),
@@ -35,10 +42,6 @@ export default function Review(p: ViewProps) {
         ),
       })
     }
-    const left = i * pitch
-    if (left < el.scrollLeft || left + pitch > el.scrollLeft + el.clientWidth)
-      el.scrollLeft = left - (el.clientWidth - pitch) / 2
-    if (!virtual) return
     update()
     const observer = new ResizeObserver(update)
     observer.observe(el)
@@ -47,7 +50,7 @@ export default function Review(p: ViewProps) {
       observer.disconnect()
       el.removeEventListener('scroll', update)
     }
-  }, [i, count, virtual])
+  }, [count, virtual])
   const from = virtual ? Math.min(range.from, count - 1) : 0
   const to = virtual ? Math.min(range.to, count) : count
   const { loadRange } = p
@@ -63,11 +66,11 @@ export default function Review(p: ViewProps) {
         e.defaultPrevented ||
         /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ||
         el.isContentEditable ||
-        Boolean(el.closest('[role="radiogroup"], [role="listbox"], [role="menu"]')) ||
+        Boolean(el.closest('[role="radiogroup"], [role="listbox"], [role="menu"], .assistant, .rail')) ||
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
-        document.querySelector('dialog[open]')
+        document.querySelector('dialog[open], [data-popover-open="true"]')
       )
         return
       if (count <= 0) return

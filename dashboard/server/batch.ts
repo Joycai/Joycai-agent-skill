@@ -6,7 +6,7 @@ import type { Meta, Sample } from '../shared/library.ts'
 import { batchProposal, safeFailure } from './agent/orchestrator.ts'
 import { analyzeBatch, batchVersion } from './batch-model.ts'
 import { providerAction, resolveModel } from './providers.ts'
-import { connect } from './storage/db.ts'
+import { connect, withTransaction as transaction } from './storage/db.ts'
 import { inspectScope } from './project/media.ts'
 import { SyncError } from './core/errors.ts'
 import { toolRegistry } from './agent/tools/registry.ts'
@@ -18,6 +18,7 @@ type Job = BatchSummary & {
   owner: string
   pid: number
   heartbeat: number
+  started_at?: number | null
 }
 type Group = { sample: Sample; count: number }
 const conflict = () =>
@@ -27,17 +28,6 @@ import { runMigrations } from './storage/migrations.ts'
 function schema(db: DatabaseSync) {
   runMigrations(db)
 }
-function transaction<T>(db: DatabaseSync, fn: () => T): T {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const result = fn()
-    db.exec('COMMIT')
-    return result
-  } catch (e) {
-    db.exec('ROLLBACK')
-    throw e
-  }
-}
 function read(db: DatabaseSync, id: string): Job | null {
   const row = db.prepare('SELECT * FROM batch_jobs WHERE project=?').get(id)
   if (!row) return null
@@ -46,7 +36,7 @@ function read(db: DatabaseSync, id: string): Job | null {
 }
 function summary(job: Job | null): BatchSummary | null {
   if (!job) return null
-  const { context, owner, pid, heartbeat, ...publicJob } = job
+  const { context, owner, pid, heartbeat, started_at, ...publicJob } = job
   return publicJob
 }
 function target(t: BatchTarget): BatchTarget {
@@ -133,7 +123,50 @@ async function recipient(db: DatabaseSync, config: Config) {
       ]),
     )
     .digest('hex')
-  return { context, route }
+  return { context, route, stamp }
+}
+
+export function recoverStaleBatchJobs(db: DatabaseSync, projectId?: string) {
+  const rows = (
+    projectId
+      ? db
+          .prepare(
+            "SELECT job, owner, pid, heartbeat, state FROM batch_jobs WHERE project=? AND state IN ('running','pausing')",
+          )
+          .all(projectId)
+      : db
+          .prepare(
+            "SELECT job, owner, pid, heartbeat, state FROM batch_jobs WHERE state IN ('running','pausing')",
+          )
+          .all()
+  ) as Array<{
+    job: string
+    owner: string
+    pid: number
+    heartbeat: number
+    state: string
+  }>
+  const now = Date.now()
+  for (const row of rows) {
+    let lost = now - Number(row.heartbeat) > 45000
+    if (!lost && Number(row.pid) !== process.pid) {
+      try {
+        process.kill(Number(row.pid), 0)
+      } catch (e) {
+        lost = (e as NodeJS.ErrnoException).code === 'ESRCH'
+      }
+    }
+    if (!lost) continue
+    db.prepare(
+      `UPDATE batch_jobs SET state='paused',error=?,owner=''
+       WHERE job=? AND owner=? AND heartbeat=? AND state IN ('running','pausing')`,
+    ).run(
+      '服务中断，已保留完成的结果。未完成的请求可能已计费。',
+      row.job,
+      row.owner,
+      row.heartbeat,
+    )
+  }
 }
 
 // A worker owns a separate connection for its whole lifetime. HTTP disconnects
@@ -205,6 +238,7 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
   }, 5000).unref()
   try {
     const store = db.prepare('INSERT INTO batch_cache VALUES(?,?,?,?,?)')
+    let cachedRecipient: Awaited<ReturnType<typeof recipient>> | undefined
     for (let n = 0; n < groups.length; n += batchSize) {
       const batch = groups.slice(n, n + batchSize)
       const signal = AbortSignal.timeout(90000)
@@ -216,8 +250,31 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
         batch.map((g) => g.sample),
         signal,
       )
-      const next = await recipient(db, job)
-      if (next.context !== context) throw conflict()
+      const currentStampRow = db
+        .prepare('SELECT stamp, verifiedAt, visionVerifiedAt, supportsVision FROM models WHERE id=?')
+        .get(job.modelId) as
+        | {
+            stamp?: string
+            verifiedAt?: number | null
+            visionVerifiedAt?: number | null
+            supportsVision?: number
+          }
+        | undefined
+      const effectiveVision =
+        currentStampRow?.visionVerifiedAt ??
+        (currentStampRow?.supportsVision ? currentStampRow?.verifiedAt : null)
+      if (
+        !cachedRecipient ||
+        !currentStampRow ||
+        currentStampRow.stamp !== cachedRecipient.stamp ||
+        currentStampRow.verifiedAt !== job.verifiedAt ||
+        effectiveVision !== job.visionVerifiedAt
+      ) {
+        const next = await recipient(db, job)
+        if (next.context !== context) throw conflict()
+        cachedRecipient = next
+      }
+      const next = cachedRecipient
       signal.throwIfAborted()
       // Serialize pause with dispatch. Do not interrupt or silently replay an
       // already billed request. Only a complete reply can advance the checkpoint.
@@ -274,9 +331,12 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
       if (state !== 'running') return
     }
   } catch (e) {
-    db.prepare(
-      `UPDATE batch_jobs SET state='failed',error=? WHERE job=? AND owner=? AND state IN ('running','pausing')`,
-    ).run(safeFailure(e), job.job, owner)
+    const updated = db
+      .prepare(
+        `UPDATE batch_jobs SET state=CASE WHEN state='pausing' THEN 'paused' ELSE 'failed' END,error=? WHERE job=? AND owner=? AND state IN ('running','pausing')`,
+      )
+      .run(safeFailure(e), job.job, owner)
+    void updated
   } finally {
     clearInterval(timer)
     db.close()
@@ -333,9 +393,10 @@ async function launch(
       if (req.op === 'start') {
         if (old) discard(db, old)
         const job = randomUUID()
+        const startedAt = Date.now()
         db.prepare(
-          `INSERT INTO batch_jobs(project,job,config,context,state,total,done,cached,owner,pid,heartbeat)
-          VALUES(?,?,?,?,'running',?,0,0,?,?,?)`,
+          `INSERT INTO batch_jobs(project,job,config,context,state,total,done,cached,owner,pid,heartbeat,started_at)
+          VALUES(?,?,?,?,'running',?,0,0,?,?,?,?)`,
         ).run(
           id,
           job,
@@ -344,7 +405,8 @@ async function launch(
           scope.length,
           owner,
           process.pid,
-          Date.now(),
+          startedAt,
+          startedAt,
         )
         const put = db.prepare('INSERT INTO batch_items VALUES(?,?,?,?)')
         scope.forEach((s, i) =>
@@ -353,10 +415,11 @@ async function launch(
       } else {
         if (old?.context !== context)
           throw new SyncError('模型参数或分析版本已变化，请新建任务。', 409)
+        const resumedAt = Date.now()
         db.prepare(
-          `UPDATE batch_jobs SET owner=?,pid=?,heartbeat=?,error=NULL,state='running',
+          `UPDATE batch_jobs SET owner=?,pid=?,heartbeat=?,started_at=COALESCE(started_at,?),error=NULL,state='running',
             config=json_set(config,'$.batchSize',?) WHERE job=?`,
-        ).run(owner, process.pid, Date.now(), size, req.job)
+        ).run(owner, process.pid, resumedAt, resumedAt, size, req.job)
       }
       const job = read(db, id)!
       const { hits, groups } = plan(db, job, scope)

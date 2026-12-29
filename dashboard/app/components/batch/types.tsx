@@ -2,7 +2,7 @@ import { visionEdge, visionLimit, type Proposal } from '../../../shared/agent'
 import type { BatchMode, BatchRequest, BatchSummary, BatchTarget } from '../../../shared/batch'
 import type { CatalogScope } from '../../../shared/catalog'
 import type { Change, Sample } from '../../../shared/library'
-import type { ProviderState } from '../../../shared/providers'
+import { getEffectiveVisionVerifiedAt, type ProviderState } from '../../../shared/providers'
 import { resolveProtocolEndpoint } from '../../../shared/model-presets'
 import type { Snapshot } from '../../sync'
 import { Checkbox, SelectMenu } from '../ui'
@@ -65,8 +65,7 @@ export function isCurrentBatch(job: BatchSummary, snapshot: Snapshot) {
 export function batchRoutes(providers: ProviderState | null) {
   return (providers?.models ?? []).flatMap((m) => {
     const provider = providers?.providers.find((p) => p.id === m.providerId)
-    const effectiveVision =
-      m.visionVerifiedAt ?? (m.supportsVision ? m.verifiedAt : null)
+    const effectiveVision = getEffectiveVisionVerifiedAt(m)
     if (!provider || !m.verifiedAt || !effectiveVision) return []
     const target: BatchTarget = {
       modelId: m.id,

@@ -63,6 +63,7 @@ import {
 import { useCatalog } from './use-catalog'
 import { defaultQuery, type CatalogQuery, type CatalogPage } from '../shared/catalog'
 import {
+  libraryApi as api,
   live,
   SyncConflict,
   SyncRepairableError,
@@ -78,6 +79,7 @@ import {
 import { useWorkspaceDocuments } from './hooks/useWorkspaceDocuments'
 import { useRecentWorkspaces } from './hooks/useRecentWorkspaces'
 import { useAiTasks } from './hooks/useAiTasks'
+import { useWorkspaceShortcuts } from './hooks/useWorkspaceShortcuts'
 import type { AiTaskRecord } from '../shared/tasks'
 import { CategoryModals } from './components/workspace/CategoryModals'
 import { SampleModals } from './components/workspace/SampleModals'
@@ -111,20 +113,6 @@ const blank: MediaMap = new Map()
 function release(media: MediaMap) {
   for (const { url } of media.values()) if (url) URL.revokeObjectURL(url)
 }
-async function api(action: string, params: object = {}) {
-  const res = await fetch('/api/library', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...params }),
-  })
-  if (!res.ok)
-    throw Error(
-      res.status === 409
-        ? '草稿已在其他窗口更改，请重新打开项目。'
-        : '本机数据库不可用，未保存修改。',
-    )
-  return res.json()
-}
 
 export default function Dashboard() {
   const [project, setProject] = useState<Project>(example)
@@ -132,6 +120,8 @@ export default function Dashboard() {
   const [workspaceMode, setWorkspaceMode] = useState<'samples' | 'documents'>(
     'samples',
   )
+  const workspaceModeRef = useRef(workspaceMode)
+  workspaceModeRef.current = workspaceMode
   const [categorySort, setCategorySort] = useState<CategorySortMode>('custom')
   const [localStatus, setLocalStatus] = useState<LocalStatus>()
   const docSearchRef = useRef<HTMLInputElement>(null)
@@ -455,6 +445,10 @@ export default function Dashboard() {
       }
     },
   })
+  const projectAiTasks = useMemo(
+    () => aiTasks.filter((t) => t.projectId === project.id),
+    [aiTasks, project.id],
+  )
   function applyTaskFocus(task: AiTaskRecord) {
     if (task.kind === 'index_update' && task.docPath) {
       setWorkspaceMode('documents')
@@ -484,7 +478,9 @@ export default function Dashboard() {
   function handleOpenTask(task: AiTaskRecord) {
     if (task.projectId !== project.id) {
       setPendingTaskFocus(task)
-      void loadLive('open', task.projectId)
+      void loadLive('open', task.projectId).then((ok) => {
+        if (!ok) setPendingTaskFocus((curr) => (curr?.taskId === task.taskId ? null : curr))
+      })
       return
     }
     applyTaskFocus(task)
@@ -567,41 +563,17 @@ export default function Dashboard() {
       active = false
     }
   }, [])
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      const el = e.target as HTMLElement
-      if (
-        el.matches('input,textarea,select') ||
-        el.isContentEditable ||
-        document.querySelector('dialog[open]')
-      )
-        return
-      if (e.key === '/') {
-        e.preventDefault()
-        if (workspaceMode === 'documents') docSearchRef.current?.focus()
-        else input.current?.focus()
-      }
-      if (
-        workspaceMode === 'samples' &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey
-      ) {
-        if (e.key === '1') changeView(0)
-        else if (e.key === '2') changeView(1)
-        else if (e.key === '3') changeView(2)
-      }
-      if (e.key === 'Escape') {
-        setNavigation(false)
-        setSelected([])
-        if (innerWidth < 1150) setAssistant(false)
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('keydown', key)
-    }
-  }, [workspaceMode])
+  useWorkspaceShortcuts({
+    workspaceMode,
+    docSearchRef,
+    sampleSearchRef: input,
+    onChangeView: changeView,
+    onEscape: () => {
+      setNavigation(false)
+      setSelected([])
+      if (innerWidth < 1150) setAssistant(false)
+    },
+  })
   useEffect(() => {
     const el = dialog.current
     if (!el) return
@@ -702,7 +674,7 @@ export default function Dashboard() {
       setDocuments([])
       setDocumentCategories(buildDocumentCategoryItems([]))
       setSelectedDocPath(null)
-    } else if (workspaceMode === 'documents') {
+    } else if (workspaceModeRef.current === 'documents') {
       void refreshDocuments(id)
     }
     if (category && !meta.categories.includes(category)) {
@@ -1715,18 +1687,7 @@ export default function Dashboard() {
               </div>
             )}
           </div>
-          <div
-            key={JSON.stringify([
-              view,
-              mount,
-              session,
-              status,
-              category,
-              subcategory,
-              search,
-              sort,
-            ])}
-          >
+          <div key={`${view}:${mount}`}>
             {catalog.loading ? (
               <div className="empty" role="status">
                 正在读取样本…
@@ -1825,7 +1786,7 @@ export default function Dashboard() {
           providers={providers}
           localStatus={localStatus}
           localStatusManaged
-          backgroundTasks={aiTasks.filter((t) => t.projectId === project.id)}
+          backgroundTasks={projectAiTasks}
           onTasksMutated={() => void refreshAiTasks()}
           focusRequest={assistantFocus}
           settings={() => void loadProviders(true, 'providers')}

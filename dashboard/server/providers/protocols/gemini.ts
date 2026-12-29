@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { ReasoningEffort } from '../../../shared/model-presets.ts'
 import {
   ChatError,
@@ -201,7 +202,8 @@ export async function readGeminiTurn(
         const name = fragment(fc.name)
         check(name.trim(), '模型返回了缺失名称的工具调用。')
         const id =
-          fragment(fc.id) || `gemini_call_${calls.length + 1}_${name}`
+          fragment(fc.id) ||
+          `gemini_call_${randomUUID().slice(0, 8)}_${name}`
         const args = JSON.stringify(fc.args ?? {})
         calls.push({ id, name, arguments: args })
         const extra_content =
@@ -233,7 +235,7 @@ export async function readGeminiTurn(
   signal.throwIfAborted()
   check(calls.length || text.trim(), '模型没有返回文本或工具调用。')
   check(
-    !finish || finish === 'STOP' || finish === 'FINISH_REASON_UNSPECIFIED' || calls.length > 0,
+    finish === 'STOP' || finish === 'FINISH_REASON_UNSPECIFIED' || calls.length > 0,
     '模型未完整结束文本或工具调用。',
   )
   const message: ChatMessage = {

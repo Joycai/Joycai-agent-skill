@@ -21,6 +21,7 @@ import { inspectScope } from '../project/media.ts'
 import type { observations } from '../vision.ts'
 import type { ContextProvider } from './context.ts'
 import { executeImagePlan, localTurn, validateLocal } from './local/runner.ts'
+import { validateLocalRoute } from './local/validation.ts'
 import { probe, safeFailure, validateAttachments } from './preflight.ts'
 import { approveProposal } from './proposals/pipeline.ts'
 import {
@@ -40,26 +41,14 @@ import type { ToolRegistry, ToolSource } from './tools/registry.ts'
 
 export { discardImage, keepImage, pendingImage, probe, safeFailure }
 
-export async function runAgent(
-  db: DatabaseSync,
-  input: RunInput,
-  client: AbortSignal,
-  emit: (event: AgentEvent) => void,
-  options?: {
-    toolSources?: readonly ToolSource[]
-    contextProviders?: readonly ContextProvider[]
-  },
-) {
+export function validateRunInput(input: RunInput) {
   validateRunKey(input)
   const {
     id,
     thread,
-    runId,
     query,
     scope: ids,
     notes,
-    revision,
-    fingerprint,
     visionVerifiedAt,
   } = input
   const attachments = validateAttachments(id, thread, input.attachments)
@@ -96,11 +85,59 @@ export async function runAgent(
   )
     throw new SyncError('请核对本次图片授权与视觉检测状态。')
   const batchedRemoteVisual =
-    !local && visual && (ids.length > visionLimit || remoteVisualCount > visionLimit)
+    !local &&
+    visual &&
+    (ids.length > visionLimit || remoteVisualCount > visionLimit)
+  return {
+    attachments,
+    local,
+    modelId,
+    visual,
+    remoteVisualCount,
+    batchedRemoteVisual,
+  }
+}
+
+export async function runAgent(
+  db: DatabaseSync,
+  input: RunInput,
+  client: AbortSignal,
+  emit: (event: AgentEvent) => void,
+  options?: {
+    toolSources?: readonly ToolSource[]
+    contextProviders?: readonly ContextProvider[]
+    reservedStop?: AbortController
+  },
+) {
+  const {
+    id,
+    thread,
+    runId,
+    query,
+    scope: ids,
+    notes,
+    revision,
+    fingerprint,
+    visionVerifiedAt,
+  } = input
+  const {
+    attachments,
+    local,
+    modelId,
+    visual,
+    remoteVisualCount,
+    batchedRemoteVisual,
+  } = validateRunInput(input)
   ensureAgentSchema(db)
-  if (activeRuns.size >= 4 || activeRuns.has(runId))
+  const reserved = options?.reservedStop
+  if (
+    activeRuns.size >= (reserved ? 5 : 4) ||
+    (reserved
+      ? activeRuns.get(runId) !== reserved
+      : activeRuns.has(runId))
+  )
     throw new SyncError('助手正忙，请稍后重试。')
-  const stop = new AbortController()
+  const stop = reserved ?? new AbortController()
   const signal = AbortSignal.any([
     client,
     stop.signal,
@@ -176,6 +213,7 @@ export async function runAgent(
       const imagePlan = registry.imagePlan()
       const imports = registry.imports()
       const replacements = registry.replacements()
+      const extensions = registry.extensions()
       const expires = Date.now() + agentLimits.approval
       const payload: ProposalPayload = {
         runId,
@@ -190,6 +228,7 @@ export async function runAgent(
         ...(imagePlan && { imagePlan }),
         ...(imports.length && { imports }),
         ...(replacements.length && { replacements }),
+        ...(extensions && { extensions }),
         expires,
       }
       const needsApproval = !!(
@@ -198,7 +237,8 @@ export async function runAgent(
         artwork ||
         imagePlan ||
         imports.length ||
-        replacements.length
+        replacements.length ||
+        extensions
       )
       const digest = hashProposal(payload)
       if (png) keepImage(runId, png, expires)
@@ -253,6 +293,10 @@ export async function runAgent(
         })),
         toolContext,
         emit,
+        {
+          toolSources: options?.toolSources,
+          contextProviders: options?.contextProviders,
+        },
       )
       signal.throwIfAborted()
       audit.push(...result.calls)
@@ -350,14 +394,7 @@ export async function executePlan(
     key.expires !== data.expires
   )
     throw stale()
-  if (
-    !localRoute ||
-    localRoute.authorized !== true ||
-    typeof localRoute.engine !== 'string' ||
-    typeof localRoute.stamp !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(localRoute.stamp)
-  )
-    throw new SyncError('请重新选择本机代理并确认本次授权。', 400)
+  const validatedLocal = validateLocalRoute(localRoute, { requireMode: false })
   const plan = data.imagePlan
   const { scope: planSamples } = await inspectScope(
     db,
@@ -376,12 +413,8 @@ export async function executePlan(
     AbortSignal.timeout(agentLimits.localMs),
   ])
   const route: LocalRoute = {
-    engine: localRoute.engine,
-    stamp: localRoute.stamp,
+    ...validatedLocal,
     mode: plan.mode,
-    ...(localRoute.model ? { model: localRoute.model } : {}),
-    ...(localRoute.effort ? { effort: localRoute.effort } : {}),
-    authorized: true,
   }
   const { artwork, png } = await executeImagePlan(
     db,
@@ -393,6 +426,7 @@ export async function executePlan(
     plan.targetCategory,
     plan.targetSubcategory,
   )
+  signal.throwIfAborted()
   const expires = Date.now() + agentLimits.approval
   const nextPayload: ProposalPayload = {
     runId,
@@ -484,7 +518,13 @@ export function batchProposal(
         expires: Number(row.expires),
       },
     }
-  if ((row && row.state !== 'expired') || !input.changes.length)
+  if (
+    (row &&
+      row.state !== 'expired' &&
+      row.state !== 'rejected' &&
+      row.state !== 'cancelled') ||
+    !input.changes.length
+  )
     return { applied: row?.state === 'applied' }
   const runId = randomUUID()
   const expires = Date.now() + agentLimits.approval

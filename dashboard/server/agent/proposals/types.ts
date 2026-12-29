@@ -24,6 +24,7 @@ export type ProposalPayload = Omit<Proposal, 'digest'> & {
   imagePlan?: ImagePlan
   imports?: ImportProposal[]
   replacements?: ReplaceProposal[]
+  extensions?: Record<string, unknown>
 }
 
 export type ProposalExecutionContext = {

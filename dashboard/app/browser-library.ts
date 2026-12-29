@@ -29,7 +29,9 @@ import {
 } from '../shared/library.ts'
 
 export function previewUrl(url: string) {
-  return url.startsWith('/api/sync?') ? url + '&preview=1' : url
+  return url.startsWith('/api/projects?') || url.startsWith('/api/sync?')
+    ? url + '&preview=1'
+    : url
 }
 
 const names = [

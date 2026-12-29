@@ -9,6 +9,8 @@ export const codexAdapter: LocalEngineAdapter = {
   label: 'Codex',
   efforts: engineEfforts.codex,
   supportsImageGeneration: true,
+  formatMediaPromptInstructions: () =>
+    ' Do not use other agents. Use built-in image_generation or any available MCP image tool, and save or copy the finished image to exactly ./result.png in the current directory.',
   async listModels() {
     return [...codexModelPresets]
   },

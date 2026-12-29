@@ -13,16 +13,11 @@ import {
 import { engines, localModelPattern, type Engine, type LocalEffort, type LocalStatus } from '../../../shared/agent'
 import { resolveProtocolEndpoint } from '../../../shared/model-presets'
 import type { ProviderState } from '../../../shared/providers'
-import type { AiTaskRecord } from '../../../shared/tasks'
+import { formatDuration, type AiTaskRecord } from '../../../shared/tasks'
 import { readLocalCliPrefs } from '../assistant/types'
 import { SelectMenu } from '../ui'
 
-function formatElapsed(ms: number): string {
-  const sec = Math.max(0, Math.floor(ms / 1000))
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`
-}
+const formatElapsed = formatDuration
 
 export type AiIndexTarget =
   | {

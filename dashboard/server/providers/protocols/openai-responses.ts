@@ -132,7 +132,7 @@ export async function readResponsesTurn(
     }
 
     if (type === 'response.function_call_arguments.delta') {
-      const key = fragment(frame.item_id)
+      const key = fragment(frame.item_id) || fragment(frame.call_id)
       const call = callsByItem.get(key)
       if (call) {
         call.arguments += fragment(frame.delta)
@@ -145,7 +145,7 @@ export async function readResponsesTurn(
     }
 
     if (type === 'response.function_call_arguments.done') {
-      const key = fragment(frame.item_id)
+      const key = fragment(frame.item_id) || fragment(frame.call_id)
       const call = callsByItem.get(key)
       if (call && typeof frame.arguments === 'string') {
         call.arguments = frame.arguments
@@ -198,10 +198,11 @@ export async function readResponsesTurn(
         )
           usage.total_tokens = totalTokens
       }
-      if (!text && Array.isArray(resp.output)) {
+      if (Array.isArray(resp.output)) {
+        const needText = !text
         for (const rawItem of resp.output) {
           const item = object(rawItem)
-          if (item.type === 'message' && Array.isArray(item.content)) {
+          if (needText && item.type === 'message' && Array.isArray(item.content)) {
             for (const rawPart of item.content) {
               const part = object(rawPart)
               if (

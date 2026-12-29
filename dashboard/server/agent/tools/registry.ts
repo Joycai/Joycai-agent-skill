@@ -97,6 +97,7 @@ export function createToolRegistry(
   const deletions = new Map<number, string>()
   const imports: ImportProposal[] = []
   const replacements: ReplaceProposal[] = []
+  const extensions = new Map<string, unknown>()
   let imagePlan: ImagePlan | undefined
   let pendingInspect: ImageInspectRequest | undefined
   let matches: string[] | undefined
@@ -221,6 +222,11 @@ export function createToolRegistry(
     imagePlan: () => imagePlan,
     imports: () => imports,
     replacements: () => replacements,
+    setExtension: (key: string, value: unknown) => {
+      extensions.set(key, value)
+    },
+    extensions: (): Record<string, unknown> | undefined =>
+      extensions.size ? Object.fromEntries(extensions) : undefined,
     consumeInspect: () => {
       const next = pendingInspect
       pendingInspect = undefined

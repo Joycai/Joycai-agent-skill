@@ -21,6 +21,8 @@ export function useAssistantAttachments({
   const [uploadError, setUploadError] = useState('')
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  const pendingCountRef = useRef(0)
+  const uploadAbortRef = useRef<AbortController | null>(null)
 
   async function addFiles(files: FileList | File[]) {
     if (!snapshot?.initialized || media || running || busy) return
@@ -31,7 +33,7 @@ export function useAssistantAttachments({
       setUploadError('仅支持 PNG、JPEG、WebP 或 GIF 图片。')
       return
     }
-    const remaining = visionLimit - attachments.length
+    const remaining = visionLimit - (attachments.length + pendingCountRef.current)
     if (remaining <= 0) {
       setUploadError(`最多添加 ${visionLimit} 张附件图片。`)
       return
@@ -43,16 +45,33 @@ export function useAssistantAttachments({
     )
     const toUpload = valid.slice(0, remaining)
     thread.current ||= crypto.randomUUID()
+    const controller = new AbortController()
+    uploadAbortRef.current = controller
+    pendingCountRef.current += toUpload.length
     setUploading(true)
     try {
       for (const file of toUpload) {
-        const ref = await uploadAttachment(snapshot.id, thread.current, file)
+        if (controller.signal.aborted) break
+        const ref = await uploadAttachment(
+          snapshot.id,
+          thread.current,
+          file,
+          controller.signal,
+        )
+        if (controller.signal.aborted) break
         setAttachments((prev) => [...prev, ref])
       }
     } catch (e) {
-      setUploadError(e instanceof Error ? e.message : '图片上传失败。')
+      if (!controller.signal.aborted) {
+        setUploadError(e instanceof Error ? e.message : '图片上传失败。')
+      }
     } finally {
-      setUploading(false)
+      pendingCountRef.current = Math.max(
+        0,
+        pendingCountRef.current - toUpload.length,
+      )
+      if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+      if (pendingCountRef.current === 0) setUploading(false)
     }
   }
 
@@ -108,6 +127,8 @@ export function useAssistantAttachments({
   }
 
   function clearAttachments() {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
     if (snapshot?.id && thread.current) {
       for (const a of attachments) {
         void live('discardUpload', {

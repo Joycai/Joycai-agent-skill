@@ -25,6 +25,7 @@ export function ImagePlanCard({
   disabled,
   expired,
   onCancel,
+  onCancelPlan,
   onExecute,
 }: {
   plan: ImagePlan
@@ -36,6 +37,7 @@ export function ImagePlanCard({
   disabled: boolean
   expired: boolean
   onCancel: () => void
+  onCancelPlan?: () => void
   onExecute: (
     engine: Engine,
     stamp: string,
@@ -181,13 +183,19 @@ export function ImagePlanCard({
             </small>
           )}
           <div className="plan-actions">
-            <button
-              className="btn"
-              disabled={disabled || turn.planRunning}
-              onClick={onCancel}
-            >
-              取消
-            </button>
+            {turn.planRunning && onCancelPlan ? (
+              <button className="btn" onClick={onCancelPlan}>
+                停止生成
+              </button>
+            ) : (
+              <button
+                className="btn"
+                disabled={disabled || turn.planRunning}
+                onClick={onCancel}
+              >
+                取消
+              </button>
+            )}
             <button
               className="btn primary"
               disabled={disabled || !stamp || invalidModel || turn.planRunning}

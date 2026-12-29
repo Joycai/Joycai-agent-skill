@@ -15,7 +15,7 @@ import {
 } from '../../../shared/documents.ts'
 import { safePath } from '../../../shared/library.ts'
 import { verify } from '../../bridge/python-cli.ts'
-import { getProjectRow } from '../media.ts'
+import { getProjectRow, verifyProjectIdentity } from '../media.ts'
 import { isInsideRoot, readJsonFile, readSafeMarkdownFile } from './io.ts'
 import {
   computeSampleCategoriesHash,
@@ -87,11 +87,12 @@ export async function scanMarkdownDir(
       if (entry.isSymbolicLink()) {
         try {
           const target = await realpath(nextAbs)
-          if (!isInsideRoot(root, target)) continue
+          const inside = isInsideRoot(root, target)
+          if (!inside) continue
           const st = await lstat(target)
           if (st.isDirectory()) {
             await walk(target, nextRel, depth + 1)
-          } else if (st.isFile() && isMarkdownPath(entry.name)) {
+          } else if (st.isFile() && isMarkdownPath(entry.name) && isMarkdownPath(inside)) {
             out.push(nextRel)
           }
         } catch {
@@ -119,6 +120,7 @@ export async function listWorkspaceDocumentsState(
   const row = getProjectRow(db, projectId)
   const root = row.root
   await verify(root)
+  await verifyProjectIdentity(root, row.project_id)
 
   const manifest = await readJsonFile(root, '.studio/project.json')
   if (!manifest) {

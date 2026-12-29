@@ -10,7 +10,11 @@ export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
     db.exec('COMMIT')
     return result
   } catch (error) {
-    db.exec('ROLLBACK')
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      // ignore if SQLite already auto-aborted the transaction
+    }
     throw error
   }
 }

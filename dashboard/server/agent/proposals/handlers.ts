@@ -56,8 +56,7 @@ export const artworkProposalHandler: ProposalHandler = {
 
 export const metadataPatchProposalHandler: ProposalHandler = {
   kind: 'metadata-patch',
-  matches: (ctx) =>
-    !(ctx.data.artwork && ctx.png) && editTargetsOf(ctx).length > 0,
+  matches: (ctx) => editTargetsOf(ctx).length > 0,
   async commit(ctx) {
     const { db, key, data, meta, scope, query } = ctx
     const editTargets = editTargetsOf(ctx)

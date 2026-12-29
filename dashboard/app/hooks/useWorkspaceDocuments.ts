@@ -60,6 +60,7 @@ export function useWorkspaceDocuments({
   const docsRequestRef = useRef(0)
   const docLoadReqRef = useRef(0)
   const activeProjectIdRef = useRef(projectId)
+  const loadedProjectIdRef = useRef<string | null>(null)
   activeProjectIdRef.current = projectId
 
   useEffect(
@@ -127,6 +128,7 @@ export function useWorkspaceDocuments({
         activeProjectIdRef.current !== targetProjectId
       )
         return
+      loadedProjectIdRef.current = targetProjectId
       const nextDocs = res.documents ?? []
       applyDocState({
         documents: nextDocs,
@@ -135,7 +137,8 @@ export function useWorkspaceDocuments({
     } catch {
       if (
         docsRequestRef.current === reqId &&
-        activeProjectIdRef.current === targetProjectId
+        activeProjectIdRef.current === targetProjectId &&
+        loadedProjectIdRef.current !== targetProjectId
       ) {
         setDocuments([])
         setDocumentCategories(buildDocumentCategoryItems([]))
@@ -151,6 +154,7 @@ export function useWorkspaceDocuments({
     expectedMtimeMs?: number,
   ): Promise<SaveDocumentResult> {
     if (snapshot && snapshot.initialized && !readOnly) {
+      const targetProjectId = projectId
       try {
         const res = await live<{
           state: {
@@ -158,11 +162,14 @@ export function useWorkspaceDocuments({
             categories: DocumentCategoryItem[]
           }
         }>('saveDocument', {
-          id: projectId,
+          id: targetProjectId,
           path: docPath,
           content,
           ...(expectedMtimeMs !== undefined && { expectedMtimeMs }),
         })
+        if (activeProjectIdRef.current !== targetProjectId) {
+          return { ok: true }
+        }
         applyDocState(res.state)
         tell('文档已保存')
         return { ok: true }
@@ -199,15 +206,17 @@ export function useWorkspaceDocuments({
     patch: { origin?: DocumentOrigin; category?: string },
   ): Promise<boolean> {
     if (snapshot && snapshot.initialized && !readOnly) {
+      const targetProjectId = projectId
       try {
         const res = await live<{
           documents: WorkspaceDocument[]
           categories: DocumentCategoryItem[]
         }>('updateDocumentMeta', {
-          id: projectId,
+          id: targetProjectId,
           path: docPath,
           ...patch,
         })
+        if (activeProjectIdRef.current !== targetProjectId) return true
         applyDocState(res)
         tell('已更新文档属性')
         return true
@@ -239,14 +248,16 @@ export function useWorkspaceDocuments({
     op: DocumentCategoryOp,
   ): Promise<boolean> {
     if (snapshot && snapshot.initialized && !readOnly) {
+      const targetProjectId = projectId
       try {
         const res = await live<{
           documents: WorkspaceDocument[]
           categories: DocumentCategoryItem[]
         }>('documentCategoryOp', {
-          id: projectId,
+          id: targetProjectId,
           op,
         })
+        if (activeProjectIdRef.current !== targetProjectId) return true
         applyDocState(res)
         tell(
           op.type === 'create'
@@ -318,8 +329,10 @@ export function useWorkspaceDocuments({
     return res.task
   }
 
-  async function selectDocument(docPath: string) {
-    if (!snapshot || snapshot.offline) return
+  async function selectDocument(
+    docPath: string,
+  ): Promise<{ content: string; mtimeMs: number } | null> {
+    if (!snapshot || snapshot.offline) return null
     const reqId = ++docLoadReqRef.current
     const targetProjectId = projectId
     setLoadingDocPath(docPath)
@@ -334,7 +347,7 @@ export function useWorkspaceDocuments({
         docLoadReqRef.current !== reqId ||
         activeProjectIdRef.current !== targetProjectId
       )
-        return
+        return null
       setDocuments((list) =>
         list.map((d) =>
           d.path === full.path
@@ -348,6 +361,7 @@ export function useWorkspaceDocuments({
             : d,
         ),
       )
+      return { content: full.content, mtimeMs: full.mtimeMs }
     } catch (e) {
       if (
         docLoadReqRef.current === reqId &&
@@ -356,6 +370,7 @@ export function useWorkspaceDocuments({
         report(e)
         throw e
       }
+      return null
     } finally {
       if (docLoadReqRef.current === reqId) {
         setLoadingDocPath((prev) => (prev === docPath ? null : prev))
