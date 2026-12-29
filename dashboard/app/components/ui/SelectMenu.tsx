@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
+import { useMenuPlacement } from './useMenuPlacement'
 
 export type SelectOption = {
   value: string
@@ -56,40 +57,21 @@ export function SelectMenu({
 }) {
   const [open, setOpen] = useState(false)
   const [focusIdx, setFocusIdx] = useState(-1)
-  const [effectivePlacement, setEffectivePlacement] = useState<'down' | 'up'>(
-    placement,
-  )
   const wrapRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
   const flatOptions = useMemo(
     () => options.flatMap((entry) => (isGroup(entry) ? entry.items : [entry])),
     [options],
   )
   const current = flatOptions.find((o) => o.value === value)
-
-  function computePlacement(): 'down' | 'up' {
-    const el = triggerRef.current
-    if (!el || typeof window === 'undefined') return placement
-    const rect = el.getBoundingClientRect()
-    const clip = el.closest<HTMLElement>(
-      '.dialog-body, dialog fieldset, dialog, .batch-panel, .conversation',
-    )
-    const clipRect = clip?.getBoundingClientRect()
-    const topBound = clipRect ? Math.max(0, clipRect.top) : 0
-    const bottomBound = clipRect
-      ? Math.min(window.innerHeight, clipRect.bottom)
-      : window.innerHeight
-    const spaceBelow = bottomBound - rect.bottom
-    const spaceAbove = rect.top - topBound
-    if (placement === 'down' && spaceBelow < 200 && spaceAbove > spaceBelow) {
-      return 'up'
-    }
-    if (placement === 'up' && spaceAbove < 180 && spaceBelow > spaceAbove) {
-      return 'down'
-    }
-    return placement
-  }
+  const menuPlacement = useMenuPlacement(open, triggerRef, {
+    preferredDirection: placement,
+    preferredAlign: align,
+    preferredMaxHeight: 280,
+    estimatedWidth: 260,
+  })
 
   useEffect(() => {
     if (disabled) setOpen(false)
@@ -156,7 +138,6 @@ export function SelectMenu({
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!open) {
-        setEffectivePlacement(computePlacement())
         setOpen(true)
         const idx = flatOptions.findIndex((o) => o.value === value && !o.disabled)
         setFocusIdx(idx >= 0 ? idx : nextEnabledIndex(-1, 1))
@@ -196,13 +177,18 @@ export function SelectMenu({
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={
+          open && focusIdx >= 0 && flatOptions[focusIdx]
+            ? `${listId}-opt-${focusIdx}`
+            : undefined
+        }
         disabled={disabled}
         onClick={() => {
           if (open) {
             setOpen(false)
             return
           }
-          setEffectivePlacement(computePlacement())
           const idx = flatOptions.findIndex((o) => o.value === value && !o.disabled)
           setFocusIdx(idx >= 0 ? idx : nextEnabledIndex(-1, 1))
           setOpen(true)
@@ -218,11 +204,12 @@ export function SelectMenu({
           ref={menuRef}
           className={
             'ui-select-menu' +
-            (align === 'left' ? ' left' : '') +
-            (effectivePlacement === 'up' ? ' up' : '')
+            (menuPlacement.align === 'left' ? ' left' : '') +
+            (menuPlacement.direction === 'up' ? ' up' : '')
           }
+          style={{ maxHeight: menuPlacement.maxHeight }}
         >
-          <div role="listbox" aria-label={ariaLabel}>
+          <div id={listId} role="listbox" aria-label={ariaLabel}>
             {options.map((entry, gi) => {
               const items = isGroup(entry) ? entry.items : [entry]
               return (
@@ -242,7 +229,9 @@ export function SelectMenu({
                     return (
                       <button
                         key={opt.value}
+                        id={`${listId}-opt-${idx}`}
                         type="button"
+                        tabIndex={-1}
                         role="option"
                         aria-selected={active}
                         disabled={opt.disabled}

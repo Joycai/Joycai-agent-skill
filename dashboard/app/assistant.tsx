@@ -104,6 +104,7 @@ export default function Assistant({
   const onTasksMutatedRef = useRef(onTasksMutated)
   onTasksMutatedRef.current = onTasksMutated
   const conversationRef = useRef<HTMLDivElement>(null)
+  const stickToBottomRef = useRef(true)
   const end = useRef<HTMLDivElement>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
 
@@ -267,7 +268,7 @@ export default function Assistant({
   }, [disclosure, open, batch])
   useEffect(() => setAuthorization(''), [permission, open, batch])
   useEffect(() => {
-    if (turns.length && conversationRef.current) {
+    if (turns.length && conversationRef.current && stickToBottomRef.current) {
       conversationRef.current.scrollTop = conversationRef.current.scrollHeight
     }
   }, [turns, previewed, open, batch])
@@ -999,6 +1000,11 @@ export default function Assistant({
         className="conversation"
         hidden={batch}
         aria-live="polite"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          stickToBottomRef.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 48
+        }}
       >
         {!turns.length ? (
           <div className="welcome">

@@ -200,7 +200,7 @@ export default function Dashboard() {
       setProvidersLoading(false)
     }
   }
-  const [assistant, setAssistant] = useState(true)
+  const [assistant, setAssistant] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [navigation, setNavigation] = useState(false)
   const [editDecision, setEditDecision] = useState('')
@@ -638,17 +638,14 @@ export default function Dashboard() {
     tell,
     report,
     onClearRepair: (removedId) => {
-      if (repairTarget?.repairId === removedId) {
-        setRepairTarget(null)
-        setRepairReport(null)
-      }
+      if (repairTarget?.repairId === removedId) clearRepairState()
     },
   })
   useEffect(() => {
     let active = true
     const v = Number(new URLSearchParams(location.search).get('v'))
     if ([1, 2, 3].includes(v)) setView(v - 1)
-    if (window.innerWidth < 1150) setAssistant(false)
+    if (window.innerWidth >= 1150) setAssistant(true)
     try {
       const savedSort = localStorage.getItem('framebase:cat-sort')
       if (
