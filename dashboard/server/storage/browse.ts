@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { defaultQuery, pageSize, type CatalogPage, type CatalogRow, type CatalogQuery } from '../../shared/catalog.ts'
+import { defaultQuery, pageSize, sampleImageUrl, type CatalogPage, type CatalogRow, type CatalogQuery } from '../../shared/catalog.ts'
 import { propose, states, type Meta } from '../../shared/library.ts'
 import {
   counts,
@@ -88,12 +88,7 @@ function page(
       prompt: offline ? undefined : prompt(id, known, sample.path),
       url:
         available && !offline
-          ? '/api/sync?' +
-            new URLSearchParams({
-              project: id,
-              sample: sample.sample_id!,
-              v: sample.content_sha256 || known,
-            })
+          ? sampleImageUrl(id, sample.sample_id!, sample.content_sha256 || known)
           : undefined,
     })),
   }

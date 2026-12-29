@@ -45,18 +45,23 @@ export type AiTaskRuntimeEntry = {
 export type RuntimeStore = {
   edits: Map<string, Promise<unknown>>
   worker?: NodeJS.Timeout
+  rebuilderCleanup?: () => void
+  httpSession?: string
   watchers: Map<string, WatchMonitor>
   prompts: Map<string, PromptCacheEntry>
   repairs: Map<string, RepairSessionEntry>
   identities: Map<string, { stamp: string; id: Promise<unknown> }>
   uploads: Map<string, UploadEntryBase>
   pendingArtwork: Map<string, PendingArtworkEntry>
+  activeRuns: Map<string, AbortController>
   aiTasks: Map<string, AiTaskRuntimeEntry>
 }
 
 const g = globalThis as typeof globalThis & {
   framebaseEdits?: Map<string, Promise<unknown>>
   framebaseWorker?: NodeJS.Timeout
+  framebaseActiveRuns?: Map<string, AbortController>
+  framebaseHttpSession?: string
   framebaseRuntime?: RuntimeStore
 }
 
@@ -68,6 +73,7 @@ export function getRuntimeStore(): RuntimeStore {
     g.framebaseRuntime = {
       edits: (g.framebaseEdits ??= new Map<string, Promise<unknown>>()),
       worker: g.framebaseWorker,
+      httpSession: g.framebaseHttpSession,
       watchers: new Map<string, WatchMonitor>(),
       prompts: new Map<string, PromptCacheEntry>(),
       repairs: new Map<string, RepairSessionEntry>(),
@@ -76,15 +82,20 @@ export function getRuntimeStore(): RuntimeStore {
         (g as { framebaseUploads?: Map<string, UploadEntryBase> })
           .framebaseUploads ?? new Map<string, UploadEntryBase>(),
       pendingArtwork: new Map<string, PendingArtworkEntry>(),
+      activeRuns: (g.framebaseActiveRuns ??= new Map<string, AbortController>()),
       aiTasks: new Map<string, AiTaskRuntimeEntry>(),
     }
   }
   return g.framebaseRuntime
 }
 
-export function setRebuilderWorker(timer: NodeJS.Timeout | undefined) {
+export function setRebuilderWorker(
+  timer: NodeJS.Timeout | undefined,
+  cleanup?: () => void,
+) {
   const store = getRuntimeStore()
   store.worker = timer
+  store.rebuilderCleanup = cleanup
   g.framebaseWorker = timer
 }
 
@@ -103,6 +114,8 @@ export function clearRuntimeStore() {
   store.uploads.clear()
   for (const entry of store.pendingArtwork.values()) clearTimeout(entry.timer)
   store.pendingArtwork.clear()
+  for (const controller of store.activeRuns.values()) controller.abort()
+  store.activeRuns.clear()
   for (const entry of store.aiTasks.values()) entry.stop.abort()
   store.aiTasks.clear()
   store.prompts.clear()
@@ -111,6 +124,13 @@ export function clearRuntimeStore() {
   store.edits.clear()
   if (store.worker) {
     clearInterval(store.worker)
-    setRebuilderWorker(undefined)
   }
+  if (store.rebuilderCleanup) {
+    try {
+      store.rebuilderCleanup()
+    } catch {
+      // ignore close errors during teardown
+    }
+  }
+  setRebuilderWorker(undefined, undefined)
 }

@@ -6,7 +6,7 @@ import type { Meta, Sample } from '../shared/library.ts'
 import { batchProposal, safeFailure } from './agent/orchestrator.ts'
 import { analyzeBatch, batchVersion } from './batch-model.ts'
 import { providerAction, resolveModel } from './providers.ts'
-import { connect } from './storage/db.ts'
+import { connect, withTransaction as transaction } from './storage/db.ts'
 import { inspectScope } from './project/media.ts'
 import { SyncError } from './core/errors.ts'
 import { toolRegistry } from './agent/tools/registry.ts'
@@ -27,17 +27,6 @@ const conflict = () =>
 import { runMigrations } from './storage/migrations.ts'
 function schema(db: DatabaseSync) {
   runMigrations(db)
-}
-function transaction<T>(db: DatabaseSync, fn: () => T): T {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const result = fn()
-    db.exec('COMMIT')
-    return result
-  } catch (e) {
-    db.exec('ROLLBACK')
-    throw e
-  }
 }
 function read(db: DatabaseSync, id: string): Job | null {
   const row = db.prepare('SELECT * FROM batch_jobs WHERE project=?').get(id)
@@ -134,7 +123,7 @@ async function recipient(db: DatabaseSync, config: Config) {
       ]),
     )
     .digest('hex')
-  return { context, route }
+  return { context, route, stamp }
 }
 
 export function recoverStaleBatchJobs(db: DatabaseSync, projectId?: string) {
@@ -249,6 +238,7 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
   }, 5000).unref()
   try {
     const store = db.prepare('INSERT INTO batch_cache VALUES(?,?,?,?,?)')
+    let cachedRecipient: Awaited<ReturnType<typeof recipient>> | undefined
     for (let n = 0; n < groups.length; n += batchSize) {
       const batch = groups.slice(n, n + batchSize)
       const signal = AbortSignal.timeout(90000)
@@ -260,8 +250,31 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
         batch.map((g) => g.sample),
         signal,
       )
-      const next = await recipient(db, job)
-      if (next.context !== context) throw conflict()
+      const currentStampRow = db
+        .prepare('SELECT stamp, verifiedAt, visionVerifiedAt, supportsVision FROM models WHERE id=?')
+        .get(job.modelId) as
+        | {
+            stamp?: string
+            verifiedAt?: number | null
+            visionVerifiedAt?: number | null
+            supportsVision?: number
+          }
+        | undefined
+      const effectiveVision =
+        currentStampRow?.visionVerifiedAt ??
+        (currentStampRow?.supportsVision ? currentStampRow?.verifiedAt : null)
+      if (
+        !cachedRecipient ||
+        !currentStampRow ||
+        currentStampRow.stamp !== cachedRecipient.stamp ||
+        currentStampRow.verifiedAt !== job.verifiedAt ||
+        effectiveVision !== job.visionVerifiedAt
+      ) {
+        const next = await recipient(db, job)
+        if (next.context !== context) throw conflict()
+        cachedRecipient = next
+      }
+      const next = cachedRecipient
       signal.throwIfAborted()
       // Serialize pause with dispatch. Do not interrupt or silently replay an
       // already billed request. Only a complete reply can advance the checkpoint.

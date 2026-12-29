@@ -23,7 +23,7 @@ import { ensureCatalog } from '../storage/catalog.ts'
 import * as queue from '../storage/rebuild.ts'
 import { mediaId, updateSampleIndex } from '../storage/sample-index.ts'
 import { checkpoint, saveUndo } from '../storage/undo.ts'
-import type { CatalogQuery } from '../../shared/catalog.ts'
+import { sampleImageUrl, type CatalogQuery } from '../../shared/catalog.ts'
 import type { CategoryOp } from '../../shared/library.ts'
 import {
   getProjectRow,
@@ -261,14 +261,16 @@ function present(
     .filter((x) => !x.archived && !x.deleted)
     .map((item) => {
       const sample = ids.get(item.path)!
-      const params = new URLSearchParams({
-        project: row.id,
-        sample: mediaId(state, sample),
-        v: sample.content_sha256 || state.fingerprint,
-      })
       return {
         ...item,
-        url: !offline && item.exists ? '/api/sync?' + params : undefined,
+        url:
+          !offline && item.exists
+            ? sampleImageUrl(
+                row.id,
+                mediaId(state, sample),
+                sample.content_sha256 || state.fingerprint,
+              )
+            : undefined,
       }
     })
   return {

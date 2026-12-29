@@ -9,6 +9,7 @@ import {
   type LocalRoute,
   type Proposal,
 } from '../../../shared/agent.ts'
+import { validateLocalRoute } from '../../agent/local/validation.ts'
 import { invokeLocal } from '../../agent/local/engines/registry.ts'
 import { mediaInstructions } from '../../agent/prompts.ts'
 import { SyncError } from '../../core/errors.ts'
@@ -150,27 +151,11 @@ export const localCliImageBackend: ImageBackend = {
       targetCategory,
       targetSubcategory,
     } = req
-    const { engine, mode } = route
-    if (
-      typeof engine !== 'string' ||
-      !Object.hasOwn(engines, engine) ||
-      route.authorized !== true ||
-      typeof route.stamp !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(route.stamp) ||
-      (mode !== 'generate' && mode !== 'edit')
-    )
-      throw new SyncError('请重新选择本机代理并确认本次授权。')
-    if (
-      route.model !== undefined &&
-      (typeof route.model !== 'string' || !localModelPattern.test(route.model))
-    )
-      throw new SyncError('本机模型名称无效。')
-    if (
-      route.effort !== undefined &&
-      (typeof route.effort !== 'string' ||
-        !engineEfforts[engine].includes(route.effort))
-    )
-      throw new SyncError('该本机代理不支持所选思考强度。')
+    const valid = validateLocalRoute(route, {
+      requireMode: true,
+      allowedModes: ['generate', 'edit'],
+    })
+    const { engine, mode } = valid
     if (mode === 'edit' && samples.length < 1)
       throw new SyncError('编辑模式至少需要一张原图。')
     if (samples.length > visionLimit)

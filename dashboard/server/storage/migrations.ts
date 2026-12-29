@@ -216,6 +216,9 @@ export function runMigrations(db: DatabaseSync) {
     | { user_version: number }
     | undefined
   const version = Number(row?.user_version ?? 0)
+  if (version >= CURRENT_SCHEMA_VERSION) {
+    return
+  }
   // Always run idempotent v1 if schema version is 0 so pre-migration DBs
   // upgrade cleanly and non-destructively in place.
   if (version < 1) {
@@ -228,12 +231,8 @@ export function runMigrations(db: DatabaseSync) {
     ensureProviderColumns(db)
     ensureBatchColumns(db)
     db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
-  } else if (version < 3) {
+  } else {
     ensureBatchColumns(db)
     db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
-  } else {
-    ensureProjectColumns(db)
-    ensureProviderColumns(db)
-    ensureBatchColumns(db)
   }
 }

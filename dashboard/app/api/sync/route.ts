@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server'
+import { AGENT_ACTIONS } from '../../../shared/agent'
 import { verifyJsonOrigin } from '../../../server/http/guard'
 import { GET as agentGet, POST as agentPost } from '../agent/route'
 import { POST as batchPost } from '../batch/route'
@@ -8,15 +9,6 @@ import { GET as uploadsGet, POST as uploadsPost } from '../uploads/route'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-const AGENT_ACTIONS = new Set([
-  'localStatus',
-  'localModels',
-  'agent',
-  'cancelRun',
-  'executePlan',
-  'approve',
-])
 
 // Backward-compatible dispatcher delegating to focused domain Route Handlers.
 export async function POST(req: NextRequest) {

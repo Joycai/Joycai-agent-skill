@@ -6,10 +6,10 @@ import {
   noStore,
   readJsonBody,
   sessionExpiredResponse,
-  streamAgentResponse,
   verifyGetOrigin,
   verifySession,
 } from '../../../server/http/guard'
+import { streamAgentResponse } from '../../../server/agent/http-stream'
 import { connect } from '../../../server/storage/db'
 import { parseQuery } from '../../../server/storage/browse'
 import {

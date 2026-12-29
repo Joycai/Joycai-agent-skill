@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { RunKey } from '../../shared/agent.ts'
 import { SyncError } from '../core/errors.ts'
+import { getRuntimeStore } from '../core/runtime-store.ts'
 import { runMigrations } from '../storage/migrations.ts'
 
 export const agentLimits = {
@@ -27,10 +28,8 @@ export const hashProposal = (v: unknown) =>
 export const isUuid = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(v)
 
-const g = globalThis as typeof globalThis & {
-  framebaseActiveRuns?: Map<string, AbortController>
-}
-export const activeRuns = (g.framebaseActiveRuns ??= new Map<string, AbortController>())
+export const activeRuns: Map<string, AbortController> =
+  getRuntimeStore().activeRuns
 
 export function ensureAgentSchema(db: DatabaseSync) {
   runMigrations(db)

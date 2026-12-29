@@ -21,6 +21,7 @@ import { inspectScope } from '../project/media.ts'
 import type { observations } from '../vision.ts'
 import type { ContextProvider } from './context.ts'
 import { executeImagePlan, localTurn, validateLocal } from './local/runner.ts'
+import { validateLocalRoute } from './local/validation.ts'
 import { probe, safeFailure, validateAttachments } from './preflight.ts'
 import { approveProposal } from './proposals/pipeline.ts'
 import {
@@ -386,14 +387,7 @@ export async function executePlan(
     key.expires !== data.expires
   )
     throw stale()
-  if (
-    !localRoute ||
-    localRoute.authorized !== true ||
-    typeof localRoute.engine !== 'string' ||
-    typeof localRoute.stamp !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(localRoute.stamp)
-  )
-    throw new SyncError('请重新选择本机代理并确认本次授权。', 400)
+  const validatedLocal = validateLocalRoute(localRoute, { requireMode: false })
   const plan = data.imagePlan
   const { scope: planSamples } = await inspectScope(
     db,
@@ -412,12 +406,8 @@ export async function executePlan(
     AbortSignal.timeout(agentLimits.localMs),
   ])
   const route: LocalRoute = {
-    engine: localRoute.engine,
-    stamp: localRoute.stamp,
+    ...validatedLocal,
     mode: plan.mode,
-    ...(localRoute.model ? { model: localRoute.model } : {}),
-    ...(localRoute.effort ? { effort: localRoute.effort } : {}),
-    authorized: true,
   }
   const { artwork, png } = await executeImagePlan(
     db,

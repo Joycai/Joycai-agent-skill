@@ -72,26 +72,7 @@ export type Turn = {
   descriptions?: string[]
 }
 
-export const toolLabels: Record<string, string> = {
-  organize: '本机代理正在整理',
-  generate: '本机代理正在生成图片',
-  edit: '本机代理正在修改图片',
-  list_samples: '查看样本',
-  get_sample: '读取样本',
-  list_categories: '查看分类',
-  search_samples: '检索样本',
-  inspect_images: '查看样本画面',
-  summarize: '统计样本',
-  select_samples: '筛选样本',
-  propose_category: '整理分类',
-  propose_subcategory: '整理二级分类',
-  propose_note: '拟定备注',
-  propose_decision: '整理采用状态',
-  propose_generate_image: '拟定生图方案',
-  propose_import_attachment: '拟定导入图片',
-  propose_replace_sample: '拟定替换图片',
-  propose_delete: '拟定删除样本',
-}
+export { toolLabels } from '../../../shared/agent'
 
 export const visualPrompts = [
   {

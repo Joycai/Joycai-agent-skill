@@ -30,6 +30,7 @@ import {
 import { safePath } from '../../../shared/library.ts'
 import { verify } from '../../bridge/python-cli.ts'
 import { SyncError } from '../../core/errors.ts'
+import { getRuntimeStore } from '../../core/runtime-store.ts'
 import { getProjectRow, readImage, verifyProjectIdentity } from '../media.ts'
 import { listWorkspaceDocumentsState } from './scanner.ts'
 import {
@@ -41,25 +42,21 @@ import {
 export const MAX_DOC_BYTES = 2 * 1024 * 1024
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
 
-const globalQueues = globalThis as typeof globalThis & {
-  framebaseDocWriteQueues?: Map<string, Promise<unknown>>
-}
-const docWriteQueues = (globalQueues.framebaseDocWriteQueues ??= new Map())
-
 export async function withDocWriteLock<T>(
   projectId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const prev = docWriteQueues.get(projectId)
+  const queues = getRuntimeStore().edits
+  const prev = queues.get(projectId)
   const run = (async () => {
     if (prev) await prev.catch(() => {})
     return fn()
   })()
-  docWriteQueues.set(projectId, run)
+  queues.set(projectId, run)
   try {
     return await run
   } finally {
-    if (docWriteQueues.get(projectId) === run) docWriteQueues.delete(projectId)
+    if (queues.get(projectId) === run) queues.delete(projectId)
   }
 }
 
