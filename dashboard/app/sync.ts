@@ -1,4 +1,4 @@
-import type { AgentEvent, AttachmentRef, RunInput } from '../shared/agent'
+import { AGENT_ACTIONS, type AttachmentRef } from '../shared/agent'
 import type { CatalogCounts, CatalogPage, CatalogQuery } from '../shared/catalog'
 import { type Meta, type Media, type Change, type Patch, validateMeta } from '../shared/library'
 
@@ -78,30 +78,32 @@ export class SyncRepairableError extends Error {
     this.folder = info.folder
   }
 }
-const AGENT_ACTIONS = new Set([
-  'localStatus',
-  'localModels',
-  'agent',
-  'cancelRun',
-  'executePlan',
-  'approve',
-  'updateReferenceIndex',
-  'listTasks',
-  'getTask',
-  'startIndexUpdate',
-  'startAgent',
-  'startImagePlan',
-  'cancelTask',
-  'dismissTask',
-  'clearFinishedTasks',
-])
-
 function endpointForAction(action: string): string {
   if (action === 'discardUpload') return '/api/uploads'
   if (action === 'batch') return '/api/batch'
   if (action === 'providers') return '/api/providers'
   if (AGENT_ACTIONS.has(action)) return '/api/agent'
   return '/api/projects'
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function libraryApi<T = any>(
+  action: string,
+  params: object = {},
+): Promise<T> {
+  const res = await fetch('/api/library', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Framebase': '1' },
+    body: JSON.stringify({ action, ...params }),
+  })
+  if (!res.ok) {
+    throw Error(
+      res.status === 409
+        ? '草稿已在其他窗口更改，请重新打开项目。'
+        : '本机数据库不可用，未保存修改。',
+    )
+  }
+  return res.json()
 }
 
 export async function live<T = Snapshot>(
@@ -155,43 +157,6 @@ export function difference(before: Meta, after: Meta): Change[] {
     if (Object.keys(patch).length) changes.push({ path: sample.path, patch })
   }
   return changes
-}
-
-export async function askAgent(
-  input: RunInput,
-  signal: AbortSignal,
-  emit: (e: AgentEvent) => void,
-) {
-  const response = await fetch('/api/agent', {
-    method: 'POST',
-    signal,
-    headers: { 'Content-Type': 'application/json', 'X-Framebase': '1' },
-    body: JSON.stringify({ action: 'agent', input }),
-  })
-  if (!response.ok || !response.body)
-    throw Error(
-      (await response.json().catch(() => null))?.message ??
-        '无法连接助手服务。',
-    )
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-  let pending = ''
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) throw Error('响应未完成，请重新发送。')
-      const events = (pending + value).split('\n\n')
-      pending = events.pop()!
-      for (const line of events) {
-        if (!line.startsWith('data: ')) continue
-        const event: AgentEvent = JSON.parse(line.slice(6))
-        if (event.type === 'error') throw Error(event.message)
-        emit(event)
-        if (event.type === 'done') return
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => {})
-  }
 }
 
 export async function uploadAttachment(

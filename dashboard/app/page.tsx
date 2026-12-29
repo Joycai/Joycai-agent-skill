@@ -63,6 +63,7 @@ import {
 import { useCatalog } from './use-catalog'
 import { defaultQuery, type CatalogQuery, type CatalogPage } from '../shared/catalog'
 import {
+  libraryApi as api,
   live,
   SyncConflict,
   SyncRepairableError,
@@ -78,6 +79,7 @@ import {
 import { useWorkspaceDocuments } from './hooks/useWorkspaceDocuments'
 import { useRecentWorkspaces } from './hooks/useRecentWorkspaces'
 import { useAiTasks } from './hooks/useAiTasks'
+import { useWorkspaceShortcuts } from './hooks/useWorkspaceShortcuts'
 import type { AiTaskRecord } from '../shared/tasks'
 import { CategoryModals } from './components/workspace/CategoryModals'
 import { SampleModals } from './components/workspace/SampleModals'
@@ -110,20 +112,6 @@ const views = [Gallery, List, Review]
 const blank: MediaMap = new Map()
 function release(media: MediaMap) {
   for (const { url } of media.values()) if (url) URL.revokeObjectURL(url)
-}
-async function api(action: string, params: object = {}) {
-  const res = await fetch('/api/library', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Framebase': '1' },
-    body: JSON.stringify({ action, ...params }),
-  })
-  if (!res.ok)
-    throw Error(
-      res.status === 409
-        ? '草稿已在其他窗口更改，请重新打开项目。'
-        : '本机数据库不可用，未保存修改。',
-    )
-  return res.json()
 }
 
 export default function Dashboard() {
@@ -575,41 +563,17 @@ export default function Dashboard() {
       active = false
     }
   }, [])
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      const el = e.target as HTMLElement
-      if (
-        el.matches('input,textarea,select') ||
-        el.isContentEditable ||
-        document.querySelector('dialog[open]')
-      )
-        return
-      if (e.key === '/') {
-        e.preventDefault()
-        if (workspaceMode === 'documents') docSearchRef.current?.focus()
-        else input.current?.focus()
-      }
-      if (
-        workspaceMode === 'samples' &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey
-      ) {
-        if (e.key === '1') changeView(0)
-        else if (e.key === '2') changeView(1)
-        else if (e.key === '3') changeView(2)
-      }
-      if (e.key === 'Escape') {
-        setNavigation(false)
-        setSelected([])
-        if (innerWidth < 1150) setAssistant(false)
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('keydown', key)
-    }
-  }, [workspaceMode])
+  useWorkspaceShortcuts({
+    workspaceMode,
+    docSearchRef,
+    sampleSearchRef: input,
+    onChangeView: changeView,
+    onEscape: () => {
+      setNavigation(false)
+      setSelected([])
+      if (innerWidth < 1150) setAssistant(false)
+    },
+  })
   useEffect(() => {
     const el = dialog.current
     if (!el) return
@@ -1723,18 +1687,7 @@ export default function Dashboard() {
               </div>
             )}
           </div>
-          <div
-            key={JSON.stringify([
-              view,
-              mount,
-              session,
-              status,
-              category,
-              subcategory,
-              search,
-              sort,
-            ])}
-          >
+          <div key={`${view}:${mount}`}>
             {catalog.loading ? (
               <div className="empty" role="status">
                 正在读取样本…

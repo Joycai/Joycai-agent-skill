@@ -13,7 +13,10 @@ import { previewUrl } from './browser-library'
 import { live, type Snapshot } from './sync'
 import type { CatalogScope } from '../shared/catalog'
 import { readTargets, useAssistantRows } from './use-assistant-rows'
-import type { ProviderState } from '../shared/providers'
+import {
+  getEffectiveVisionVerifiedAt,
+  type ProviderState,
+} from '../shared/providers'
 import { resolveProtocolEndpoint } from '../shared/model-presets'
 import type {
   AiTaskRecord,
@@ -170,9 +173,7 @@ export default function Assistant({
     provider && model
       ? resolveProtocolEndpoint(provider, model.protocol, model.model)
       : ''
-  const effectiveVision = model
-    ? (model.visionVerifiedAt ?? (model.supportsVision ? model.verifiedAt : null))
-    : null
+  const effectiveVision = getEffectiveVisionVerifiedAt(model)
   // Large selections can only run in the batch panel. Never stringify
   // thousands of paths while the user types in the conversation composer.
   const disclosure =
