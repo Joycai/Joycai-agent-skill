@@ -17,7 +17,9 @@ import {
   buildStatus,
   deleteSamples,
   lookupPrompt,
+  pinProject,
   recents,
+  removeProject,
   retryBuild,
   synchronize,
   type Action,
@@ -142,6 +144,15 @@ export async function POST(req: NextRequest) {
     }
     if (action === 'recent') {
       return setSessionCookie(jsonOk(recents(db)))
+    }
+    if (action === 'pinRecent') {
+      if (!id || typeof params.pinned !== 'boolean')
+        throw new SyncError('无效固定请求。', 400)
+      return jsonOk(pinProject(db, id, params.pinned))
+    }
+    if (action === 'removeRecent') {
+      if (!id) throw new SyncError('无效移除请求。', 400)
+      return jsonOk(await removeProject(db, id))
     }
     if (action === 'choose') {
       return jsonOk(await chooseProject(db, query))

@@ -43,6 +43,19 @@ export function observe(root: string): WatchMonitor | null {
   return m
 }
 
+export function unobserve(root: string) {
+  const monitors = getRuntimeStore().watchers
+  const m = monitors.get(root)
+  if (!m) return
+  clearTimeout(m.timer)
+  try {
+    m.handle.close()
+  } catch {
+    // ignore already-closed handles
+  }
+  monitors.delete(root)
+}
+
 export async function stamp(root: string) {
   return (
     await Promise.all(

@@ -79,8 +79,13 @@ import {
   type Snapshot,
 } from './sync'
 import { mergeBuild, useBuildStatus } from './use-build-status'
+import {
+  mergeRecents,
+  mostRecentWorkspace,
+  type RecentWorkspace,
+} from '../shared/recent'
 
-type Recent = Omit<Project, 'meta'> & { opened?: number }
+type Recent = RecentWorkspace
 type Modal =
   | 'projects'
   | 'category'
@@ -97,6 +102,7 @@ import {
   CategorySidebar,
   type CategorySortMode,
 } from './components/workspace/CategorySidebar'
+import { ProjectsModal } from './components/workspace/ProjectsModal'
 import {
   DocumentsView,
   type AiIndexTarget,
@@ -157,6 +163,7 @@ export default function Dashboard() {
   const [conflict, setConflict] = useState(false)
   const [version, setVersion] = useState(0)
   const [recent, setRecent] = useState<Recent[]>([])
+  const [recentBusyId, setRecentBusyId] = useState<string | null>(null)
   const [past, setPast] = useState<(Meta | string)[]>([])
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<Status | null>(null)
@@ -423,13 +430,11 @@ export default function Dashboard() {
     setBusy(true)
     Promise.all([api('recent'), live<Recent[]>('recent')])
       .then(async ([drafts, linked]) => {
-        const list: Recent[] = [...linked, ...drafts]
-          .sort((a, b) => (b.opened || 0) - (a.opened || 0))
-          .slice(0, 10)
+        const list = mergeRecents([...linked, ...drafts], 10)
         if (!active) return
         setRecent(list)
         void loadProviders()
-        const last = list[0] ?? example
+        const last = mostRecentWorkspace(list) ?? example
         if (last.id.startsWith('sync:')) {
           const next = await live('open', { id: last.id })
           if (active) adopt(next, true)
@@ -843,10 +848,136 @@ export default function Dashboard() {
   }
 
   function remember(p: Recent) {
-    const { id, title, folder } = p
-    setRecent((list) =>
-      [{ id, title, folder }, ...list.filter((r) => r.id !== id)].slice(0, 10),
-    )
+    const { id, title, folder, opened, pinned, pinnedAt } = p
+    setRecent((list) => {
+      const existing = list.find((r) => r.id === id)
+      return mergeRecents(
+        [
+          {
+            id,
+            title,
+            folder,
+            opened: opened ?? Date.now(),
+            pinned: pinned ?? existing?.pinned ?? false,
+            pinnedAt: pinnedAt ?? existing?.pinnedAt,
+          },
+          ...list.filter((r) => r.id !== id),
+        ],
+        10,
+      )
+    })
+  }
+  async function togglePinRecent(item: Recent) {
+    if (busy || recentBusyId) return
+    setRecentBusyId(item.id)
+    const nextPinned = !item.pinned
+    try {
+      let pinned = nextPinned
+      let pinnedAt: number | undefined
+      if (item.id.startsWith('sync:')) {
+        const res = await live<{
+          id: string
+          pinned: boolean
+          pinnedAt?: number
+        }>('pinRecent', { id: item.id, pinned: nextPinned })
+        pinned = Boolean(res.pinned)
+        pinnedAt = res.pinnedAt
+      } else {
+        const res = (await api('pin', {
+          id: item.id,
+          pinned: nextPinned,
+          ...(item.id === 'demo'
+            ? {
+                title: example.title,
+                folder: example.folder,
+                meta: example.meta,
+              }
+            : {}),
+        })) as {
+          id: string
+          pinned: boolean
+          pinnedAt?: number
+          version?: number
+        }
+        pinned = Boolean(res.pinned)
+        pinnedAt = res.pinnedAt
+        if (
+          item.id === project.id &&
+          !snapshot &&
+          typeof res.version === 'number' &&
+          version === 0
+        ) {
+          setVersion(res.version)
+        }
+      }
+      setRecent((list) => {
+        const existing = list.find((r) => r.id === item.id)
+        const updated: Recent = {
+          ...(existing ?? item),
+          id: item.id,
+          title: existing?.title ?? item.title,
+          folder: existing?.folder ?? item.folder,
+          opened: existing?.opened ?? item.opened,
+          pinned,
+          pinnedAt,
+        }
+        return mergeRecents(
+          [updated, ...list.filter((r) => r.id !== item.id)],
+          10,
+        )
+      })
+      tell(
+        pinned ? `已固定「${item.title}」` : `已取消固定「${item.title}」`,
+      )
+    } catch (e) {
+      report(e)
+    } finally {
+      setRecentBusyId(null)
+    }
+  }
+  async function removeRecent(item: Recent) {
+    if (busy || recentBusyId || item.id === 'demo') return
+    const isSync = item.id.startsWith('sync:')
+    const ok = await confirm({
+      title: '移除最近打开记录',
+      message: isSync
+        ? `仅从列表和本地缓存中移除「${item.title}」，不会删除磁盘目录 ${item.folder} 中的任何文件。后续可随时重新连接。`
+        : `移除离线草稿「${item.title}」的本地记录（不会删除磁盘上的原始文件夹，但未导出的离线标注将被清除）。`,
+      confirmLabel: '移除记录',
+      danger: true,
+    })
+    if (!ok) return
+    setRecentBusyId(item.id)
+    let remaining: Recent[] = []
+    try {
+      if (isSync) {
+        await live('removeRecent', { id: item.id })
+      } else {
+        await api('remove', { id: item.id })
+      }
+      setRecent((list) => {
+        remaining = list.filter((r) => r.id !== item.id)
+        return remaining
+      })
+      if (repairTarget?.repairId === item.id) {
+        setRepairTarget(null)
+        setRepairReport(null)
+      }
+    } catch (e) {
+      setRecentBusyId(null)
+      report(e)
+      return
+    }
+    setRecentBusyId(null)
+    if (item.id === project.id) {
+      const nextTarget =
+        mostRecentWorkspace(recent.filter((r) => r.id !== item.id)) ?? example
+      const switched = await open(nextTarget)
+      if (!switched && nextTarget.id !== 'demo') {
+        await open(example)
+      }
+    }
+    tell(`已移除记录「${item.title}」（本地文件未删除）`)
   }
   function adopt(next: Snapshot, switching = false) {
     const { id, title, folder, meta } = next
@@ -926,8 +1057,8 @@ export default function Dashboard() {
   async function loadLive(
     action: 'choose' | 'initialize' | 'refresh' | 'open' | 'audit',
     id = project.id,
-  ) {
-    if (busy) return
+  ): Promise<boolean> {
+    if (busy) return false
     setBusy(true)
     try {
       const next = await live(action, { id, known: snapshot?.fingerprint })
@@ -944,6 +1075,7 @@ export default function Dashboard() {
               ? '已读取项目，静态页将在后台更新'
               : '已重新载入项目',
         )
+      return true
     } catch (e) {
       if (e instanceof SyncConflict) setConflict(true)
       if (e instanceof SyncRepairableError) {
@@ -957,6 +1089,7 @@ export default function Dashboard() {
         setModal('projects')
       }
       report(e)
+      return false
     } finally {
       setBusy(false)
     }
@@ -1042,8 +1175,8 @@ export default function Dashboard() {
     conflict,
     syncError,
   ])
-  async function open(info?: Recent, files?: File[]) {
-    if (busy) return
+  async function open(info?: Recent, files?: File[]): Promise<boolean> {
+    if (busy) return false
     if (info?.id.startsWith('sync:') && !files) return loadLive('open', info.id)
     setBusy(true)
     let nextMedia = blank
@@ -1099,7 +1232,7 @@ export default function Dashboard() {
             }))
           ) {
             release(nextMedia)
-            return
+            return false
           }
           const seen = new Set(old.samples.map((s) => s.path))
           next.meta = {
@@ -1136,10 +1269,12 @@ export default function Dashboard() {
       setModal(null)
       setSession((x) => x + 1)
       setSort('default')
+      return true
     } catch (e) {
       release(nextMedia)
       for (const url of nextDocImages.values()) URL.revokeObjectURL(url)
       report(e)
+      return false
     } finally {
       setBusy(false)
     }
@@ -1543,10 +1678,10 @@ export default function Dashboard() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
     setModal(null)
   }
-  const workspaces = [
-    ...recent,
-    ...(recent.some((r) => r.id === 'demo') ? [] : [example]),
-  ]
+  const workspaces = mergeRecents(
+    [...recent, ...(recent.some((r) => r.id === 'demo') ? [] : [example])],
+    11,
+  )
   const one = detail?.samples[0]
   const info = detail?.inventory[0]
   const canvasToast = (
@@ -1609,6 +1744,7 @@ export default function Dashboard() {
         busy={busy}
         workspaces={workspaces}
         currentProjectId={project.id}
+        recentBusyId={recentBusyId}
         categorySort={categorySort}
         onChangeCategorySort={handleChangeCategorySort}
         onReorderCategories={(order) =>
@@ -1668,7 +1804,9 @@ export default function Dashboard() {
           setModal('delete-subcategory')
         }}
         onOpenProjects={() => setModal('projects')}
-        onOpenRecent={(r) => open(r)}
+        onOpenRecent={(r) => void open(r)}
+        onTogglePinRecent={(r) => void togglePinRecent(r)}
+        onRemoveRecent={(r) => void removeRecent(r)}
       />
       <main>
         <WorkspaceHeader
@@ -1991,6 +2129,7 @@ export default function Dashboard() {
       {confirmSheet}
       <dialog
         ref={dialog}
+        className={modal === 'projects' ? 'projects-dialog' : undefined}
         aria-labelledby={modal ? dialogTitleId : undefined}
         onCancel={(e) => {
           if (busy) {
@@ -2039,149 +2178,30 @@ export default function Dashboard() {
               </button>
             </div>
             {modal === 'projects' && (
-              <>
-                <p>
-                  选择包含 .studio/project.json
-                  的本机目录。连接后直接同步分类、采用状态和备注，并在后台更新静态页。旧项目可先只读预览。
-                </p>
-                {repairTarget && (
-                  <div className="repair-card">
-                    <strong>
-                      项目校验失败
-                      {repairTarget.folder ? `：${repairTarget.folder}` : ''}
-                    </strong>
-                    <p className="repair-error">{repairTarget.error}</p>
-                    {!repairReport && (
-                      <div className="repair-actions">
-                        <button
-                          className="btn primary"
-                          disabled={busy}
-                          onClick={() => void diagnoseRepair()}
-                        >
-                          诊断并查看修复方案
-                        </button>
-                        <button
-                          className="btn"
-                          disabled={busy}
-                          onClick={() => {
-                            setRepairTarget(null)
-                            setRepairReport(null)
-                          }}
-                        >
-                          取消
-                        </button>
-                      </div>
-                    )}
-                    {repairReport && (
-                      <>
-                        {repairReport.actions.length > 0 && (
-                          <>
-                            <small className="repair-heading">
-                              将执行以下修复（修改前自动备份到 .studio/backups/）：
-                            </small>
-                            <ul className="repair-list">
-                              {repairReport.actions.map((act, i) => (
-                                <li key={`${act.code}-${act.file}-${i}`}>
-                                  <strong>{act.summary}</strong>
-                                  <span>
-                                    {act.file} · {act.detail}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          </>
-                        )}
-                        {repairReport.unfixable.length > 0 && (
-                          <div className="repair-unfixable">
-                            <small className="repair-heading">
-                              以下问题需要手工处理：
-                            </small>
-                            <ul className="repair-list">
-                              {repairReport.unfixable.map((issue, i) => (
-                                <li key={`${issue.file}-${i}`}>
-                                  <strong>{issue.file}</strong>
-                                  <span>{issue.message}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                        {repairReport.valid &&
-                          repairReport.actions.length === 0 && (
-                            <p className="repair-error">
-                              未发现结构异常，请尝试重新连接该目录。
-                            </p>
-                          )}
-                        <div className="repair-actions">
-                          {repairReport.can_apply &&
-                            repairReport.actions.length > 0 && (
-                              <button
-                                className="btn primary"
-                                disabled={busy}
-                                onClick={() => void applyRepair()}
-                              >
-                                备份并应用修复
-                              </button>
-                            )}
-                          <button
-                            className="btn"
-                            disabled={busy}
-                            onClick={() => {
-                              setRepairTarget(null)
-                              setRepairReport(null)
-                            }}
-                          >
-                            取消
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
-                <button
-                  className="btn primary wide"
-                  disabled={busy}
-                  onClick={() => loadLive('choose')}
-                >
-                  <FolderOpen />
-                  连接本机项目
-                </button>
-                <button
-                  className="btn wide"
-                  disabled={busy}
-                  onClick={() => {
-                    reconnect.current = false
-                    picker.current?.click()
-                  }}
-                >
-                  导入离线草稿（仅存本机）
-                </button>
-                <h3>最近打开</h3>
-                {workspaces.map((r) => (
-                  <button
-                    className="workspace"
-                    key={r.id}
-                    disabled={busy}
-                    onClick={() =>
-                      r.id === project.id ? setModal(null) : open(r)
-                    }
-                  >
-                    <Folder />
-                    <span>
-                      {r.title}
-                      <small>
-                        {r.id.startsWith('sync:')
-                          ? '同步 · '
-                          : r.id === 'demo'
-                            ? ''
-                            : '草稿 · '}
-                        {r.folder}
-                      </small>
-                    </span>
-                    {r.id === project.id && <Check />}
-                  </button>
-                ))}
-              </>
+              <ProjectsModal
+                workspaces={workspaces}
+                currentProjectId={project.id}
+                busy={busy}
+                recentBusyId={recentBusyId}
+                repairTarget={repairTarget}
+                repairReport={repairReport}
+                onChooseLocal={() => void loadLive('choose')}
+                onImportDraft={() => {
+                  reconnect.current = false
+                  picker.current?.click()
+                }}
+                onOpenWorkspace={(r) =>
+                  r.id === project.id ? setModal(null) : void open(r)
+                }
+                onTogglePin={(r) => void togglePinRecent(r)}
+                onRemove={(r) => void removeRecent(r)}
+                onDiagnoseRepair={() => void diagnoseRepair()}
+                onApplyRepair={() => void applyRepair()}
+                onClearRepair={() => {
+                  setRepairTarget(null)
+                  setRepairReport(null)
+                }}
+              />
             )}
             {modal === 'category' && (
               <form
