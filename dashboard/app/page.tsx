@@ -17,8 +17,33 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { Meta, Project, MediaMap, Sample, Status, Change, CategoryOp, Patch, applyChanges, addSubcategory, renameCategory, deleteCategory, renameSubcategory, deleteSubcategory, labels, states, uncategorized, validateMeta } from '../shared/library'
-import { demo, readFolder } from './browser-library'
+import {
+  Meta,
+  Project,
+  MediaMap,
+  Sample,
+  Status,
+  Change,
+  CategoryOp,
+  Patch,
+  applyChanges,
+  addSubcategory,
+  renameCategory,
+  deleteCategory,
+  renameSubcategory,
+  deleteSubcategory,
+  reorderCategories,
+  reorderSubcategories,
+  labels,
+  states,
+  uncategorized,
+  validateMeta,
+} from '../shared/library'
+import {
+  resolveDocumentRelativePath,
+  type WorkspaceDocument,
+} from '../shared/documents'
+import { demo, demoDocuments, readFolder } from './browser-library'
 import { Art, AssetCode, Dot, ViewProps } from './shared'
 import Gallery from './gallery'
 import List from './list'
@@ -60,7 +85,11 @@ type Modal =
   | 'export'
   | 'delete'
   | null
-import { CategorySidebar } from './components/workspace/CategorySidebar'
+import {
+  CategorySidebar,
+  type CategorySortMode,
+} from './components/workspace/CategorySidebar'
+import { DocumentsView } from './components/documents/DocumentsView'
 import { ProjectWarnings } from './components/workspace/ProjectWarnings'
 import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
 const example = demo()
@@ -87,6 +116,24 @@ async function api(action: string, params: object = {}) {
 export default function Dashboard() {
   const [project, setProject] = useState<Project>(example)
   const [draftMedia, setMedia] = useState<MediaMap>(blank)
+  const [workspaceMode, setWorkspaceMode] = useState<'samples' | 'documents'>(
+    'samples',
+  )
+  const [categorySort, setCategorySort] = useState<CategorySortMode>('custom')
+  const [documents, setDocuments] = useState<WorkspaceDocument[]>(() =>
+    demoDocuments(),
+  )
+  const [documentsLoading, setDocumentsLoading] = useState(false)
+  const [selectedDocPath, setSelectedDocPath] = useState<string | null>(null)
+  const [loadingDocPath, setLoadingDocPath] = useState<string | null>(null)
+  const [docImageUrls, setDocImageUrls] = useState<Map<string, string>>(
+    () => new Map(),
+  )
+  const docsRequestRef = useRef(0)
+  const docLoadReqRef = useRef(0)
+  const activeProjectIdRef = useRef(project.id)
+  activeProjectIdRef.current = project.id
+  const docSearchRef = useRef<HTMLInputElement>(null)
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const { failed, retry, retrying } = useBuildStatus(snapshot, setSnapshot)
   const [syncError, setSyncError] = useState('')
@@ -309,13 +356,15 @@ export default function Dashboard() {
     .filter(Boolean)
     .join('\n')
   const heading =
-    [
-      category === null ? '' : category || uncategorized,
-      category && subcategory ? subcategory : '',
-      status ? labels[status] : '',
-    ]
-      .filter(Boolean)
-      .join(' · ') || '全部样本'
+    workspaceMode === 'documents'
+      ? '设定资料'
+      : [
+          category === null ? '' : category || uncategorized,
+          category && subcategory ? subcategory : '',
+          status ? labels[status] : '',
+        ]
+          .filter(Boolean)
+          .join(' · ') || '全部样本'
   const Current = views[view]
   const changeView = (i: number) => {
     const url = new URL(location.href)
@@ -325,6 +374,7 @@ export default function Dashboard() {
     remount((v) => v + 1)
   }
   function reset() {
+    setWorkspaceMode('samples')
     setSelected([])
     setSearch('')
     setCategory(null)
@@ -340,6 +390,18 @@ export default function Dashboard() {
     const v = Number(new URLSearchParams(location.search).get('v'))
     if ([1, 2, 3].includes(v)) setView(v - 1)
     if (window.innerWidth < 1150) setAssistant(false)
+    try {
+      const savedSort = localStorage.getItem('framebase:cat-sort')
+      if (
+        savedSort === 'custom' ||
+        savedSort === 'name' ||
+        savedSort === 'count'
+      ) {
+        setCategorySort(savedSort)
+      }
+    } catch {
+      // ignore storage errors
+    }
     picker.current?.setAttribute('webkitdirectory', '')
     setBusy(true)
     Promise.all([api('recent'), live<Recent[]>('recent')])
@@ -366,6 +428,11 @@ export default function Dashboard() {
       .finally(() => {
         if (active) setBusy(false)
       })
+    return () => {
+      active = false
+    }
+  }, [])
+  useEffect(() => {
     function key(e: KeyboardEvent) {
       const el = e.target as HTMLElement
       if (
@@ -376,9 +443,15 @@ export default function Dashboard() {
         return
       if (e.key === '/') {
         e.preventDefault()
-        input.current?.focus()
+        if (workspaceMode === 'documents') docSearchRef.current?.focus()
+        else input.current?.focus()
       }
-      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (
+        workspaceMode === 'samples' &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
         if (e.key === '1') changeView(0)
         else if (e.key === '2') changeView(1)
         else if (e.key === '3') changeView(2)
@@ -391,10 +464,9 @@ export default function Dashboard() {
     }
     window.addEventListener('keydown', key)
     return () => {
-      active = false
       window.removeEventListener('keydown', key)
     }
-  }, [])
+  }, [workspaceMode])
   useEffect(() => {
     const el = dialog.current
     if (!el) return
@@ -432,6 +504,113 @@ export default function Dashboard() {
     return () => clearTimeout(timer)
   }, [message])
   useEffect(() => () => release(draftMedia), [draftMedia])
+  useEffect(
+    () => () => {
+      for (const url of docImageUrls.values()) URL.revokeObjectURL(url)
+    },
+    [docImageUrls],
+  )
+
+  function handleChangeCategorySort(next: CategorySortMode) {
+    setCategorySort(next)
+    try {
+      localStorage.setItem('framebase:cat-sort', next)
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  async function refreshDocuments(projectId: string) {
+    const reqId = ++docsRequestRef.current
+    setDocumentsLoading(true)
+    try {
+      const res = await live<{ documents: WorkspaceDocument[] }>('documents', {
+        id: projectId,
+      })
+      if (
+        docsRequestRef.current !== reqId ||
+        activeProjectIdRef.current !== projectId
+      )
+        return
+      const nextDocs = res.documents ?? []
+      setDocuments(nextDocs)
+      setSelectedDocPath((prev) =>
+        prev && nextDocs.some((d) => d.path === prev)
+          ? prev
+          : (nextDocs[0]?.path ?? null),
+      )
+    } catch {
+      if (
+        docsRequestRef.current === reqId &&
+        activeProjectIdRef.current === projectId
+      ) {
+        setDocuments([])
+      }
+    } finally {
+      if (docsRequestRef.current === reqId) setDocumentsLoading(false)
+    }
+  }
+
+  async function loadFullDocument(docPath: string) {
+    if (!snapshot || snapshot.offline) return
+    const reqId = ++docLoadReqRef.current
+    const targetProjectId = project.id
+    setLoadingDocPath(docPath)
+    try {
+      const full = await live<{
+        path: string
+        content: string
+        bytes: number
+        mtimeMs: number
+      }>('document', { id: targetProjectId, path: docPath })
+      if (
+        docLoadReqRef.current !== reqId ||
+        activeProjectIdRef.current !== targetProjectId
+      )
+        return
+      setDocuments((list) =>
+        list.map((d) =>
+          d.path === full.path
+            ? {
+                ...d,
+                content: full.content,
+                bytes: full.bytes,
+                mtimeMs: full.mtimeMs,
+                truncated: false,
+              }
+            : d,
+        ),
+      )
+    } catch (e) {
+      if (
+        docLoadReqRef.current === reqId &&
+        activeProjectIdRef.current === targetProjectId
+      ) {
+        report(e)
+        throw e
+      }
+    } finally {
+      if (docLoadReqRef.current === reqId) {
+        setLoadingDocPath((prev) => (prev === docPath ? null : prev))
+      }
+    }
+  }
+
+  function resolveDocImageUrl(docPath: string, href: string): string | null {
+    const resolved = resolveDocumentRelativePath(docPath, href)
+    if (!resolved) return null
+    if (snapshot) {
+      return (
+        '/api/projects?' +
+        new URLSearchParams({
+          project: project.id,
+          docImage: resolved,
+          v: snapshot.fingerprint,
+        })
+      )
+    }
+    return docImageUrls.get(resolved) ?? draftMedia.get(resolved)?.url ?? null
+  }
 
   function remember(p: Recent) {
     const { id, title, folder } = p
@@ -444,16 +623,36 @@ export default function Dashboard() {
     setSnapshot(next)
     setProject({ id, title, folder, meta })
     setMedia(blank)
+    setDocImageUrls(new Map())
     setSyncError('')
     setConflict(false)
     setSelected([])
     if (switching) {
+      docLoadReqRef.current++
+      setLoadingDocPath(null)
+      if (next.offline) {
+        docsRequestRef.current++
+        setDocumentsLoading(false)
+        setDocuments([])
+        setSelectedDocPath(null)
+      } else {
+        void refreshDocuments(id)
+      }
       reset()
       setSort('default')
       setModal(null)
       setRepairTarget(null)
       setRepairReport(null)
       remember(next)
+    } else if (next.offline) {
+      docsRequestRef.current++
+      docLoadReqRef.current++
+      setDocumentsLoading(false)
+      setLoadingDocPath(null)
+      setDocuments([])
+      setSelectedDocPath(null)
+    } else if (workspaceMode === 'documents') {
+      void refreshDocuments(id)
     }
     if (category && !meta.categories.includes(category)) {
       setCategory(null)
@@ -616,12 +815,17 @@ export default function Dashboard() {
     if (info?.id.startsWith('sync:') && !files) return loadLive('open', info.id)
     setBusy(true)
     let nextMedia = blank
+    let nextDocs: WorkspaceDocument[] =
+      !files && (!info || info.id === 'demo') ? demoDocuments() : []
+    let nextDocImages = new Map<string, string>()
     try {
       let next = example
       if (files) {
         const loaded = await readFolder(files)
         next = loaded.project
         nextMedia = loaded.media
+        nextDocs = loaded.documents
+        nextDocImages = loaded.docImages
         // Reconnect only when the user explicitly chose a saved directory entry.
         if (info) {
           const prior = await api('load', { id: info.id })
@@ -675,11 +879,18 @@ export default function Dashboard() {
         version: saved?.version ?? 0,
       })
       setVersion(result.version)
+      docsRequestRef.current++
+      docLoadReqRef.current++
+      setDocumentsLoading(false)
+      setLoadingDocPath(null)
       setSnapshot(null)
       setSyncError('')
       setConflict(false)
       setProject(next)
       setMedia(nextMedia)
+      setDocuments(nextDocs)
+      setDocImageUrls(nextDocImages)
+      setSelectedDocPath(nextDocs[0]?.path ?? null)
       remember(next)
       setPast([])
       reset()
@@ -688,6 +899,7 @@ export default function Dashboard() {
       setSort('default')
     } catch (e) {
       release(nextMedia)
+      for (const url of nextDocImages.values()) URL.revokeObjectURL(url)
       report(e)
     } finally {
       setBusy(false)
@@ -866,7 +1078,11 @@ export default function Dashboard() {
             ? '已删除分类'
             : op.type === 'rename_sub'
               ? '已重命名二级分类'
-              : '已删除二级分类'
+              : op.type === 'delete_sub'
+                ? '已删除二级分类'
+                : op.type === 'reorder'
+                  ? '已更新分类顺序'
+                  : '已更新二级分类顺序'
       if (snapshot) {
         const known = snapshot.fingerprint
         const saved = await live('apply', {
@@ -917,7 +1133,11 @@ export default function Dashboard() {
               ? deleteCategory(meta, op.name)
               : op.type === 'rename_sub'
                 ? renameSubcategory(meta, op.category, op.from, op.to)
-                : deleteSubcategory(meta, op.category, op.name)
+                : op.type === 'delete_sub'
+                  ? deleteSubcategory(meta, op.category, op.name)
+                  : op.type === 'reorder'
+                    ? reorderCategories(meta, op.order)
+                    : reorderSubcategories(meta, op.category, op.order)
         const result = await api('save', { ...project, meta: next, version })
         setVersion(result.version)
         remember(project)
@@ -1135,6 +1355,8 @@ export default function Dashboard() {
         aria-label="收起导航"
       />
       <CategorySidebar
+        workspaceMode={workspaceMode}
+        documentCount={documents.length}
         projectTitle={project.title}
         status={status}
         category={category}
@@ -1145,21 +1367,41 @@ export default function Dashboard() {
         byCategory={byCategory}
         bySubcategory={bySubcategory}
         readOnly={readOnly}
+        busy={busy}
         workspaces={workspaces}
         currentProjectId={project.id}
+        categorySort={categorySort}
+        onChangeCategorySort={handleChangeCategorySort}
+        onReorderCategories={(order) =>
+          void mutateCategory({ type: 'reorder', order })
+        }
+        onReorderSubcategories={(cat, order) =>
+          void mutateCategory({ type: 'reorder_sub', category: cat, order })
+        }
+        onSelectDocuments={() => {
+          setSelected([])
+          setNavigation(false)
+          setWorkspaceMode('documents')
+          if (snapshot && !snapshot.offline) {
+            void refreshDocuments(snapshot.id)
+          }
+        }}
         onReset={reset}
         onSelectStatus={(next) => {
+          setWorkspaceMode('samples')
           setSelected([])
           setNavigation(false)
           setStatus(next)
         }}
         onSelectCategory={(next) => {
+          setWorkspaceMode('samples')
           setSelected([])
           setNavigation(false)
           setCategory(next)
           setSubcategory(null)
         }}
         onSelectSubcategory={(cat, sub) => {
+          setWorkspaceMode('samples')
           setSelected([])
           setNavigation(false)
           setCategory(cat)
@@ -1191,11 +1433,14 @@ export default function Dashboard() {
       />
       <main>
         <WorkspaceHeader
+          workspaceMode={workspaceMode}
           sidebarOpen={sidebarOpen}
           onToggleSidebar={() => setSidebarOpen((v) => !v)}
           onToggleNavigation={() => setNavigation(!navigation)}
           heading={heading}
-          itemCount={items.length}
+          itemCount={
+            workspaceMode === 'documents' ? documents.length : items.length
+          }
           view={view}
           onChangeView={changeView}
           syncTitle={syncTitle}
@@ -1214,7 +1459,23 @@ export default function Dashboard() {
           onToggleAssistant={() => setAssistant(!assistant)}
         />
         <div className="content" ref={contentRef}>
-          <div className="tools">
+          {workspaceMode === 'documents' ? (
+            <DocumentsView
+              projectKey={project.id}
+              documents={documents}
+              loading={documentsLoading}
+              selectedPath={selectedDocPath}
+              onSelectPath={setSelectedDocPath}
+              canLoadFullContent={!!snapshot && !snapshot.offline}
+              onLoadFullContent={loadFullDocument}
+              loadingContentPath={loadingDocPath}
+              resolveImageUrl={resolveDocImageUrl}
+              searchInputRef={docSearchRef}
+              onNotify={tell}
+            />
+          ) : (
+            <>
+              <div className="tools">
             <div className="actions filters">
               <SearchField
                 className="search"
@@ -1374,13 +1635,18 @@ export default function Dashboard() {
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
         {/* Floating Multi-Select Action Island (zero layout shift) */}
         <div
-          className={'selection-island' + (selected.length ? ' visible' : '')}
+          className={
+            'selection-island' +
+            (workspaceMode === 'samples' && selected.length ? ' visible' : '')
+          }
           role="toolbar"
           aria-label="批量操作"
-          aria-hidden={!selected.length}
+          aria-hidden={workspaceMode !== 'samples' || !selected.length}
         >
           <b>已选 {selected.length} 张</b>
           <span className="island-div" aria-hidden="true" />

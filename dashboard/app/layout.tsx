@@ -1,6 +1,7 @@
 import './styles/tokens.css'
 import './styles/ui.css'
 import './style.css'
+import './documents.css'
 import { THEME_INIT_SCRIPT } from './theme'
 
 export const metadata = {

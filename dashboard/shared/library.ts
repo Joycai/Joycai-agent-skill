@@ -159,6 +159,8 @@ export type CategoryOp =
   | { type: 'delete'; name: string }
   | { type: 'rename_sub'; category: string; from: string; to: string }
   | { type: 'delete_sub'; category: string; name: string }
+  | { type: 'reorder'; order: string[] }
+  | { type: 'reorder_sub'; category: string; order: string[] }
 export type Patch = Partial<
   Pick<Sample, 'category' | 'subcategory' | 'note' | 'decision'>
 >
@@ -347,6 +349,46 @@ export function deleteSubcategory(
         ? { ...s, subcategory: '' }
         : s,
     ),
+  })
+}
+
+export function reorderCategories(meta: Meta, order: string[]): Meta {
+  if (
+    !Array.isArray(order) ||
+    order.length !== meta.categories.length ||
+    new Set(order).size !== order.length ||
+    !order.every((c) => typeof c === 'string' && meta.categories.includes(c))
+  )
+    throw Error('分类排序列表无效')
+  if (order.every((c, i) => c === meta.categories[i])) return meta
+  return validateMeta({
+    ...meta,
+    revision: meta.revision + 1,
+    categories: [...order],
+  })
+}
+
+export function reorderSubcategories(
+  meta: Meta,
+  category: string,
+  order: string[],
+): Meta {
+  const list = meta.subcategories?.[category] ?? []
+  if (
+    !meta.categories.includes(category) ||
+    !Array.isArray(order) ||
+    order.length !== list.length ||
+    new Set(order).size !== order.length ||
+    !order.every((s) => typeof s === 'string' && list.includes(s))
+  )
+    throw Error('二级分类排序列表无效')
+  if (order.every((s, i) => s === list[i])) return meta
+  const subcategories = cloneSubcategories(meta.subcategories)
+  subcategories[category] = [...order]
+  return validateMeta({
+    ...meta,
+    revision: meta.revision + 1,
+    subcategories,
   })
 }
 

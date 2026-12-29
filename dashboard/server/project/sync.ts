@@ -414,11 +414,24 @@ export async function synchronize(
             op.type === 'delete_sub' &&
             typeof op.category === 'string' &&
             typeof op.name === 'string'
+          const validReorder =
+            op &&
+            op.type === 'reorder' &&
+            Array.isArray(op.order) &&
+            op.order.every((item) => typeof item === 'string')
+          const validReorderSub =
+            op &&
+            op.type === 'reorder_sub' &&
+            typeof op.category === 'string' &&
+            Array.isArray(op.order) &&
+            op.order.every((item) => typeof item === 'string')
           if (
             (!validRename &&
               !validDelete &&
               !validRenameSub &&
-              !validDeleteSub) ||
+              !validDeleteSub &&
+              !validReorder &&
+              !validReorderSub) ||
             mutation.changes.length > 0
           )
             throw new SyncError('无效的分类操作命令。', 400)

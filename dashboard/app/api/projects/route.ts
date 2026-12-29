@@ -29,6 +29,11 @@ import {
   repairProject,
 } from '../../../server/project/repair'
 import { imageFile } from '../../../server/project/media'
+import {
+  listWorkspaceDocuments,
+  readWorkspaceDocument,
+  readWorkspaceDocumentImage,
+} from '../../../server/project/documents'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -50,6 +55,15 @@ export async function POST(req: NextRequest) {
       return jsonOk(
         action === 'buildStatus' ? buildStatus(db, id) : retryBuild(db, id),
       )
+    }
+    if (action === 'documents') {
+      if (!id) throw new SyncError('无效项目。', 400)
+      return jsonOk({ documents: await listWorkspaceDocuments(db, id) })
+    }
+    if (action === 'document') {
+      if (!id || typeof params.path !== 'string')
+        throw new SyncError('无效文档请求。', 400)
+      return jsonOk(await readWorkspaceDocument(db, id, params.path))
     }
     if (
       ['page', 'refs', 'rows', 'scope', 'propose', 'warnings', 'export'].includes(
@@ -165,6 +179,20 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams
   const db = connect()
   try {
+    if (q.has('docImage')) {
+      const { data, type } = await readWorkspaceDocumentImage(
+        db,
+        q.get('project') || '',
+        q.get('docImage') || '',
+      )
+      return new Response(new Uint8Array(data), {
+        headers: {
+          ...noStore,
+          'Content-Type': type,
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+        },
+      })
+    }
     const { data, type } = await imageFile(
       db,
       q.get('project') || '',
