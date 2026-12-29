@@ -44,12 +44,15 @@ export function ensureSampleIndex(db: DatabaseSync) {
     )
     return additions.filter(([name]) => !columns.has(name))
   }
+  let migrated = false
   if (missing().length) {
     db.exec('BEGIN IMMEDIATE')
     try {
       // Another connection may have migrated the table while we were waiting.
-      for (const [name, definition] of missing())
+      const pending = missing()
+      for (const [name, definition] of pending)
         db.exec(`ALTER TABLE samples ADD COLUMN ${name} ${definition}`)
+      migrated = pending.length > 0
       db.exec('COMMIT')
     } catch (error) {
       db.exec('ROLLBACK')
@@ -72,6 +75,9 @@ export function ensureSampleIndex(db: DatabaseSync) {
   CREATE TABLE IF NOT EXISTS sample_catalog_ready(
     project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE
   );`)
+  if (migrated) {
+    db.exec('DELETE FROM sample_catalog_ready')
+  }
   const hasCode = () =>
     db
       .prepare(

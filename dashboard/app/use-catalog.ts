@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
-import { defaultQuery, pageSize, type CatalogPage, type CatalogQuery } from '../shared/catalog'
+import {
+  defaultQuery,
+  pageSize,
+  pickCatalogQuery,
+  sameCatalogQuery,
+  type CatalogPage,
+  type CatalogQuery,
+} from '../shared/catalog'
 import type { MediaMap, Sample } from '../shared/library'
 import { live, type Snapshot } from './sync'
 
@@ -36,15 +43,18 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
   const id = snapshot?.id
   const known = snapshot?.fingerprint
   const offline = !!snapshot?.offline
-  const { search, category, decision, sort } = query
+  const { search, category, subcategory, decision, sort } = query
   const original = snapshot?.query ?? defaultQuery
-  const seed =
-    original.search === search &&
-    original.category === category &&
-    original.decision === decision &&
-    original.sort === sort
-      ? snapshot?.page
-      : undefined
+  const normalizedQuery = pickCatalogQuery({
+    search,
+    category,
+    subcategory,
+    decision,
+    sort,
+  })
+  const seed = sameCatalogQuery(original, normalizedQuery)
+    ? snapshot?.page
+    : undefined
   // Publishing the static file updates build status without invalidating
   // this identity or the in-flight page requests.
   const source = useMemo(
@@ -52,12 +62,18 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
       params: {
         id,
         known,
-        query: { search, category, decision, sort },
+        query: pickCatalogQuery({
+          search,
+          category,
+          subcategory,
+          decision,
+          sort,
+        }),
         offline,
       },
       initial: new Map<number, CatalogPage>(seed ? [[seed.offset, seed]] : []),
     }),
-    [id, known, search, category, decision, sort, offline, seed],
+    [id, known, search, category, subcategory, decision, sort, offline, seed],
   )
   const [viewport, setViewport] = useState<{
     source: typeof source
