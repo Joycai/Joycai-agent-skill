@@ -19,7 +19,7 @@ import { resolveImageBackend } from '../../media/backends/registry.ts'
 import { getUpload } from '../../uploads.ts'
 import { prepareVisionImages, thumbnailBuffer } from '../../vision-images.ts'
 import { organizeInstructions } from '../prompts.ts'
-import type { ContextProvider } from '../context.ts'
+import { collectContext, type ContextProvider } from '../context.ts'
 import {
   createToolRegistry,
   type ToolContext,
@@ -191,6 +191,14 @@ export async function localTurn(
   if (extensions?.toolSources?.length) {
     await registry.applySources(extensions.toolSources)
   }
+  const extraContext = extensions?.contextProviders?.length
+    ? await collectContext(extensions.contextProviders, {
+        projectId: id,
+        meta: context?.meta,
+        scope,
+        mode: 'local',
+      })
+    : []
   if (mode === 'organize') {
     const categoriesTree = JSON.parse(registry.execute('list_categories', '{}'))
     const samplesList = JSON.parse(registry.execute('list_samples', '{}'))
@@ -295,6 +303,9 @@ export async function localTurn(
         }
 
         const visualHints: string[] = []
+        if (extraContext.length) {
+          for (const frag of extraContext) visualHints.push(frag.content)
+        }
         if (round === 1 && upfrontSamples) {
           visualHints.push(
             `请依次查看 sample-1.jpg 至 sample-${scope.length}.jpg，图片与样本序号一一对应。`,

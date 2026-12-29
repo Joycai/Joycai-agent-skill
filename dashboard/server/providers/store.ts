@@ -9,7 +9,7 @@ import {
 } from '../../shared/model-presets.ts'
 import { SyncError } from '../core/errors.ts'
 import { withTransaction } from '../storage/db.ts'
-import { runMigrations } from '../storage/migrations.ts'
+import { ensureProviderColumns, runMigrations } from '../storage/migrations.ts'
 import {
   address,
   deriveBaseUrl,
@@ -24,6 +24,7 @@ import {
 
 export function schema(db: DatabaseSync) {
   runMigrations(db)
+  ensureProviderColumns(db)
 }
 
 export function transaction(db: DatabaseSync, apply: () => void) {

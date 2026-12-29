@@ -1,3 +1,4 @@
+import { NextRequest } from 'next/server'
 import {
   failureResponse,
   jsonOk,
@@ -19,18 +20,18 @@ import {
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function POST(request: Request) {
-  const parsed = await readJsonBody(request as never)
+export async function POST(request: NextRequest) {
+  const parsed = await readJsonBody(request)
   if (!parsed.ok) return parsed.response
   const { action, id, title, folder, meta, version, pinned } = parsed.data
-  if (action !== 'recent' && !verifySession(request as never)) {
+  if (action !== 'recent' && !verifySession(request)) {
     return sessionExpiredResponse()
   }
   const db = connectDrafts()
   try {
     if (action === 'recent') {
       const res = jsonOk(listRecentDrafts(db))
-      if (!verifySession(request as never)) setSessionCookie(res)
+      if (!verifySession(request)) setSessionCookie(res)
       return res
     }
     if (typeof id !== 'string' || !id)

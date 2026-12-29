@@ -31,6 +31,7 @@ export function useAiTasks({
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const abortRef = useRef<AbortController | null>(null)
   const activeRef = useRef(false)
+  const tickRef = useRef<(() => void) | null>(null)
   const activeCountRef = useRef(0)
   activeCountRef.current = snapshot.activeCount
 
@@ -77,7 +78,7 @@ export function useAiTasks({
         if (prevActive === 0 && next.activeCount > 0 && activeRef.current) {
           if (timerRef.current) clearTimeout(timerRef.current)
           timerRef.current = setTimeout(() => {
-            void refresh()
+            tickRef.current?.()
           }, 1000)
         }
       }
@@ -109,6 +110,9 @@ export function useAiTasks({
       timerRef.current = setTimeout(tick, delay)
     }
 
+    tickRef.current = () => {
+      void tick()
+    }
     setLoading(true)
     timerRef.current = setTimeout(tick, 0)
 
@@ -120,6 +124,7 @@ export function useAiTasks({
 
     return () => {
       activeRef.current = false
+      tickRef.current = null
       pendingRefreshRef.current = false
       abortRef.current?.abort()
       abortRef.current = null

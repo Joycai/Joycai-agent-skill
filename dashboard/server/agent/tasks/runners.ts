@@ -261,8 +261,9 @@ export function startAssistantTask(
   }
 
   void (async () => {
-    const taskDb = connect()
+    let taskDb: ReturnType<typeof connect> | undefined
     try {
+      taskDb = connect()
       await runAgent(taskDb, input, stop.signal, onEvent, {
         reservedStop: stop,
       })
@@ -304,7 +305,7 @@ export function startAssistantTask(
       entry.finishedAt = doneAt
     } finally {
       if (activeRuns.get(input.runId) === stop) activeRuns.delete(input.runId)
-      taskDb.close()
+      taskDb?.close()
     }
   })()
 
@@ -376,8 +377,9 @@ export function startImagePlanTask(
   map.set(taskId, entry)
 
   void (async () => {
-    const taskDb = connect()
+    let taskDb: ReturnType<typeof connect> | undefined
     try {
+      taskDb = connect()
       const res = await executePlan(taskDb, key, validLocal, stop.signal)
       if (stop.signal.aborted || entry.status !== 'running') return
       const doneAt = Date.now()
@@ -420,7 +422,7 @@ export function startImagePlanTask(
       entry.updatedAt = doneAt
       entry.finishedAt = doneAt
     } finally {
-      taskDb.close()
+      taskDb?.close()
     }
   })()
 
