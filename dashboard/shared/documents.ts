@@ -140,8 +140,11 @@ export function extractMarkdownTitle(
 ): string {
   const body = stripFrontmatter(content)
   for (const line of body.split(/\r?\n/)) {
-    const match = line.match(/^#{1,6}\s+(.+?)\s*#*\s*$/)
-    if (match && match[1]) return match[1].trim()
+    const match = line.match(/^#{1,6}\s+(.+)$/)
+    if (match && match[1]) {
+      const cleaned = match[1].replace(/\s+#+\s*$/, '').trim()
+      if (cleaned) return cleaned
+    }
   }
   const base = fallbackPath.split('/').pop() || fallbackPath
   return base.replace(/\.(?:md|markdown)$/i, '') || base

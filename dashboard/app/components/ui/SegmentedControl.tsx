@@ -71,17 +71,32 @@ export function SegmentedControl<T extends string | number>({
 
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (disabled) return
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    if (
+      e.key !== 'ArrowRight' &&
+      e.key !== 'ArrowLeft' &&
+      e.key !== 'ArrowDown' &&
+      e.key !== 'ArrowUp' &&
+      e.key !== 'Home' &&
+      e.key !== 'End'
+    )
+      return
     const enabled = options.filter((o) => !o.disabled)
     if (!enabled.length) return
     const idx = enabled.findIndex((o) => o.value === value)
-    const dir = e.key === 'ArrowRight' ? 1 : -1
-    const nextIdx =
-      idx < 0
-        ? dir === 1
-          ? 0
-          : enabled.length - 1
-        : (idx + dir + enabled.length) % enabled.length
+    let nextIdx: number
+    if (e.key === 'Home') {
+      nextIdx = 0
+    } else if (e.key === 'End') {
+      nextIdx = enabled.length - 1
+    } else {
+      const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1
+      nextIdx =
+        idx < 0
+          ? dir === 1
+            ? 0
+            : enabled.length - 1
+          : (idx + dir + enabled.length) % enabled.length
+    }
     const next = enabled[nextIdx]
     if (next) {
       e.preventDefault()

@@ -95,6 +95,8 @@ export function BatchSetup({
       )
         throw Error('任务范围已变化，请重新同步后再试。')
       const activeCategory = catalog?.query?.category ?? snapshot.query?.category
+      const knownCategories = snapshot.meta.categories
+      const knownSubcategories = snapshot.meta.subcategories
       submit({
         op: 'start',
         id: snapshot.id,
@@ -106,6 +108,8 @@ export function BatchSetup({
         query: query.trim(),
         mode,
         batchSize,
+        ...(knownCategories?.length ? { knownCategories } : {}),
+        ...(knownSubcategories ? { knownSubcategories } : {}),
         ...(mode === 'subcategory' &&
           activeCategory && {
             parentCategory: activeCategory,

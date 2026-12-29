@@ -32,6 +32,8 @@ export type { AiIndexTarget }
 export function DocumentsView({
   projectKey,
   documents,
+  documentsError,
+  onRetryDocuments,
   categories: categoryItems,
   loading,
   selectedPath,
@@ -53,6 +55,8 @@ export function DocumentsView({
   onDismissTask,
   onFetchTask,
   openDraftRequest,
+  onConsumeDraftRequest,
+  confirmLeaveRef,
   onConfirm,
   resolveImageUrl,
   searchInputRef,
@@ -60,6 +64,8 @@ export function DocumentsView({
 }: {
   projectKey: string
   documents: WorkspaceDocument[]
+  documentsError?: string
+  onRetryDocuments?: () => void
   categories: DocumentCategoryItem[]
   loading: boolean
   selectedPath: string | null
@@ -76,7 +82,7 @@ export function DocumentsView({
     path: string,
     content: string,
     expectedMtimeMs?: number,
-  ) => Promise<{ ok: true } | { ok: false; conflict?: boolean; message: string }>
+  ) => Promise<{ ok: true; mtimeMs?: number } | { ok: false; conflict?: boolean; message: string }>
   onUpdateDocumentMeta: (path: string, patch: { origin?: DocumentOrigin; category?: string }) => Promise<boolean>
   onMutateDocumentCategory: (op: DocumentCategoryOp) => Promise<boolean>
   indexTasks: AiTaskRecord[]
@@ -84,7 +90,9 @@ export function DocumentsView({
   onCancelTask: (taskId: string) => Promise<void>
   onDismissTask: (taskId: string, resolution?: 'applied' | 'dismissed') => Promise<void>
   onFetchTask: (taskId: string) => Promise<AiTaskRecord | null>
-  openDraftRequest?: { seq: number; docPath: string; taskId: string } | null
+  openDraftRequest?: { seq: number; projectId?: string; docPath: string; taskId: string } | null
+  onConsumeDraftRequest?: (seq: number) => void
+  confirmLeaveRef?: { current: (() => Promise<boolean>) | null }
   onConfirm: (options: ConfirmOptions) => Promise<boolean>
   resolveImageUrl: (docPath: string, href: string) => string | null
   searchInputRef: RefObject<HTMLInputElement | null>
@@ -98,6 +106,11 @@ export function DocumentsView({
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false)
   const [failedPaths, setFailedPaths] = useState<Set<string>>(() => new Set())
   const [attemptedPaths, setAttemptedPaths] = useState<Set<string>>(() => new Set())
+  const [editSession, setEditSession] = useState<{
+    path: string
+    baseContent: string
+    baseMtimeMs?: number
+  } | null>(null)
   const [draftContent, setDraftContent] = useState('')
   const [saving, setSaving] = useState(false)
   const [metaSaving, setMetaSaving] = useState(false)
@@ -110,14 +123,19 @@ export function DocumentsView({
   const activeDocPathRef = useRef<string | null>(null)
   const syncedDocPathRef = useRef<string | null>(null)
   const dirtyRef = useRef(false)
+  const draftRevisionRef = useRef(0)
+  const reloadSeqRef = useRef(0)
+  const readerBodyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setFailedPaths(new Set())
     setAttemptedPaths(new Set())
     setSaveConflict('')
     setAiProposal(null)
+    setEditSession(null)
     runningTaskIdsRef.current.clear()
     setAiStarting(false)
+    reloadSeqRef.current++
   }, [projectKey])
 
   // Keep category filter valid when categories are renamed/deleted.
@@ -142,13 +160,31 @@ export function DocumentsView({
 
   const activeDocKey = activeDoc ? `${activeDoc.path}:${activeDoc.mtimeMs ?? ''}` : ''
   const originalContent = activeDoc?.content ?? ''
-  const isDirty = viewMode === 'edit' && draftContent !== originalContent
+  const sessionMatchesDoc = Boolean(
+    editSession && activeDoc && editSession.path === activeDoc.path,
+  )
+  const isDirty = Boolean(
+    sessionMatchesDoc && draftContent !== editSession!.baseContent,
+  )
+  const externalChanged = Boolean(
+    isDirty &&
+      activeDoc &&
+      editSession &&
+      editSession.baseMtimeMs !== undefined &&
+      activeDoc.mtimeMs !== undefined &&
+      activeDoc.mtimeMs !== editSession.baseMtimeMs,
+  )
   activeDocPathRef.current = activeDoc?.path ?? null
   dirtyRef.current = isDirty
 
   useEffect(() => {
+    if (readerBodyRef.current) readerBodyRef.current.scrollTop = 0
+  }, [activeDoc?.path])
+
+  useEffect(() => {
     if (!activeDoc) {
       syncedDocPathRef.current = null
+      setEditSession(null)
       setDraftContent('')
       setSaveConflict('')
       return
@@ -156,14 +192,27 @@ export function DocumentsView({
     const pathChanged = syncedDocPathRef.current !== activeDoc.path
     if (pathChanged) {
       syncedDocPathRef.current = activeDoc.path
+      setEditSession({
+        path: activeDoc.path,
+        baseContent: activeDoc.content ?? '',
+        baseMtimeMs: activeDoc.mtimeMs,
+      })
       setDraftContent(activeDoc.content ?? '')
       setSaveConflict('')
       setAiProposal((prev) => (prev && prev.path === activeDoc.path ? prev : null))
     } else if (!dirtyRef.current) {
+      setEditSession({
+        path: activeDoc.path,
+        baseContent: activeDoc.content ?? '',
+        baseMtimeMs: activeDoc.mtimeMs,
+      })
       setDraftContent(activeDoc.content ?? '')
     }
+    // Only auto-exit edit mode when clean; preserve dirty drafts across
+    // transient read-only/truncated states so user work is never lost.
     if (
       viewMode === 'edit' &&
+      !dirtyRef.current &&
       (!canEdit ||
         !activeDoc.exists ||
         (Boolean(activeDoc.truncated) &&
@@ -172,7 +221,7 @@ export function DocumentsView({
     ) {
       setViewMode('rendered')
     }
-  }, [activeDoc?.path, activeDoc?.content, activeDoc?.exists, activeDoc?.truncated, canEdit, viewMode, aiProposal])
+  }, [activeDoc?.path, activeDoc?.content, activeDoc?.mtimeMs, activeDoc?.exists, activeDoc?.truncated, canEdit, viewMode, aiProposal])
 
   useEffect(() => {
     if (!isDirty) return
@@ -196,9 +245,20 @@ export function DocumentsView({
     const targetPath = activeDoc.path
     const targetKey = activeDocKey
     setAttemptedPaths((prev) => new Set(prev).add(targetKey))
-    void onLoadFullContent(targetPath).catch(() => {
-      setFailedPaths((prev) => new Set(prev).add(targetKey))
-    })
+    void onLoadFullContent(targetPath)
+      .then((res) => {
+        if (res === null) {
+          setAttemptedPaths((prev) => {
+            if (!prev.has(targetKey)) return prev
+            const next = new Set(prev)
+            next.delete(targetKey)
+            return next
+          })
+        }
+      })
+      .catch(() => {
+        setFailedPaths((prev) => new Set(prev).add(targetKey))
+      })
   }, [canLoadFullContent, activeDoc, activeDocKey, loadingContentPath, attemptedPaths, failedPaths, onLoadFullContent])
 
   const aiTargets = useMemo(() => buildAiIndexTargets(providers, localStatus), [providers, localStatus])
@@ -209,7 +269,7 @@ export function DocumentsView({
   const isFiltered = Boolean(search.trim() || origin !== 'all' || category)
 
   async function confirmDiscardIfDirty(): Promise<boolean> {
-    if (!isDirty) return true
+    if (!dirtyRef.current) return true
     return onConfirm({
       title: '放弃未保存的修改？',
       message: '当前文档有未保存的编辑内容，离开后会丢失这些修改。',
@@ -217,6 +277,14 @@ export function DocumentsView({
       danger: true,
     })
   }
+
+  useEffect(() => {
+    if (!confirmLeaveRef) return
+    confirmLeaveRef.current = confirmDiscardIfDirty
+    return () => {
+      confirmLeaveRef.current = null
+    }
+  })
 
   async function runIfClean(fn: () => void) {
     if (isDirty && !(await confirmDiscardIfDirty())) return
@@ -237,14 +305,20 @@ export function DocumentsView({
   }, [activeDoc, indexTasks])
 
   async function openDraftFromTask(taskId: string, docPath: string) {
-    if (isDirty && !(await confirmDiscardIfDirty())) return
+    if (dirtyRef.current && !(await confirmDiscardIfDirty())) return
+    const startRev = draftRevisionRef.current
     const task = await onFetchTask(taskId)
     if (!task || task.status !== 'needs_review' || !task.result) {
       onNotify('该草案已失效或已处理')
       return
     }
+    if (task.projectId !== projectKey) return
     const res = task.result as IndexUpdateTaskResult
     if (res.path !== docPath || activeDocPathRef.current !== docPath) return
+    if (draftRevisionRef.current !== startRev) {
+      onNotify('AI 草案已就绪，但你在等待期间编辑了文档，未覆盖当前内容。')
+      return
+    }
     setAiProposal({
       taskId: task.taskId,
       path: res.path,
@@ -256,6 +330,7 @@ export function DocumentsView({
     setDraftContent(res.content)
     setSaveConflict('')
     setViewMode('edit')
+    setMobileReading(true)
   }
 
   useEffect(() => {
@@ -277,6 +352,7 @@ export function DocumentsView({
 
   useEffect(() => {
     if (!openDraftRequest || openDraftRequest.seq === lastDraftReqSeqRef.current) return
+    if (openDraftRequest.projectId && openDraftRequest.projectId !== projectKey) return
     if (!documents.some((d) => d.path === openDraftRequest.docPath)) return
     if (!activeDoc || activeDoc.path !== openDraftRequest.docPath) {
       setSearch('')
@@ -286,8 +362,9 @@ export function DocumentsView({
       return
     }
     lastDraftReqSeqRef.current = openDraftRequest.seq
+    onConsumeDraftRequest?.(openDraftRequest.seq)
     void openDraftFromTask(openDraftRequest.taskId, openDraftRequest.docPath)
-  }, [openDraftRequest, activeDoc?.path, documents, onSelectPath])
+  }, [openDraftRequest, projectKey, activeDoc?.path, documents, onSelectPath, onConsumeDraftRequest])
 
   async function handleSelect(path: string) {
     if (activeDoc?.path === path) {
@@ -319,7 +396,27 @@ export function DocumentsView({
 
   async function handleChangeViewMode(next: DocumentViewMode) {
     if (next === viewMode) return
-    if (viewMode === 'edit' && next !== 'edit' && !(await confirmDiscardIfDirty())) return
+    if (viewMode === 'edit' && next !== 'edit') {
+      if (!(await confirmDiscardIfDirty())) return
+      if (activeDoc) {
+        setEditSession({
+          path: activeDoc.path,
+          baseContent: activeDoc.content ?? '',
+          baseMtimeMs: activeDoc.mtimeMs,
+        })
+        setDraftContent(activeDoc.content ?? '')
+      }
+      setAiProposal(null)
+      setSaveConflict('')
+    }
+    if (next === 'edit' && activeDoc) {
+      setEditSession({
+        path: activeDoc.path,
+        baseContent: activeDoc.content ?? '',
+        baseMtimeMs: activeDoc.mtimeMs,
+      })
+      setDraftContent(activeDoc.content ?? '')
+    }
     setViewMode(next)
   }
 
@@ -328,16 +425,32 @@ export function DocumentsView({
     setSaving(true)
     setSaveConflict('')
     try {
-      const result = await onSaveDocument(activeDoc.path, contentToSave, baseMtimeMs ?? activeDoc.mtimeMs)
+      const expectedMtime =
+        baseMtimeMs ??
+        (editSession?.path === activeDoc.path
+          ? editSession.baseMtimeMs
+          : activeDoc.mtimeMs)
+      const result = await onSaveDocument(activeDoc.path, contentToSave, expectedMtime)
       if (!result.ok) {
         if (result.conflict) setSaveConflict(result.message)
         onNotify(result.message)
         return
       }
+      setEditSession((prev) =>
+        prev && prev.path === activeDoc.path
+          ? {
+              ...prev,
+              baseContent: contentToSave,
+              ...(result.mtimeMs !== undefined
+                ? { baseMtimeMs: result.mtimeMs }
+                : {}),
+            }
+          : prev,
+      )
       const savedTaskId = aiProposal && aiProposal.path === activeDoc.path ? aiProposal.taskId : undefined
       setAiProposal((prev) => (prev && prev.path === activeDoc.path ? null : prev))
       if (savedTaskId) {
-        void onDismissTask(savedTaskId, 'applied')
+        void onDismissTask(savedTaskId, 'applied').catch(() => {})
       }
     } finally {
       setSaving(false)
@@ -346,16 +459,37 @@ export function DocumentsView({
 
   async function handleReloadDoc() {
     if (!activeDoc || !canLoadFullContent) return
+    const targetPath = activeDoc.path
+    const reqSeq = ++reloadSeqRef.current
+    const startRev = draftRevisionRef.current
     try {
-      const fresh = await onLoadFullContent(activeDoc.path)
-      if (fresh) {
-        setDraftContent(fresh.content)
+      const fresh = await onLoadFullContent(targetPath)
+      if (
+        !fresh ||
+        reqSeq !== reloadSeqRef.current ||
+        activeDocPathRef.current !== targetPath
+      ) {
+        return
       }
-      setAiProposal((prev) => (prev && prev.path === activeDoc.path ? null : prev))
+      if (
+        draftRevisionRef.current !== startRev &&
+        !(await confirmDiscardIfDirty())
+      ) {
+        return
+      }
+      setEditSession({
+        path: targetPath,
+        baseContent: fresh.content,
+        baseMtimeMs: fresh.mtimeMs,
+      })
+      setDraftContent(fresh.content)
+      setAiProposal((prev) => (prev && prev.path === targetPath ? null : prev))
       setSaveConflict('')
       onNotify('已重新载入最新文档内容')
     } catch {
-      onNotify('重新载入失败')
+      if (reqSeq === reloadSeqRef.current && activeDocPathRef.current === targetPath) {
+        onNotify('重新载入失败')
+      }
     }
   }
 
@@ -448,6 +582,16 @@ export function DocumentsView({
 
       {loading && !documents.length ? (
         <div className="empty" role="status">正在读取工作区文档…</div>
+      ) : documentsError && !documents.length ? (
+        <div className="empty" role="alert">
+          <CircleAlert />
+          <p>{documentsError}</p>
+          {onRetryDocuments && (
+            <button type="button" className="btn" onClick={onRetryDocuments}>
+              重试
+            </button>
+          )}
+        </div>
       ) : !documents.length ? (
         <div className="empty">
           <FileText />
@@ -536,17 +680,27 @@ export function DocumentsView({
                   </Disclosure>
                 )}
 
-                {viewMode === 'edit' && activeDoc.exists && canEdit ? (
+                {viewMode === 'edit' && activeDoc.exists && (canEdit || isDirty) ? (
                   <DocumentEditor
                     docPath={activeDoc.path}
                     value={draftContent}
-                    originalValue={originalContent}
+                    isDirty={isDirty}
+                    isLiveSynced={isLiveSynced}
+                    readOnlyNotice={
+                      !canEdit
+                        ? '当前处于只读或同步异常状态，草稿已保留，恢复连接后可继续保存。'
+                        : undefined
+                    }
+                    externalChanged={externalChanged}
                     saving={saving}
                     conflictMessage={saveConflict}
                     aiProposal={aiProposal && aiProposal.path === activeDoc.path ? aiProposal : null}
                     resolveImageUrl={resolveImageUrl}
                     onOpenDocument={(path) => void handleOpenRelativeDoc(path)}
-                    onChange={setDraftContent}
+                    onChange={(next) => {
+                      draftRevisionRef.current++
+                      setDraftContent(next)
+                    }}
                     onSave={() =>
                       void handleSave(
                         draftContent,
@@ -555,19 +709,34 @@ export function DocumentsView({
                           : undefined,
                       )
                     }
-                    onRevert={() => { setDraftContent(originalContent); setSaveConflict('') }}
+                    onRevert={() => {
+                      const base =
+                        editSession?.path === activeDoc.path
+                          ? editSession.baseContent
+                          : originalContent
+                      draftRevisionRef.current++
+                      setDraftContent(base)
+                      setAiProposal((prev) =>
+                        prev && prev.path === activeDoc.path ? null : prev,
+                      )
+                      setSaveConflict('')
+                    }}
                     onReload={() => void handleReloadDoc()}
                     onAcceptAiProposal={() => { if (aiProposal) void handleSave(draftContent, aiProposal.baseMtimeMs) }}
                     onDiscardAiProposal={() => {
                       const taskId = aiProposal?.taskId
-                      if (taskId) void onDismissTask(taskId, 'dismissed')
+                      if (taskId) void onDismissTask(taskId, 'dismissed').catch(() => {})
                       setAiProposal(null)
-                      setDraftContent(originalContent)
+                      setDraftContent(
+                        editSession?.path === activeDoc.path
+                          ? editSession.baseContent
+                          : originalContent,
+                      )
                       setViewMode('rendered')
                     }}
                   />
                 ) : (
-                  <div className="docs-reader-body">
+                  <div className="docs-reader-body" ref={readerBodyRef}>
                     {!activeDoc.exists ? (
                       <div className="docs-notice">
                         <CircleAlert size={16} />

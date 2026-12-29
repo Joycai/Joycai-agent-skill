@@ -62,6 +62,7 @@ export function ModelForm({
   const [fetchError, setFetchError] = useState('')
   const [fetched, setFetched] = useState<FetchedModel[] | null>(null)
   const [filter, setFilter] = useState('')
+  const fetchSeqRef = useRef(0)
   const autoApplied = useRef(Boolean(model))
   const modelIdInput = useId()
 
@@ -79,15 +80,15 @@ export function ModelForm({
   }
 
   function pickFetched(item: FetchedModel) {
+    const nextProtocol = item.protocol ?? (fetchStd === 'gemini' ? 'gemini' : 'chat-completions')
     setModelId(item.id)
     setDisplayName(item.name || item.id.slice(0, 80))
-    if (item.protocol) setProtocol(item.protocol)
-    if (item.contextWindow) setContextWindow(item.contextWindow)
-    if (item.maxTokens) setMaxTokens(item.maxTokens)
-    if (typeof item.supportsVision === 'boolean')
-      setSupportsVision(item.supportsVision)
-    if (item.reasoningEfforts) setEfforts([...item.reasoningEfforts])
-    if (item.defaultEffort) setDefaultEffort(item.defaultEffort)
+    setProtocol(nextProtocol)
+    setContextWindow(item.contextWindow ?? 128000)
+    setMaxTokens(item.maxTokens ?? 4096)
+    setSupportsVision(Boolean(item.supportsVision))
+    setEfforts(item.reasoningEfforts ? [...item.reasoningEfforts] : [])
+    setDefaultEffort(item.defaultEffort ?? item.reasoningEfforts?.[0] ?? '')
     autoApplied.current = true
     setFetched(null)
   }
@@ -106,6 +107,8 @@ export function ModelForm({
 
   async function loadModels() {
     if (fetching) return
+    const seq = ++fetchSeqRef.current
+    const std = fetchStd
     setFetching(true)
     setFetchError('')
     try {
@@ -113,15 +116,18 @@ export function ModelForm({
         request: {
           op: 'fetchModels',
           providerId: provider.id,
-          standard: fetchStd,
+          standard: std,
         },
       })
+      if (seq !== fetchSeqRef.current) return
       setFetched(data.models)
       setFilter('')
     } catch (e) {
-      setFetchError(e instanceof Error ? e.message : '拉取模型失败。')
+      if (seq === fetchSeqRef.current) {
+        setFetchError(e instanceof Error ? e.message : '拉取模型失败。')
+      }
     } finally {
-      setFetching(false)
+      if (seq === fetchSeqRef.current) setFetching(false)
     }
   }
 
@@ -173,12 +179,18 @@ export function ModelForm({
           ariaLabel="拉取标准"
           fullWidth
           align="left"
+          disabled={fetching}
           value={fetchStd}
           options={[
             { value: 'openai', label: 'OpenAI 标准 (/v1/models)' },
             { value: 'gemini', label: 'Gemini 标准 (/v1beta/models)' },
           ]}
-          onChange={(next) => setFetchStd(next as 'openai' | 'gemini')}
+          onChange={(next) => {
+            fetchSeqRef.current++
+            setFetched(null)
+            setFetchError('')
+            setFetchStd(next as 'openai' | 'gemini')
+          }}
         />
         <button
           type="button"
@@ -193,7 +205,14 @@ export function ModelForm({
       {fetchError && <p className="llm-warn">{fetchError}</p>}
       {fetched && (
         <div className="llm-fetched">
-          <div className="actions">
+          <div
+            className="actions"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+                e.preventDefault()
+              }
+            }}
+          >
             <SearchField
               className="grow"
               value={filter}

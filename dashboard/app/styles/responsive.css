@@ -5,11 +5,11 @@
     --chat: 326px;
     --pad: 18px;
   }
-  .sync {
+  .toolbar > .sync {
     display: none;
   }
 }
-@media (max-width: 1149px) {
+@media (width < 1150px) {
   .app.with-chat {
     grid-template-columns: var(--rail) minmax(0, 1fr);
   }
@@ -43,7 +43,7 @@
     padding-bottom: max(10px, env(safe-area-inset-bottom));
   }
 }
-@media (max-width: 830px) {
+@media (width <= 830px) {
   :root {
     --pad: 14px;
   }
@@ -134,6 +134,19 @@
   }
   .task-pill-count {
     display: inline;
+  }
+}
+@media (max-width: 560px) {
+  .task-activity {
+    position: static;
+  }
+  .task-popover {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    top: calc(100% + 4px);
+    transform-origin: top center;
   }
 }
 @media (max-width: 520px) {

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -54,6 +54,10 @@ function pruneRepairs() {
     if (!oldest) break
     pendingRepairs.delete(oldest)
   }
+}
+
+export function workspaceTargetKey(root: string): string {
+  return createHash('sha256').update(root).digest('hex').slice(0, 24)
 }
 
 export function rememberRepair(root: string): string {
@@ -152,6 +156,7 @@ export async function openChosenRoot(
           422,
           {
             repairToken: rememberRepair(root),
+            targetKey: workspaceTargetKey(root),
             folder: summary.folder,
             needsInit: true,
             initReason: 'missing_studio',
@@ -166,6 +171,7 @@ export async function openChosenRoot(
         const summary = await inspectWorkspaceDirectory(root).catch(() => undefined)
         throw new SyncError(err.message, 422, {
           repairToken: rememberRepair(root),
+          targetKey: workspaceTargetKey(root),
           folder: basename(root),
           initReason: 'broken_manifest',
           ...(summary ? { workspaceSummary: summary } : {}),
@@ -211,6 +217,7 @@ export async function handleOpenFailure(
         422,
         {
           repairId: id,
+          targetKey: workspaceTargetKey(root),
           folder: summary.folder,
           needsInit: true,
           initReason: 'missing_studio',
@@ -223,6 +230,7 @@ export async function handleOpenFailure(
     const summary = await inspectWorkspaceDirectory(root).catch(() => undefined)
     throw new SyncError(err.message, 422, {
       repairId: id,
+      targetKey: workspaceTargetKey(root),
       folder: basename(root),
       initReason: 'broken_manifest',
       ...(summary ? { workspaceSummary: summary } : {}),

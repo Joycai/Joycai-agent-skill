@@ -65,6 +65,10 @@ export type ImagePlanTaskResult = {
   proposal: Proposal
   artwork: Artwork
   text: string
+  changes?: Change[]
+  deletions?: Deletion[]
+  imports?: ImportProposal[]
+  replacements?: ReplaceProposal[]
 }
 
 export type AiTaskResult =
@@ -91,8 +95,10 @@ export type AiTaskRecord = {
   runId?: string
   batchJobId?: string
   repairId?: string
+  targetKey?: string
   folder?: string
   initReason?: WorkspaceInitReason
+  canCancel?: boolean
   hasResult?: boolean
   result?: AiTaskResult
 }

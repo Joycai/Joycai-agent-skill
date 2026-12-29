@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { live, uploadAttachment, type Snapshot } from '../sync'
 import { visionLimit, type AttachmentRef } from '../../shared/agent'
 import { ALLOWED_IMAGE_TYPES } from '../components/assistant/types'
@@ -7,12 +7,14 @@ export function useAssistantAttachments({
   snapshot,
   thread,
   media,
+  enabled = true,
   running,
   busy,
 }: {
   snapshot: Snapshot | null
   thread: { current: string }
   media: boolean
+  enabled?: boolean
   running: boolean
   busy: boolean
 }) {
@@ -22,10 +24,20 @@ export function useAssistantAttachments({
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const pendingCountRef = useRef(0)
-  const uploadAbortRef = useRef<AbortController | null>(null)
+  const controllersRef = useRef<Set<AbortController>>(new Set())
+  const epochRef = useRef(0)
+  const canAccept = Boolean(snapshot?.initialized && !media && enabled)
+
+  useEffect(() => {
+    return () => {
+      epochRef.current++
+      for (const c of controllersRef.current) c.abort('unmount')
+      controllersRef.current.clear()
+    }
+  }, [])
 
   async function addFiles(files: FileList | File[]) {
-    if (!snapshot?.initialized || media || running || busy) return
+    if (!canAccept || running || busy || !snapshot) return
     const valid = Array.from(files).filter((f) =>
       ALLOWED_IMAGE_TYPES.has(f.type),
     )
@@ -44,34 +56,46 @@ export function useAssistantAttachments({
         : '',
     )
     const toUpload = valid.slice(0, remaining)
+    const batchProjectId = snapshot.id
     thread.current ||= crypto.randomUUID()
+    const batchThreadId = thread.current
+    const batchEpoch = epochRef.current
     const controller = new AbortController()
-    uploadAbortRef.current = controller
+    controllersRef.current.add(controller)
     pendingCountRef.current += toUpload.length
     setUploading(true)
     try {
       for (const file of toUpload) {
-        if (controller.signal.aborted) break
+        if (controller.signal.aborted || epochRef.current !== batchEpoch) break
         const ref = await uploadAttachment(
-          snapshot.id,
-          thread.current,
+          batchProjectId,
+          batchThreadId,
           file,
           controller.signal,
         )
-        if (controller.signal.aborted) break
+        if (controller.signal.aborted || epochRef.current !== batchEpoch) {
+          void live('discardUpload', {
+            uploadId: ref.uploadId,
+            project: batchProjectId,
+            thread: batchThreadId,
+          }).catch(() => null)
+          break
+        }
         setAttachments((prev) => [...prev, ref])
       }
     } catch (e) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && epochRef.current === batchEpoch) {
         setUploadError(e instanceof Error ? e.message : '图片上传失败。')
       }
     } finally {
+      controllersRef.current.delete(controller)
       pendingCountRef.current = Math.max(
         0,
         pendingCountRef.current - toUpload.length,
       )
-      if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-      if (pendingCountRef.current === 0) setUploading(false)
+      if (epochRef.current === batchEpoch && pendingCountRef.current === 0) {
+        setUploading(false)
+      }
     }
   }
 
@@ -86,7 +110,7 @@ export function useAssistantAttachments({
   }
 
   function handlePaste(e: React.ClipboardEvent) {
-    if (!snapshot?.initialized || media) return
+    if (!canAccept) return
     const items = e.clipboardData?.items
     if (!items) return
     const files: File[] = []
@@ -104,7 +128,7 @@ export function useAssistantAttachments({
   }
 
   function handleDragOver(e: React.DragEvent<HTMLDivElement>) {
-    if (!snapshot?.initialized || media) return
+    if (!canAccept) return
     if (e.dataTransfer?.types.includes('Files')) {
       e.preventDefault()
       if (!dragging) setDragging(true)
@@ -118,7 +142,7 @@ export function useAssistantAttachments({
   }
 
   function handleDrop(e: React.DragEvent<HTMLDivElement>) {
-    if (!snapshot?.initialized || media) return
+    if (!canAccept) return
     e.preventDefault()
     setDragging(false)
     if (e.dataTransfer?.files?.length) {
@@ -127,8 +151,10 @@ export function useAssistantAttachments({
   }
 
   function clearAttachments() {
-    uploadAbortRef.current?.abort()
-    uploadAbortRef.current = null
+    epochRef.current++
+    for (const c of controllersRef.current) c.abort('clear')
+    controllersRef.current.clear()
+    pendingCountRef.current = 0
     if (snapshot?.id && thread.current) {
       for (const a of attachments) {
         void live('discardUpload', {

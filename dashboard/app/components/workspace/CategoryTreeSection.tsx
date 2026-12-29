@@ -10,8 +10,13 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react'
-import { uncategorized, type Meta } from '../../../shared/library'
+import {
+  getSubcategories,
+  uncategorized,
+  type Meta,
+} from '../../../shared/library'
 import { Dot } from '../../shared'
+import { useMenuPlacement } from '../ui/useMenuPlacement'
 
 export type CategorySortMode = 'custom' | 'name' | 'count'
 
@@ -108,6 +113,13 @@ export function CategoryTreeSection({
     null,
   )
   const sortWrapRef = useRef<HTMLDivElement>(null)
+  const sortTriggerRef = useRef<HTMLButtonElement>(null)
+  const sortPlacement = useMenuPlacement(sortMenuOpen, sortTriggerRef, {
+    preferredDirection: 'down',
+    preferredAlign: 'right',
+    preferredMaxHeight: 240,
+    estimatedWidth: 168,
+  })
   const [drag, setDrag] = useState<DragItem | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
 
@@ -132,7 +144,6 @@ export function CategoryTreeSection({
     }
     function onScroll() {
       setOpenMenu(null)
-      setSortMenuOpen(false)
     }
     const scroller = scrollerRef.current
     document.addEventListener('mousedown', onDocClick)
@@ -183,7 +194,7 @@ export function CategoryTreeSection({
   const canReorder = categorySort === 'custom' && !readOnly
 
   function getDisplayedSubs(cat: string): string[] {
-    const list = [...(meta.subcategories?.[cat] ?? [])]
+    const list = [...getSubcategories(meta, cat)]
     if (categorySort === 'name') {
       list.sort((a, b) => collator.compare(a, b))
     } else if (categorySort === 'count') {
@@ -209,6 +220,7 @@ export function CategoryTreeSection({
         <span className="catnav-tools">
           <span className="cat-sort-wrap" ref={sortWrapRef}>
             <button
+              ref={sortTriggerRef}
               type="button"
               className={
                 'icon cat-sort-btn' +
@@ -226,7 +238,15 @@ export function CategoryTreeSection({
               <ArrowUpDown size={14} />
             </button>
             {sortMenuOpen && (
-              <div className="cat-sort-menu" role="menu">
+              <div
+                className={
+                  'cat-sort-menu' +
+                  (sortPlacement.direction === 'up' ? ' up' : '') +
+                  (sortPlacement.align === 'left' ? ' left' : '')
+                }
+                style={{ maxHeight: sortPlacement.maxHeight }}
+                role="menu"
+              >
                 {(['custom', 'name', 'count'] as const).map((mode) => (
                   <button
                     key={mode}
@@ -305,7 +325,7 @@ export function CategoryTreeSection({
         const catMenuKey = `cat:${c}`
         const catMenuOpen = openMenu?.key === catMenuKey
         const subs = getDisplayedSubs(c)
-        const rawSubs = meta.subcategories?.[c] ?? []
+        const rawSubs = getSubcategories(meta, c)
         const subCounts = bySubcategory.get(c)
         const showSubs =
           subs.length > 0 || (workspaceMode === 'samples' && category === c)
@@ -553,7 +573,7 @@ export function CategoryTreeSection({
                     dropTarget.name === sub
                       ? dropTarget.pos
                       : undefined
-                  const subMenuKey = `sub:${c}:${sub}`
+                  const subMenuKey = JSON.stringify(['sub', c, sub])
                   const subMenuOpen = openMenu?.key === subMenuKey
                   return (
                     <li

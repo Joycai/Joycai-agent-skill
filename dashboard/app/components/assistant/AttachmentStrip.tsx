@@ -24,7 +24,7 @@ export function AttachmentStrip({
           <button
             type="button"
             className="attachment-remove"
-            aria-label="移除附件"
+            aria-label={`移除附件 ${a.name || '图片'}`}
             disabled={running}
             onClick={() => onRemove(a.uploadId)}
           >

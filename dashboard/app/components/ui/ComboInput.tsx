@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useMenuPlacement } from './useMenuPlacement'
 
 export function ComboInput({
   value,
@@ -23,7 +24,6 @@ export function ComboInput({
 }) {
   const [open, setOpen] = useState(false)
   const [focusIdx, setFocusIdx] = useState(-1)
-  const [placement, setPlacement] = useState<'down' | 'up'>('down')
   const inputRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const listId = useId()
@@ -32,30 +32,18 @@ export function ComboInput({
     const q = value.trim().toLowerCase()
     return suggestions.filter((s) => !q || s.toLowerCase().includes(q))
   }, [suggestions, value])
+  const placement = useMenuPlacement(open && filtered.length > 0, inputRef, {
+    preferredDirection: 'down',
+    preferredAlign: 'left',
+    preferredMaxHeight: 280,
+    estimatedWidth: 240,
+  })
 
   function clearBlurTimer() {
     if (blurTimer.current !== null) {
       clearTimeout(blurTimer.current)
       blurTimer.current = null
     }
-  }
-
-  function computePlacement(): 'down' | 'up' {
-    const el = inputRef.current
-    if (!el || typeof window === 'undefined') return 'down'
-    const rect = el.getBoundingClientRect()
-    const clip = el.closest<HTMLElement>(
-      '.dialog-body, dialog fieldset, dialog, .batch-panel, .conversation',
-    )
-    const clipRect = clip?.getBoundingClientRect()
-    const topBound = clipRect ? Math.max(0, clipRect.top) : 0
-    const bottomBound = clipRect
-      ? Math.min(window.innerHeight, clipRect.bottom)
-      : window.innerHeight
-    const spaceBelow = bottomBound - rect.bottom
-    const spaceAbove = rect.top - topBound
-    if (spaceBelow < 180 && spaceAbove > spaceBelow) return 'up'
-    return 'down'
   }
 
   useEffect(() => clearBlurTimer, [])
@@ -93,17 +81,20 @@ export function ComboInput({
         role="combobox"
         aria-expanded={open && filtered.length > 0}
         aria-controls={open && filtered.length > 0 ? listId : undefined}
+        aria-activedescendant={
+          open && focusIdx >= 0 && filtered[focusIdx] !== undefined
+            ? `${listId}-opt-${focusIdx}`
+            : undefined
+        }
         aria-autocomplete="list"
         onClick={() => {
           if (!open && !disabled) {
             clearBlurTimer()
-            setPlacement(computePlacement())
             setOpen(true)
           }
         }}
         onFocus={() => {
           clearBlurTimer()
-          setPlacement(computePlacement())
           setOpen(true)
           setFocusIdx(-1)
         }}
@@ -117,14 +108,13 @@ export function ComboInput({
         onChange={(e) => {
           clearBlurTimer()
           onChange(e.target.value)
-          setPlacement(computePlacement())
           setOpen(true)
           setFocusIdx(-1)
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return
           if (!open && !disabled && filtered.length > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault()
-            setPlacement(computePlacement())
             setOpen(true)
             setFocusIdx(e.key === 'ArrowDown' ? 0 : filtered.length - 1)
             return
@@ -135,7 +125,7 @@ export function ComboInput({
             setFocusIdx((prev) => (prev + 1) % filtered.length)
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
-            setFocusIdx((prev) => (prev - 1 + filtered.length) % filtered.length)
+            setFocusIdx((prev) => (prev <= 0 ? filtered.length - 1 : prev - 1))
           } else if (e.key === 'Enter' && focusIdx >= 0) {
             e.preventDefault()
             const chosen = filtered[focusIdx]
@@ -154,14 +144,23 @@ export function ComboInput({
         <div
           id={listId}
           ref={menuRef}
-          className={'ui-select-menu left' + (placement === 'up' ? ' up' : '')}
+          className={
+            'ui-select-menu' +
+            (placement.align === 'left' ? ' left' : '') +
+            (placement.direction === 'up' ? ' up' : '')
+          }
+          style={{ maxHeight: placement.maxHeight }}
           role="listbox"
-          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => {
+            if (e.button === 0) e.preventDefault()
+          }}
         >
           {filtered.map((item, idx) => (
             <button
               key={item}
+              id={`${listId}-opt-${idx}`}
               type="button"
+              tabIndex={-1}
               role="option"
               aria-selected={item === value}
               className={
@@ -170,11 +169,11 @@ export function ComboInput({
                 (idx === focusIdx ? ' focused' : '')
               }
               onMouseEnter={() => setFocusIdx(idx)}
-              onPointerDown={(e) => {
-                e.preventDefault()
+              onClick={() => {
                 clearBlurTimer()
                 onChange(item)
                 setOpen(false)
+                inputRef.current?.focus()
               }}
             >
               <span>{item}</span>

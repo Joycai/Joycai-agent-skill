@@ -216,6 +216,9 @@ export async function POST(req: NextRequest) {
           params.taskId,
           params.planDigest,
           query,
+          typeof params.targetKey === 'string' && params.targetKey
+            ? params.targetKey
+            : undefined,
         ),
       )
     }

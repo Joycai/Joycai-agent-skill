@@ -17,7 +17,7 @@
 .app.rail-collapsed.with-chat {
   grid-template-columns: 0px minmax(0, 1fr) var(--chat);
 }
-@media (min-width: 831px) {
+@media (width > 830px) {
   .app.rail-collapsed .rail {
     border-right-color: transparent;
     visibility: hidden;
@@ -59,7 +59,7 @@ main {
   position: absolute;
   inset: 0 0 auto 0;
   height: var(--toolbar-h);
-  z-index: 10;
+  z-index: 20;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -190,6 +190,48 @@ main {
 }
 .task-ic-muted {
   color: var(--ink-3);
+}
+
+@container (max-width: 740px) {
+  .toolbar > .sync {
+    display: none;
+  }
+  .toolbar .theme-seg {
+    display: none;
+  }
+}
+@container (max-width: 560px) {
+  .toolbar {
+    padding: 0 10px;
+    gap: 5px;
+  }
+  .toolbar .task-pill-label {
+    display: none;
+  }
+  .toolbar .task-pill-count {
+    display: inline;
+  }
+  .toolbar .task-pill {
+    padding: 0 8px;
+    gap: 4px;
+  }
+}
+@container (max-width: 400px) {
+  .toolbar {
+    padding: 0 8px;
+    gap: 3px;
+  }
+  .toolbar .icon {
+    width: 26px;
+    height: 26px;
+  }
+  .toolbar .view-seg button {
+    padding: 0 6px;
+    font-size: 0.6875rem;
+  }
+  .toolbar-title .count {
+    display: none;
+  }
 }
 
 .task-popover {

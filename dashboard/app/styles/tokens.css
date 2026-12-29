@@ -38,7 +38,7 @@
   --ink-2-l: #515158;
   --ink-2-d: #a6a6b0;
   --ink-3-l: #71717a;
-  --ink-3-d: #81818c;
+  --ink-3-d: #9696a2;
 
   --accent-l: #5b46e8;
   --accent-d: #8f7eff;
@@ -47,7 +47,7 @@
   --accent-solid-l: #5b46e8;
   --accent-solid-d: #6852ed;
   --accent-solid-hover-l: #4c38d4;
-  --accent-solid-hover-d: #7964f7;
+  --accent-solid-hover-d: #5a44e0;
   --accent-tint-l: rgba(91, 70, 232, 0.1);
   --accent-tint-d: rgba(143, 126, 255, 0.19);
   --accent-ring-l: rgba(91, 70, 232, 0.42);
@@ -453,10 +453,17 @@ small {
 :root[data-reduced-transparency='true'] .ui-select-menu,
 :root[data-reduced-transparency='true'] .model-menu,
 :root[data-reduced-transparency='true'] .task-popover,
+:root[data-reduced-transparency='true'] .cat-sort-menu,
+:root[data-reduced-transparency='true'] .cat-action-menu,
 :root[data-reduced-transparency='true'] .frame .icon {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background: var(--bg-surface) !important;
+}
+:root[data-reduced-transparency='true'] .scrim,
+:root[data-reduced-transparency='true'] dialog::backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -467,10 +474,17 @@ small {
   .ui-select-menu,
   .model-menu,
   .task-popover,
+  .cat-sort-menu,
+  .cat-action-menu,
   .frame .icon {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     background: var(--bg-surface) !important;
+  }
+  .scrim,
+  dialog::backdrop {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }
 
@@ -498,10 +512,16 @@ small {
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  dialog::backdrop {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 140ms !important;
+    transition-duration: 0s !important;
+  }
+  .toast,
+  .selection-island {
+    transition-property: opacity !important;
+    transition-duration: 100ms !important;
   }
   button:active:not(:disabled),
   .consent-chip:active,

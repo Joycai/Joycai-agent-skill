@@ -132,7 +132,8 @@ export function CategorySidebar({
                 }
                 onClick={() => {
                   if (!key) return onReset()
-                  onSelectStatus(key === status ? null : key)
+                  const active = workspaceMode === 'samples' && key === status
+                  onSelectStatus(active ? null : key)
                 }}
               >
                 <Icon size={17} />

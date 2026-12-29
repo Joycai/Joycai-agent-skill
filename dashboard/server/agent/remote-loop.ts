@@ -93,6 +93,7 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
     scanRoots,
     attachments,
     allowInspectImages: visual,
+    allowProjectRefs: Boolean(input.allowProjectRefs),
   }
   const { route } = await resolveModel(db, modelId)
   async function verifyRecipient() {
@@ -107,8 +108,10 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
       throw new SyncError('线路已更改，请刷新并重新确认接收方。')
     if (remoteVisualCount > 0) {
       const effectiveVision =
-        model.visionVerifiedAt ??
-        (model.supportsVision ? model.verifiedAt : null)
+        model.visionVerifiedAt === 0
+          ? null
+          : model.visionVerifiedAt ??
+            (model.supportsVision ? model.verifiedAt : null)
       if (effectiveVision !== visionVerifiedAt)
         throw new SyncError(
           '视觉检测未通过或已变化，请重新核对设置和图片授权。',
@@ -249,12 +252,17 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
         .join('，') +
       '。'
     : ''
+  const allowRefs = Boolean(input.allowProjectRefs)
   const baseSystem =
     remoteInstructions +
     (batchedRemoteVisual
-      ? `本次范围共 ${scope.length} 张样本，已授权按需分批看图（每批最多 ${visionLimit} 张）。请先调用 list_categories / list_samples / search_samples 规划，先用 inspect_images 查看各分类的代表参考图，再分批用 inspect_images 查看待整理样本并提交提案，最后汇总结果。${attachments.length ? '附件图片的观察结果已在 observations 中。' : ''}`
+      ? allowRefs
+        ? `本次范围共 ${scope.length} 张样本，已授权按需分批看图（每批最多 ${visionLimit} 张），并已授权查阅范围外分类参考图。请先调用 list_categories / list_samples / search_samples 规划，先用 inspect_images 查看各分类的代表参考图，再分批用 inspect_images 查看待整理样本并提交提案，最后汇总结果。${attachments.length ? '附件图片的观察结果已在 observations 中。' : ''}`
+        : `本次范围共 ${scope.length} 张样本，已授权按需分批看图（每批最多 ${visionLimit} 张）。仅可对本次范围内的样本（1..${scope.length}）调用 inspect_images，未授权查阅范围外图片（不要向 inspect_images 传入 p1..pM 编号）。请先调用 list_categories / list_samples 规划，再分批查看范围内样本并提交提案，最后汇总结果。${attachments.length ? '附件图片的观察结果已在 observations 中。' : ''}`
       : visual
-        ? '本轮输入为 JSON。query 是用户要求，observations 是本次缩略图的逐图观察，id 与样本序号（及后续附件）一致。如需查看范围外的其他分类参考图，可先用 search_samples 查找再调用 inspect_images。以可见画面为判断依据，不按文件名猜测。注明不确定性，无法判断时保留原标注。'
+        ? allowRefs
+          ? '本轮输入为 JSON。query 是用户要求，observations 是本次缩略图的逐图观察，id 与样本序号（及后续附件）一致。已授权查阅范围外的其他分类参考图，可先用 search_samples 查找再调用 inspect_images。以可见画面为判断依据，不按文件名猜测。注明不确定性，无法判断时保留原标注。'
+          : '本轮输入为 JSON。query 是用户要求，observations 是本次缩略图的逐图观察，id 与样本序号（及后续附件）一致。未授权查看本次范围之外的项目图片，不要向 inspect_images 传入 p1..pM 编号。以可见画面为判断依据，不按文件名猜测。注明不确定性，无法判断时保留原标注。'
         : attachments.length
           ? '本轮输入为 JSON。query 是用户要求，observations 是本次附件缩略图的逐图观察。没有提供样本图片。'
           : '本次没有提供图片，不能声称看过画面或据此作判断。需要看图时提示用户开启本次缩略图授权。') +

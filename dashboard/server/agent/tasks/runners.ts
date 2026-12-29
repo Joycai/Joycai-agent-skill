@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
@@ -207,9 +207,10 @@ export async function startWorkspaceInitTask(
   const initReason = survey.summary.hasProjectJson
     ? 'broken_manifest'
     : 'missing_studio'
+  const targetKey = createHash('sha256').update(root).digest('hex').slice(0, 24)
   const entry: ServerAiTaskEntry = {
     taskId,
-    projectId: input.id || `init:${survey.summary.folder}`,
+    projectId: input.id || `init:${targetKey}`,
     projectTitle: survey.summary.folder,
     kind: 'workspace_init',
     title: `初始化工作区 · ${survey.summary.folder}`,
@@ -220,6 +221,7 @@ export async function startWorkspaceInitTask(
     updatedAt: now,
     repairToken: input.repairToken,
     repairId: input.id,
+    targetKey,
     folder: survey.summary.folder,
     initReason,
     workspaceRoot: root,
@@ -255,6 +257,7 @@ export async function startWorkspaceInitTask(
       entry.workspaceInitPlan = res.plan
       const result: WorkspaceInitTaskResult = {
         ...(input.id ? { repairId: input.id } : {}),
+        targetKey,
         folder: survey.summary.folder,
         preview: res.preview,
       }
@@ -283,6 +286,7 @@ export async function applyWorkspaceInitTask(
   taskId: string,
   planDigest: string,
   query?: CatalogQuery,
+  expectedTargetKey?: string,
 ) {
   pruneTasks()
   const map = getTaskMap()
@@ -295,6 +299,13 @@ export async function applyWorkspaceInitTask(
     !entry.workspaceInitPlan
   ) {
     throw new SyncError('初始化方案已失效或不存在，请重新运行 AI 初始化。', 409)
+  }
+  if (
+    expectedTargetKey &&
+    entry.targetKey &&
+    expectedTargetKey !== entry.targetKey
+  ) {
+    throw new SyncError('初始化任务与当前目标目录不匹配，已阻止写入。', 409)
   }
   if (entry.workspaceInitPlan.planDigest !== planDigest) {
     throw new SyncError('初始化方案摘要不匹配，请重新审阅后再确认。', 409)
@@ -599,6 +610,10 @@ export function startImagePlanTask(
         proposal: res.proposal,
         artwork: res.artwork,
         text: res.text,
+        changes: res.changes,
+        ...(res.deletions?.length ? { deletions: res.deletions } : {}),
+        ...(res.imports?.length ? { imports: res.imports } : {}),
+        ...(res.replacements?.length ? { replacements: res.replacements } : {}),
       }
       entry.status = 'needs_review'
       entry.updatedAt = doneAt

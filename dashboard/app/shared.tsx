@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Check, CircleDashed, ImageOff, Minus, MoreHorizontal } from 'lucide-react'
 import { type Sample, type MediaMap, type Status, labels, uncategorized } from '../shared/library'
 import { previewUrl } from './browser-library'
@@ -9,6 +10,7 @@ export type ViewProps = {
   media: MediaMap
   categories: string[]
   selected: ReadonlySet<string>
+  canMutate?: boolean
   toggle: (s: Sample) => void
   edit: (s: Sample) => void
   decide: (s: Sample, d: Status) => void
@@ -24,6 +26,10 @@ export function Art({
 }) {
   const original = media.get(s.path)?.url
   const url = compact && original ? previewUrl(original) : original
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    setFailed(false)
+  }, [url])
   if (s.tile != null)
     return (
       <span
@@ -35,11 +41,20 @@ export function Art({
         }}
       />
     )
-  if (url) return <img className="art" src={url} loading="lazy" alt={s.title} />
+  if (url && !failed)
+    return (
+      <img
+        className="art"
+        src={url}
+        loading="lazy"
+        alt={s.title}
+        onError={() => setFailed(true)}
+      />
+    )
   return (
     <span className="art missing">
       <ImageOff size={20} />
-      {media.has(s.path) ? '缺少原图' : '未连接原图'}
+      {failed ? '加载失败' : media.has(s.path) ? '缺少原图' : '未连接原图'}
     </span>
   )
 }

@@ -67,10 +67,21 @@ export type Snapshot = BuildStatus & {
     deleted: number
   }
 }
-export class SyncConflict extends Error {}
+export class SyncConflict extends Error {
+  status = 409
+}
+export class HttpError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
 export class SyncRepairableError extends Error {
+  status = 422
   repairToken?: string
   repairId?: string
+  targetKey?: string
   folder?: string
   needsInit?: boolean
   initReason?: WorkspaceInitReason
@@ -80,6 +91,7 @@ export class SyncRepairableError extends Error {
     info: {
       repairToken?: string
       repairId?: string
+      targetKey?: string
       folder?: string
       needsInit?: boolean
       initReason?: WorkspaceInitReason
@@ -89,6 +101,7 @@ export class SyncRepairableError extends Error {
     super(message)
     this.repairToken = info.repairToken
     this.repairId = info.repairId
+    this.targetKey = info.targetKey
     this.folder = info.folder
     this.needsInit = info.needsInit
     this.initReason = info.initReason
@@ -142,12 +155,13 @@ export async function live<T = Snapshot>(
       throw new SyncRepairableError(message, {
         repairToken: data.repairToken,
         repairId: data.repairId,
+        targetKey: data.targetKey,
         folder: data.folder,
         needsInit: Boolean(data.needsInit),
         initReason: data.initReason,
         workspaceSummary: data.workspaceSummary,
       })
-    throw Error(message)
+    throw new HttpError(message, res.status)
   }
   const value = await res.json()
   // Only the current page is ever materialized here. Whole-project export

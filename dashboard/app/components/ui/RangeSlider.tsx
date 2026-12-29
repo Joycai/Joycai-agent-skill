@@ -51,6 +51,7 @@ export function RangeSlider({
         value={idx}
         disabled={disabled}
         aria-label={label}
+        aria-valuetext={formatValue(value)}
         onChange={(e) => {
           const next = stops[Number(e.target.value)]
           if (next !== undefined) onChange(next)

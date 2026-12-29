@@ -1,4 +1,5 @@
 import {
+  engineEfforts,
   engines,
   localModelPattern,
   type Engine,
@@ -92,8 +93,13 @@ export function resolveSelectedAiTarget(
 export function withLocalCliPrefs(target: AiIndexTarget): AiIndexTarget {
   if (target.kind !== 'local') return target
   const prefs = readLocalCliPrefs()
-  const model = prefs.models[target.engine]?.trim()
-  const effort = prefs.efforts[target.engine]
+  const rawModel = prefs.models[target.engine]
+  const model = typeof rawModel === 'string' ? rawModel.trim() : ''
+  const rawEffort = prefs.efforts[target.engine]
+  const effort =
+    rawEffort && engineEfforts[target.engine].includes(rawEffort)
+      ? rawEffort
+      : undefined
   return {
     ...target,
     ...(model && localModelPattern.test(model) ? { model } : {}),

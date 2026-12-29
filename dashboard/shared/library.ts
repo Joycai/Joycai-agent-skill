@@ -58,6 +58,16 @@ export type Manifest = {
 
 export const demoCategories = ['角色设计', '环境场景', '载具设计', '道具细节']
 
+export function getSubcategories(
+  meta: Pick<Meta, 'subcategories'> | undefined,
+  category: string,
+): string[] {
+  const map = meta?.subcategories
+  if (!map || !category || !Object.hasOwn(map, category)) return []
+  const list = map[category]
+  return Array.isArray(list) ? list : []
+}
+
 export function safePath(path: string) {
   return (
     typeof path === 'string' &&
@@ -147,7 +157,7 @@ export function validateMeta(meta: Meta) {
           (typeof s.subcategory === 'string' &&
             (s.subcategory === '' ||
               (s.category !== '' &&
-                !!meta.subcategories?.[s.category]?.includes(s.subcategory))))),
+                getSubcategories(meta, s.category).includes(s.subcategory))))),
     )
   )
     throw Error('meta.json 格式不受支持，已停止导入')
@@ -171,9 +181,29 @@ function cloneSubcategories(
 ): Record<string, string[]> {
   const out: Record<string, string[]> = {}
   if (sub) {
-    for (const [k, v] of Object.entries(sub)) out[k] = [...v]
+    for (const [k, v] of Object.entries(sub)) {
+      Object.defineProperty(out, k, {
+        value: [...v],
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    }
   }
   return out
+}
+
+function setSubcategoryList(
+  map: Record<string, string[]>,
+  category: string,
+  list: string[],
+) {
+  Object.defineProperty(map, category, {
+    value: list,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  })
 }
 
 export function applyChanges(
@@ -194,8 +224,12 @@ export function applyChanges(
     : undefined
   const ensureSub = (cat: string, sub: string) => {
     if (!subcategories || !cat || !sub) return
-    const list = (subcategories[cat] ??= [])
-    if (!list.includes(sub)) list.push(sub)
+    if (Object.hasOwn(subcategories, cat)) {
+      const list = subcategories[cat]
+      if (!list.includes(sub)) list.push(sub)
+    } else {
+      setSubcategoryList(subcategories, cat, [sub])
+    }
   }
   if (category && subcategory) ensureSub(category, subcategory)
   for (const { patch } of changes)
@@ -285,11 +319,14 @@ export function addSubcategory(
     !meta.categories.includes(category) ||
     !next ||
     next === uncategorized ||
-    meta.subcategories?.[category]?.includes(next)
+    getSubcategories(meta, category).includes(next)
   )
     throw Error('请填写不重复的有效子分类名')
   const subcategories = cloneSubcategories(meta.subcategories)
-  subcategories[category] = [...(subcategories[category] ?? []), next]
+  const current = Object.hasOwn(subcategories, category)
+    ? subcategories[category]
+    : []
+  setSubcategoryList(subcategories, category, [...current, next])
   return validateMeta({
     ...meta,
     revision: meta.revision + 1,
@@ -304,10 +341,10 @@ export function renameSubcategory(
   to: string,
 ): Meta {
   const next = to.trim()
-  const list = meta.subcategories?.[category]
+  const list = getSubcategories(meta, category)
   if (
     !meta.categories.includes(category) ||
-    !list?.includes(from) ||
+    !list.includes(from) ||
     !next ||
     next === uncategorized ||
     next === from ||
@@ -333,8 +370,8 @@ export function deleteSubcategory(
   category: string,
   name: string,
 ): Meta {
-  const list = meta.subcategories?.[category]
-  if (!meta.categories.includes(category) || !list?.includes(name))
+  const list = getSubcategories(meta, category)
+  if (!meta.categories.includes(category) || !list.includes(name))
     throw Error('找不到要删除的子分类')
   const subcategories = cloneSubcategories(meta.subcategories)
   const remaining = list.filter((item) => item !== name)
@@ -373,7 +410,7 @@ export function reorderSubcategories(
   category: string,
   order: string[],
 ): Meta {
-  const list = meta.subcategories?.[category] ?? []
+  const list = getSubcategories(meta, category)
   if (
     !meta.categories.includes(category) ||
     !Array.isArray(order) ||

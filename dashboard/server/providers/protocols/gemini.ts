@@ -235,7 +235,7 @@ export async function readGeminiTurn(
   signal.throwIfAborted()
   check(calls.length || text.trim(), '模型没有返回文本或工具调用。')
   check(
-    finish === 'STOP' || finish === 'FINISH_REASON_UNSPECIFIED' || calls.length > 0,
+    finish === 'STOP' || finish === 'FINISH_REASON_UNSPECIFIED',
     '模型未完整结束文本或工具调用。',
   )
   const message: ChatMessage = {

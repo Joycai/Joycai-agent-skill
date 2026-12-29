@@ -39,12 +39,12 @@ export function BatchReport({
   const heading = useRef<HTMLDivElement>(null)
   const { id, job: key } = job
   const stale = !isCurrentBatch(job, snapshot)
-  const changed = useMemo(
-    () => new Set(report?.changes.map((c) => c.path)),
+  const changeMap = useMemo(
+    () => new Map(report?.changes.map((c) => [c.path, c.patch])),
     [report],
   )
   useEffect(() => {
-    if (!open || report) return
+    if (!open) return
     const request: BatchRequest = { op: 'report', id, job: key }
     let active = true
     const timer = setTimeout(() => {
@@ -63,7 +63,7 @@ export function BatchReport({
       active = false
       clearTimeout(timer)
     }
-  }, [id, key, version, open, report])
+  }, [id, key, version, open])
   const expires = report?.proposal?.expires
   useEffect(() => {
     if (!expires) return
@@ -93,7 +93,7 @@ export function BatchReport({
     const ids = new Set(
       report.changedIds ??
         snapshot.meta.samples
-          .filter((s) => changed.has(s.path))
+          .filter((s) => changeMap.has(s.path))
           .map((s) => s.sample_id),
     )
     return report.rows.filter((row) => ids.has(row.sampleId))
@@ -103,7 +103,7 @@ export function BatchReport({
     canFocus,
     filter,
     matches,
-    changed,
+    changeMap,
     snapshot.meta.samples,
   ])
   const pages = Math.ceil(visible.length / pageSize)
@@ -256,7 +256,13 @@ export function BatchReport({
         rows.map((row, i) => {
           const sample = samples.get(row.sampleId)
           const url = !stale && sample && urls.get(sample.path)
-          const change = sample && !stale && changed.has(sample.path)
+          const patch = sample && !stale ? changeMap.get(sample.path) : undefined
+          const skippedNoParent =
+            job.mode === 'subcategory' &&
+            !patch &&
+            row.subcategory !== undefined &&
+            sample &&
+            !sample.category
           const value = row.decision
             ? labels[row.decision]
             : (row.category ?? row.subcategory ?? row.note)
@@ -300,12 +306,21 @@ export function BatchReport({
                 </small>
               )}
               {value &&
-                (change ? (
-                  <div className="delta">
-                    <span>{before}</span>
-                    <ArrowRight size={14} />
-                    <b>{value}</b>
-                  </div>
+                (patch ? (
+                  <>
+                    <div className="delta">
+                      <span>{before}</span>
+                      <ArrowRight size={14} />
+                      <b>{value}</b>
+                    </div>
+                    {patch.subcategory === '' && sample?.subcategory && (
+                      <small dir="auto">
+                        二级分类：{sample.subcategory} → 已清空
+                      </small>
+                    )}
+                  </>
+                ) : skippedNoParent ? (
+                  <small dir="auto">已跳过（缺少一级分类） · {value}</small>
                 ) : (
                   <small dir="auto">
                     {stale ? '建议' : '保持'} · {value}

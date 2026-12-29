@@ -102,6 +102,7 @@
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
+  max-width: 100%;
 }
 
 .docs-item-excerpt {
@@ -308,15 +309,34 @@
 }
 
 /* Rendered Markdown Typography */
+.doc-badge.cat {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .md-body {
   color: var(--ink-1);
   font-size: 0.875rem;
   line-height: 1.68;
   max-width: 74ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .md-body > :first-child {
   margin-top: 0;
+}
+
+.md-body :is(h1, h2, h3, h4, h5, h6) {
+  display: block;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  margin-left: 0;
+  margin-right: 0;
 }
 
 .md-h1,
@@ -560,7 +580,7 @@
 
 .docs-index-bar {
   position: relative;
-  z-index: 10;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -731,7 +751,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex: 1;
-  min-height: 280px;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -742,7 +762,7 @@
 .doc-editor-textarea {
   width: 100%;
   height: 100%;
-  min-height: 260px;
+  min-height: 0;
   padding: 16px 18px;
   border: 0;
   outline: none;
@@ -901,7 +921,7 @@
 @container (max-width: 780px) {
   .doc-editor-panes.split {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(160px, 1fr) minmax(160px, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
   .doc-editor-preview {
     border-left: 0;
@@ -912,10 +932,34 @@
 @media (max-width: 900px) {
   .doc-editor-panes.split {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(160px, 1fr) minmax(160px, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
   .doc-editor-preview {
     border-left: 0;
     border-top: 1px solid var(--border-subtle);
+  }
+}
+
+@media (max-height: 600px) {
+  .docs-root {
+    height: auto;
+    min-height: 100%;
+  }
+  .docs-layout {
+    flex: none;
+  }
+  .docs-list {
+    max-height: 240px;
+  }
+  .docs-reader {
+    overflow: visible;
+    min-height: 360px;
+  }
+  .docs-reader-body {
+    flex: none;
+    overflow: visible;
+  }
+  .doc-editor-panes {
+    min-height: 260px;
   }
 }

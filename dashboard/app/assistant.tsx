@@ -10,7 +10,7 @@ import BatchPanel from './batch-panel'
 import { Sample, Meta, Change, propose } from '../shared/library'
 import { previewUrl } from './browser-library'
 
-import { live, type Snapshot } from './sync'
+import { HttpError, live, type Snapshot } from './sync'
 import type { CatalogScope } from '../shared/catalog'
 import { readTargets, useAssistantRows } from './use-assistant-rows'
 import {
@@ -78,7 +78,12 @@ export default function Assistant({
   localStatusManaged?: boolean
   backgroundTasks?: AiTaskRecord[]
   onTasksMutated?: () => void
-  focusRequest?: { seq: number; tab: 'chat' | 'batch'; taskId?: string } | null
+  focusRequest?: {
+    seq: number
+    projectId?: string
+    tab: 'chat' | 'batch'
+    taskId?: string
+  } | null
 }) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [previewed, setPreviewed] = useState<string>()
@@ -88,6 +93,7 @@ export default function Assistant({
   const [authorization, setAuthorization] = useState('')
   const [consent, setConsent] = useState('')
   const [visionConsent, setVisionConsent] = useState('')
+  const [allowProjectRefs, setAllowProjectRefs] = useState(false)
   const [running, setRunning] = useState(false)
   const [batch, setBatch] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
@@ -103,6 +109,7 @@ export default function Assistant({
   const onTasksMutatedRef = useRef(onTasksMutated)
   onTasksMutatedRef.current = onTasksMutated
   const conversationRef = useRef<HTMLDivElement>(null)
+  const stickToBottomRef = useRef(true)
   const end = useRef<HTMLDivElement>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
 
@@ -133,6 +140,13 @@ export default function Assistant({
   const generate = !!local && localMode === 'generate'
   const editImage = !!local && localMode === 'edit'
   const media = generate || editImage
+  const available = providers?.models.filter((m) => m.verifiedAt) ?? []
+  const model = snapshot?.initialized
+    ? available.find((m) => m.id === (choice ?? providers?.defaultModelId))
+    : undefined
+  const provider = providers?.providers.find((p) => p.id === model?.providerId)
+  const route = model && provider
+  const effectiveBatch = Boolean(snapshot?.initialized && batch)
 
   const {
     attachments,
@@ -152,16 +166,10 @@ export default function Assistant({
     snapshot,
     thread,
     media,
+    enabled: Boolean(local || route),
     running,
     busy,
   })
-
-  const available = providers?.models.filter((m) => m.verifiedAt) ?? []
-  const model = snapshot?.initialized
-    ? available.find((m) => m.id === (choice ?? providers?.defaultModelId))
-    : undefined
-  const provider = providers?.providers.find((p) => p.id === model?.providerId)
-  const route = model && provider
   const count = generate
     ? selected
       ? (catalog?.count ?? scope.length)
@@ -262,10 +270,11 @@ export default function Assistant({
   useEffect(() => {
     setConsent('')
     setVisionConsent('')
+    setAllowProjectRefs(false)
   }, [disclosure, open, batch])
   useEffect(() => setAuthorization(''), [permission, open, batch])
   useEffect(() => {
-    if (turns.length && conversationRef.current) {
+    if (turns.length && conversationRef.current && stickToBottomRef.current) {
       conversationRef.current.scrollTop = conversationRef.current.scrollHeight
     }
   }, [turns, previewed, open, batch])
@@ -345,12 +354,18 @@ export default function Assistant({
   // Handle explicit focus requests from the top-bar task indicator
   useEffect(() => {
     if (!focusRequest || focusRequest.seq === lastFocusSeqRef.current) return
+    if (
+      focusRequest.projectId &&
+      snapshot?.id &&
+      focusRequest.projectId !== snapshot.id
+    )
+      return
     lastFocusSeqRef.current = focusRequest.seq
-    setBatch(focusRequest.tab === 'batch')
+    setBatch(focusRequest.tab === 'batch' && Boolean(snapshot?.initialized))
     if (focusRequest.tab === 'chat' && conversationRef.current) {
       conversationRef.current.scrollTop = conversationRef.current.scrollHeight
     }
-  }, [focusRequest])
+  }, [focusRequest, snapshot?.id, snapshot?.initialized])
 
   // Hydrate running / needs_review background assistant tasks after reload or switch
   useEffect(() => {
@@ -476,7 +491,12 @@ export default function Assistant({
               status: '',
               proposal: res.proposal,
               artwork: res.artwork,
-              changes: [],
+              changes: res.changes ?? [],
+              ...(res.deletions?.length ? { deletions: res.deletions } : {}),
+              ...(res.imports?.length ? { imports: res.imports } : {}),
+              ...(res.replacements?.length
+                ? { replacements: res.replacements }
+                : {}),
               planRunning: false,
               rev: meta.revision,
               fingerprint: snapshot.fingerprint,
@@ -544,6 +564,10 @@ export default function Assistant({
                     imagePlan: undefined,
                     proposal: res.proposal,
                     artwork: res.artwork,
+                    changes: res.changes ?? t.changes,
+                    deletions: res.deletions ?? t.deletions,
+                    imports: res.imports ?? t.imports,
+                    replacements: res.replacements ?? t.replacements,
                     text: res.text || t.text,
                   }
                 : t,
@@ -651,8 +675,25 @@ export default function Assistant({
           try {
             const still = await pollOne(id)
             if (still) anyStillRunning = true
-          } catch {
-            anyStillRunning = true
+          } catch (e) {
+            if (
+              e instanceof HttpError &&
+              (e.status === 404 || e.status === 401 || e.status === 403)
+            ) {
+              if (active.current?.taskId === id) active.current = null
+              setRunning(false)
+              setTurns((prev) =>
+                prev.map((t) =>
+                  t.taskId === id
+                    ? { ...t, taskRunning: false, status: '任务已清理' }
+                    : t.planTaskId === id
+                      ? { ...t, planRunning: false }
+                      : t,
+                ),
+              )
+            } else {
+              anyStillRunning = true
+            }
           }
         }),
       )
@@ -726,6 +767,7 @@ export default function Assistant({
     setTurns([])
     setConsent('')
     setVisionConsent('')
+    setAllowProjectRefs(false)
     setAuthorization('')
     thread.current = ''
   }
@@ -825,6 +867,7 @@ export default function Assistant({
     setRunning(true)
     setConsent('')
     setVisionConsent('')
+    setAllowProjectRefs(false)
     const sourceLabel = local
       ? engines[local] +
         (localModel ? ' · ' + localModel : '') +
@@ -909,11 +952,7 @@ export default function Assistant({
                     ...(localEffort ? { effort: localEffort } : {}),
                     authorized: true as const,
                   },
-                  sendImages:
-                    vision ||
-                    editImage ||
-                    (generate && count > 0) ||
-                    turnAttachments.length > 0,
+                  sendImages: vision || editImage || (generate && count > 0),
                 }
               : {
                   modelId: model!.id,
@@ -923,6 +962,7 @@ export default function Assistant({
                   ...(vision && {
                     sendImages: true,
                     visionVerifiedAt: effectiveVision!,
+                    ...(allowProjectRefs ? { allowProjectRefs: true } : {}),
                   }),
                 }),
             revision: meta.revision,
@@ -961,7 +1001,7 @@ export default function Assistant({
   return (
     <aside className="assistant">
       <AssistantHeader
-        batch={batch}
+        batch={effectiveBatch}
         onBatchChange={setBatch}
         initialized={!!snapshot?.initialized}
         local={local}
@@ -974,7 +1014,7 @@ export default function Assistant({
         onClear={clear}
         onClose={close}
       />
-      {snapshot?.initialized && batch && (
+      {effectiveBatch && snapshot && (
         <BatchPanel
           open={open}
           snapshot={snapshot}
@@ -993,8 +1033,13 @@ export default function Assistant({
       <div
         ref={conversationRef}
         className="conversation"
-        hidden={batch}
+        hidden={effectiveBatch}
         aria-live="polite"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          stickToBottomRef.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 48
+        }}
       >
         {!turns.length ? (
           <div className="welcome">
@@ -1132,13 +1177,17 @@ export default function Assistant({
                     void live('dismissTask', {
                       taskId: target.taskId,
                       resolution: 'dismissed',
-                    }).finally(() => onTasksMutated?.())
+                    })
+                      .catch(() => null)
+                      .finally(() => onTasksMutated?.())
                   }
                   if (target?.planTaskId) {
                     void live('dismissTask', {
                       taskId: target.planTaskId,
                       resolution: 'dismissed',
-                    }).finally(() => onTasksMutated?.())
+                    })
+                      .catch(() => null)
+                      .finally(() => onTasksMutated?.())
                   }
                   updateAt(i, { result: '已取消' })
                 }}
@@ -1220,7 +1269,7 @@ export default function Assistant({
         <div ref={end} />
       </div>
       <AssistantDock
-        batch={batch}
+        batch={effectiveBatch}
         reviewingImage={reviewingImage}
         snapshot={snapshot}
         local={local}
@@ -1250,6 +1299,8 @@ export default function Assistant({
         disclosure={disclosure}
         setConsent={setConsent}
         setVisionConsent={setVisionConsent}
+        allowProjectRefs={allowProjectRefs}
+        setAllowProjectRefs={setAllowProjectRefs}
         permission={permission}
         authorization={authorization}
         setAuthorization={setAuthorization}

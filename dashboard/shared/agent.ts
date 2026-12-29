@@ -161,6 +161,7 @@ export type RunInput = RunKey &
     scope: string[]
     scopeType?: 'selected' | 'view'
     notes: boolean
+    allowProjectRefs?: boolean
     attachments?: AttachmentRef[]
   }
 export type Deletion = { path: string; reason: string }

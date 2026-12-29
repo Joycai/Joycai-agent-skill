@@ -1,6 +1,7 @@
 import { Images, ListFilter, Tags } from 'lucide-react'
-import type {
-  Artwork,
+import {
+  engineEfforts,
+  type Artwork,
   AttachmentRef,
   Deletion,
   Engine,
@@ -33,11 +34,19 @@ export function readLocalCliPrefs(): LocalCliPrefs {
   if (typeof window === 'undefined') return { models: {}, efforts: {} }
   try {
     const raw = JSON.parse(localStorage.getItem(LOCAL_CLI_PREFS_KEY) || '{}')
-    return {
-      models: typeof raw?.models === 'object' && raw.models ? raw.models : {},
-      efforts:
-        typeof raw?.efforts === 'object' && raw.efforts ? raw.efforts : {},
+    const models: Partial<Record<Engine, string>> = {}
+    const efforts: Partial<Record<Engine, LocalEffort | ''>> = {}
+    for (const eng of ['codex', 'agy'] as Engine[]) {
+      const m = raw?.models?.[eng]
+      if (typeof m === 'string') models[eng] = m
+      const ef = raw?.efforts?.[eng]
+      if (
+        typeof ef === 'string' &&
+        (ef === '' || engineEfforts[eng].includes(ef as LocalEffort))
+      )
+        efforts[eng] = ef as LocalEffort | ''
     }
+    return { models, efforts }
   } catch {
     return { models: {}, efforts: {} }
   }

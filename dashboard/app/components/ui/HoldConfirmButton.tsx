@@ -26,10 +26,14 @@ export function HoldConfirmButton({
 }) {
   const [holding, setHolding] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const activePointerIdRef = useRef<number | null>(null)
+  const disabledRef = useRef(disabled)
+  disabledRef.current = disabled
   const onConfirmRef = useRef(onConfirm)
   onConfirmRef.current = onConfirm
 
   const cancel = useCallback(() => {
+    activePointerIdRef.current = null
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current)
       timerRef.current = null
@@ -38,18 +42,33 @@ export function HoldConfirmButton({
   }, [])
 
   const start = useCallback(() => {
-    if (disabled || timerRef.current !== null) return
+    if (disabledRef.current || timerRef.current !== null) return
     setHolding(true)
     timerRef.current = setTimeout(() => {
       timerRef.current = null
+      activePointerIdRef.current = null
       setHolding(false)
-      onConfirmRef.current()
+      if (!disabledRef.current) onConfirmRef.current()
     }, holdMs)
-  }, [disabled, holdMs])
+  }, [holdMs])
 
   useEffect(() => {
     if (disabled) cancel()
   }, [disabled, cancel])
+
+  useEffect(() => {
+    if (!holding) return
+    const onBlur = () => cancel()
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') cancel()
+    }
+    window.addEventListener('blur', onBlur)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [holding, cancel])
 
   useEffect(() => cancel, [cancel])
 
@@ -64,10 +83,26 @@ export function HoldConfirmButton({
       }
       data-holding={holding ? 'true' : undefined}
       onPointerDown={(e) => {
-        if (disabled) return
+        if (disabled || !e.isPrimary) return
         if (e.pointerType === 'mouse' && e.button !== 0) return
+        activePointerIdRef.current = e.pointerId
         e.currentTarget.setPointerCapture?.(e.pointerId)
         start()
+      }}
+      onPointerMove={(e) => {
+        if (activePointerIdRef.current !== e.pointerId) return
+        const rect = e.currentTarget.getBoundingClientRect()
+        if (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        ) {
+          if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+            e.currentTarget.releasePointerCapture?.(e.pointerId)
+          }
+          cancel()
+        }
       }}
       onPointerUp={cancel}
       onPointerCancel={cancel}

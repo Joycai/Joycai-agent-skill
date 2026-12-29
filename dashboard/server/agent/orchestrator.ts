@@ -464,6 +464,10 @@ export async function executePlan(
     proposal: { id, thread, runId, digest: nextDigest, expires },
     artwork,
     text,
+    changes: data.changes,
+    ...(data.deletions?.length && { deletions: data.deletions }),
+    ...(data.imports?.length && { imports: data.imports }),
+    ...(data.replacements?.length && { replacements: data.replacements }),
   }
 }
 
