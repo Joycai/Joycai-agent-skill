@@ -87,6 +87,8 @@ export const agyAdapter: LocalEngineAdapter = {
   label: 'agy',
   efforts: engineEfforts.agy,
   supportsImageGeneration: true,
+  formatMediaPromptInstructions: () =>
+    ' Use the CLI’s built-in image-generator for this request (or an available MCP image tool if preferred). Delegate the image task to that built-in image-generator only. It owns the generate_image tool even if you do not have that tool directly. Request one image only. If using an MCP image tool, save the result to ./result.png; otherwise leave the image in the native conversation artifacts directory. Do not run a shell command or copy, move or convert the image. Return only the exact final image filename on its own line.',
   async listModels(cli: ExecutableInfo, signal: AbortSignal) {
     const output = await runProcess(
       cli.file,

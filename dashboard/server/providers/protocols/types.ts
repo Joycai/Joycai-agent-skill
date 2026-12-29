@@ -1,3 +1,4 @@
+import type { FetchedModel, Provider } from '../../../shared/providers.ts'
 import type { Protocol, ReasoningEffort } from '../../../shared/model-presets.ts'
 
 export type ChatMessage = Record<string, unknown>
@@ -41,6 +42,12 @@ export type ProtocolAdapter = {
     signal: AbortSignal,
     onText: (delta: string) => void,
   ) => Promise<Reply>
+  listModels?: (ctx: {
+    baseUrl: string
+    apiKey?: string
+    auth: Provider['auth']
+    signal: AbortSignal
+  }) => Promise<FetchedModel[]>
 }
 
 import { isBlockedPrivateHost, isLoopbackHost } from '../secrets.ts'

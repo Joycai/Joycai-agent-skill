@@ -213,6 +213,7 @@ export async function runAgent(
       const imagePlan = registry.imagePlan()
       const imports = registry.imports()
       const replacements = registry.replacements()
+      const extensions = registry.extensions()
       const expires = Date.now() + agentLimits.approval
       const payload: ProposalPayload = {
         runId,
@@ -227,6 +228,7 @@ export async function runAgent(
         ...(imagePlan && { imagePlan }),
         ...(imports.length && { imports }),
         ...(replacements.length && { replacements }),
+        ...(extensions && { extensions }),
         expires,
       }
       const needsApproval = !!(
@@ -235,7 +237,8 @@ export async function runAgent(
         artwork ||
         imagePlan ||
         imports.length ||
-        replacements.length
+        replacements.length ||
+        extensions
       )
       const digest = hashProposal(payload)
       if (png) keepImage(runId, png, expires)
@@ -290,6 +293,10 @@ export async function runAgent(
         })),
         toolContext,
         emit,
+        {
+          toolSources: options?.toolSources,
+          contextProviders: options?.contextProviders,
+        },
       )
       signal.throwIfAborted()
       audit.push(...result.calls)

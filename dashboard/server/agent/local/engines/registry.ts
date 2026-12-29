@@ -43,14 +43,14 @@ registerLocalEngine(codexAdapter)
 registerLocalEngine(agyAdapter)
 
 export async function localStatus(): Promise<LocalStatus> {
-  const result: LocalStatus = {}
+  const result: Record<string, string> = {}
   for (const adapter of engineAdapters.values()) {
     const cli = await executable(adapter.id)
-    if (cli && (adapter.id === 'codex' || adapter.id === 'agy')) {
+    if (cli) {
       result[adapter.id] = cli.stamp
     }
   }
-  return result
+  return result as LocalStatus
 }
 
 export async function listLocalModels(

@@ -10,7 +10,10 @@ import {
   type Proposal,
 } from '../../../shared/agent.ts'
 import { validateLocalRoute } from '../../agent/local/validation.ts'
-import { invokeLocal } from '../../agent/local/engines/registry.ts'
+import {
+  getLocalEngine,
+  invokeLocal,
+} from '../../agent/local/engines/registry.ts'
 import { mediaInstructions } from '../../agent/prompts.ts'
 import { SyncError } from '../../core/errors.ts'
 import { getRuntimeStore } from '../../core/runtime-store.ts'
@@ -70,11 +73,15 @@ export function buildMediaPrompt(
   imageCount: number,
   query: string,
 ) {
-  return (
-    mediaInstructions +
+  const adapter = getLocalEngine(engine)
+  const engineInstructions =
+    adapter?.formatMediaPromptInstructions?.(mode, imageCount) ??
     (engine === 'agy'
       ? ' Use the CLI’s built-in image-generator for this request (or an available MCP image tool if preferred). Delegate the image task to that built-in image-generator only. It owns the generate_image tool even if you do not have that tool directly. Request one image only. If using an MCP image tool, save the result to ./result.png; otherwise leave the image in the native conversation artifacts directory. Do not run a shell command or copy, move or convert the image. Return only the exact final image filename on its own line.'
-      : ' Do not use other agents. Use built-in image_generation or any available MCP image tool, and save or copy the finished image to exactly ./result.png in the current directory.') +
+      : ' Do not use other agents. Use built-in image_generation or any available MCP image tool, and save or copy the finished image to exactly ./result.png in the current directory.')
+  return (
+    mediaInstructions +
+    engineInstructions +
     (mode === 'edit'
       ? imageCount > 1
         ? ' Edit the supplied source.png using the image editing tool with source.png as the primary input image and ref-*.png as additional style/detail references. Give the image tool the absolute paths as image references. Only change the specified part of the actual source image. Preserve unrequested details. Do not overwrite source.png.'
@@ -137,6 +144,8 @@ export const localCliImageBackend: ImageBackend = {
   supports: (req: ImageGenerationRequest) =>
     Boolean(
       req.route &&
+        !('kind' in req.route && req.route.kind === 'remote') &&
+        'engine' in req.route &&
         typeof req.route.engine === 'string' &&
         Object.hasOwn(engines, req.route.engine),
     ),
@@ -151,6 +160,9 @@ export const localCliImageBackend: ImageBackend = {
       targetCategory,
       targetSubcategory,
     } = req
+    if ('kind' in route && route.kind === 'remote') {
+      throw new SyncError('本机 CLI 后端不支持远程生图线路。', 400)
+    }
     const valid = validateLocalRoute(route, {
       requireMode: true,
       allowedModes: ['generate', 'edit'],
@@ -175,7 +187,7 @@ export const localCliImageBackend: ImageBackend = {
     }
 
     const fullPrompt = buildMediaPrompt(engine, mode, images.length, prompt)
-    const { output } = await invokeLocal(route, fullPrompt, images, signal)
+    const { output } = await invokeLocal(valid, fullPrompt, images, signal)
     return decodeGeneratedArtwork(output, engine, mode, primarySource, signal, {
       ...(images.length > 0 ? { referenceCount: images.length } : {}),
       targetCategory,

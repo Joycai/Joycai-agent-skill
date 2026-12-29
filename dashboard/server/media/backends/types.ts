@@ -2,10 +2,23 @@ import type { Artwork, LocalRoute } from '../../../shared/agent.ts'
 import type { Sample } from '../../../shared/library.ts'
 import type { DatabaseSync } from 'node:sqlite'
 
+export type ImageGenerationRoute =
+  | LocalRoute
+  | ({ kind: 'local' } & LocalRoute)
+  | {
+      kind: 'remote'
+      modelId: string
+      endpoint: string
+      model: string
+      mode: 'generate' | 'edit'
+      apiKey?: string
+      params?: Record<string, unknown>
+    }
+
 export type ImageGenerationRequest = {
   db: DatabaseSync
   projectId: string
-  route: LocalRoute
+  route: ImageGenerationRoute
   samples: Sample[]
   prompt: string
   signal: AbortSignal
