@@ -46,18 +46,31 @@ export function useAssistantRows(snapshot: Snapshot | null, target?: Target) {
   useEffect(() => {
     if (!key || !snapshot || !target) return
     const controller = new AbortController()
-    readTargets(snapshot, target, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setResult({ key, data })
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted)
-          setResult({
-            key,
-            error: e instanceof Error ? e.message : '读取样本失败',
-          })
-      })
-    return () => controller.abort()
+    let active = true
+    let started = false
+    let done = false
+    const timer = setTimeout(() => {
+      started = true
+      readTargets(snapshot, target, controller.signal)
+        .then((data) => {
+          if (active && !controller.signal.aborted) setResult({ key, data })
+        })
+        .catch((e) => {
+          if (active && !controller.signal.aborted)
+            setResult({
+              key,
+              error: e instanceof Error ? e.message : '读取样本失败',
+            })
+        })
+        .finally(() => {
+          done = true
+        })
+    }, 0)
+    return () => {
+      active = false
+      clearTimeout(timer)
+      if (started && !done) controller.abort()
+    }
     // Only the identity, exact revision and target matter. A build status
     // poll or re-render may replace both objects without changing any of them.
   }, [key])

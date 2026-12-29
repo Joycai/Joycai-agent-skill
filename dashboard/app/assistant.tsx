@@ -115,13 +115,17 @@ export default function Assistant({
   }, [localPrefs])
   useEffect(() => {
     if (!open || !snapshot?.initialized) return
-    const controller = new AbortController()
-    live<LocalStatus>('localStatus', {}, controller.signal)
-      .then(setLocalStatus)
-      .catch(() => {
-        if (!controller.signal.aborted) setLocalStatus({})
+    let active = true
+    live<LocalStatus>('localStatus', {})
+      .then((res) => {
+        if (active) setLocalStatus(res)
       })
-    return () => controller.abort()
+      .catch(() => {
+        if (active) setLocalStatus({})
+      })
+    return () => {
+      active = false
+    }
   }, [open, snapshot?.initialized])
   const local: Engine | undefined = snapshot?.initialized
     ? choice === 'local:codex'
@@ -145,30 +149,39 @@ export default function Assistant({
       return
     }
     const controller = new AbortController()
+    let active = true
+    let started = false
+    let done = false
     setLocalModelsLoading(true)
     setLocalModelsError('')
-    live<{ models: LocalModelOption[] }>(
-      'localModels',
-      { engine: local, stamp },
-      controller.signal,
-    )
-      .then((res) => {
-        if (controller.signal.aborted) return
-        loadedModelsKey.current[local] = key
-        setLocalModels((prev) => ({
-          ...prev,
-          [local]: Array.isArray(res.models) ? res.models : [],
-        }))
-      })
-      .catch((e) => {
-        if (controller.signal.aborted) return
-        setLocalModelsError(e instanceof Error ? e.message : '无法加载模型列表')
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLocalModelsLoading(false)
-      })
+    const timer = setTimeout(() => {
+      started = true
+      live<{ models: LocalModelOption[] }>(
+        'localModels',
+        { engine: local, stamp },
+        controller.signal,
+      )
+        .then((res) => {
+          if (!active || controller.signal.aborted) return
+          loadedModelsKey.current[local] = key
+          setLocalModels((prev) => ({
+            ...prev,
+            [local]: Array.isArray(res.models) ? res.models : [],
+          }))
+        })
+        .catch((e) => {
+          if (!active || controller.signal.aborted) return
+          setLocalModelsError(e instanceof Error ? e.message : '无法加载模型列表')
+        })
+        .finally(() => {
+          done = true
+          if (active && !controller.signal.aborted) setLocalModelsLoading(false)
+        })
+    }, 0)
     return () => {
-      controller.abort()
+      active = false
+      clearTimeout(timer)
+      if (started && !done) controller.abort()
       setLocalModelsLoading(false)
     }
   }, [open, snapshot?.initialized, local, stamp, reloadCount])
