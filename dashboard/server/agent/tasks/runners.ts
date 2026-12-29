@@ -17,14 +17,26 @@ import type {
   ImagePlanTaskResult,
   IndexUpdateTaskResult,
 } from '../../../shared/tasks.ts'
+import type { WorkspaceInitTaskResult } from '../../../shared/workspace-init.ts'
 import { SyncError } from '../../core/errors.ts'
+import { getRuntimeStore } from '../../core/runtime-store.ts'
+import type { CatalogQuery } from '../../../shared/catalog.ts'
 import { discardImage } from '../../media/backends/local-cli-backend.ts'
+import {
+  applyWorkspaceInitPlan,
+  hashProjectJson,
+} from '../../project/workspace-init.ts'
 import { connect } from '../../storage/db.ts'
 import {
   executePreparedReferenceIndexUpdate,
   prepareReferenceIndexUpdate,
   type UpdateReferenceIndexInput,
 } from '../document-index.ts'
+import {
+  executePreparedWorkspaceInit,
+  prepareWorkspaceInit,
+  type StartWorkspaceInitInput,
+} from '../workspace-init.ts'
 import { validateLocalRoute } from '../local/validation.ts'
 import {
   cancelRun,
@@ -152,6 +164,191 @@ export async function startIndexUpdateTask(
   })()
 
   return toPublicTask(entry, false)
+}
+
+export async function startWorkspaceInitTask(
+  db: DatabaseSync,
+  input: StartWorkspaceInitInput,
+): Promise<AiTaskRecord> {
+  pruneTasks()
+  const prepared = await prepareWorkspaceInit(db, input)
+  const { root, engineLabel, survey } = prepared
+  const map = getTaskMap()
+
+  for (const existing of map.values()) {
+    if (
+      existing.kind === 'workspace_init' &&
+      existing.workspaceRoot === root &&
+      existing.status === 'running'
+    ) {
+      throw new SyncError('该目录正在后台初始化中，请稍候。', 409)
+    }
+  }
+
+  const now = Date.now()
+  for (const existing of map.values()) {
+    if (
+      existing.kind === 'workspace_init' &&
+      existing.workspaceRoot === root &&
+      existing.status === 'needs_review'
+    ) {
+      existing.status = 'cancelled'
+      existing.updatedAt = now
+      existing.finishedAt = now
+      existing.progress = { stage: '已被新方案替代', detail: existing.subtitle }
+      existing.result = undefined
+      existing.workspaceInitPlan = undefined
+    }
+  }
+
+  const taskId = randomUUID()
+  const stop = new AbortController()
+  const baseProjectHash = await hashProjectJson(root)
+  const initReason = survey.summary.hasProjectJson
+    ? 'broken_manifest'
+    : 'missing_studio'
+  const entry: ServerAiTaskEntry = {
+    taskId,
+    projectId: input.id || `init:${survey.summary.folder}`,
+    projectTitle: survey.summary.folder,
+    kind: 'workspace_init',
+    title: `初始化工作区 · ${survey.summary.folder}`,
+    subtitle: engineLabel,
+    status: 'running',
+    progress: { stage: '正在准备目录扫描上下文…', detail: engineLabel },
+    startedAt: now,
+    updatedAt: now,
+    repairToken: input.repairToken,
+    repairId: input.id,
+    folder: survey.summary.folder,
+    initReason,
+    workspaceRoot: root,
+    workspaceProjectHash: baseProjectHash,
+    stop,
+  }
+  map.set(taskId, entry)
+
+  void (async () => {
+    try {
+      const res = await executePreparedWorkspaceInit(
+        prepared,
+        stop.signal,
+        (progress) => {
+          if (entry.status !== 'running') return
+          entry.progress = {
+            ...progress,
+            detail: progress.detail ?? engineLabel,
+          }
+          entry.updatedAt = Date.now()
+        },
+      )
+      if (stop.signal.aborted || entry.status !== 'running') return
+      const doneAt = Date.now()
+      entry.status = 'needs_review'
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+      entry.subtitle = res.engineLabel
+      entry.progress = {
+        stage: '方案已就绪，待确认写入',
+        detail: res.engineLabel,
+      }
+      entry.workspaceInitPlan = res.plan
+      const result: WorkspaceInitTaskResult = {
+        ...(input.id ? { repairId: input.id } : {}),
+        folder: survey.summary.folder,
+        preview: res.preview,
+      }
+      entry.result = result
+    } catch (err) {
+      if (entry.status !== 'running') return
+      const doneAt = Date.now()
+      if (stop.signal.aborted) {
+        entry.status = 'cancelled'
+        entry.progress = { stage: '已取消初始化', detail: engineLabel }
+      } else {
+        entry.status = 'failed'
+        entry.error = safeFailure(err)
+        entry.progress = { stage: '初始化失败', detail: engineLabel }
+      }
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+    }
+  })()
+
+  return toPublicTask(entry, false)
+}
+
+export async function applyWorkspaceInitTask(
+  db: DatabaseSync,
+  taskId: string,
+  planDigest: string,
+  query?: CatalogQuery,
+) {
+  pruneTasks()
+  const map = getTaskMap()
+  const entry = map.get(taskId)
+  if (
+    !entry ||
+    entry.kind !== 'workspace_init' ||
+    entry.status !== 'needs_review' ||
+    !entry.workspaceRoot ||
+    !entry.workspaceInitPlan
+  ) {
+    throw new SyncError('初始化方案已失效或不存在，请重新运行 AI 初始化。', 409)
+  }
+  if (entry.workspaceInitPlan.planDigest !== planDigest) {
+    throw new SyncError('初始化方案摘要不匹配，请重新审阅后再确认。', 409)
+  }
+
+  const root = entry.workspaceRoot
+  const plan = entry.workspaceInitPlan
+  const currentProjectHash = await hashProjectJson(root)
+  if (
+    entry.workspaceProjectHash !== undefined &&
+    currentProjectHash !== entry.workspaceProjectHash
+  ) {
+    const doneAt = Date.now()
+    entry.status = 'cancelled'
+    entry.updatedAt = doneAt
+    entry.finishedAt = doneAt
+    entry.progress = { stage: '目录状态已变化，方案已失效', detail: entry.subtitle }
+    entry.workspaceInitPlan = undefined
+    entry.result = undefined
+    throw new SyncError(
+      '目标目录在后台生成期间已发生变化，请重新检查并生成初始化方案。',
+      409,
+    )
+  }
+
+  entry.applying = true
+  entry.status = 'running'
+  entry.updatedAt = Date.now()
+  entry.progress = { stage: '正在备份并写入工作区…', detail: entry.subtitle }
+  try {
+    const snapshot = await applyWorkspaceInitPlan(db, root, plan, query)
+    if (!snapshot) {
+      throw new SyncError('初始化完成但未能打开项目快照，请重试。', 500)
+    }
+    if (entry.repairToken) {
+      getRuntimeStore().repairs.delete(entry.repairToken)
+    }
+    const doneAt = Date.now()
+    entry.projectId = snapshot.id
+    entry.status = 'completed'
+    entry.updatedAt = doneAt
+    entry.finishedAt = doneAt
+    entry.progress = { stage: '已初始化并打开项目', detail: entry.subtitle }
+    entry.workspaceInitPlan = undefined
+    entry.result = undefined
+    return snapshot
+  } catch (err) {
+    entry.status = 'needs_review'
+    entry.updatedAt = Date.now()
+    entry.progress = { stage: '写入失败，可重试或调整方案', detail: entry.subtitle }
+    throw err
+  } finally {
+    entry.applying = false
+  }
 }
 
 export function startAssistantTask(
@@ -486,7 +683,7 @@ export async function cancelAiTask(
 
   const entry = getTaskMap().get(taskId)
   if (!entry) return { task: null, cancelled: false }
-  if (entry.status !== 'running') {
+  if (entry.status !== 'running' || entry.applying) {
     return { task: toPublicTask(entry, false), cancelled: false }
   }
   const now = Date.now()
@@ -533,7 +730,12 @@ export function dismissAiTask(
       detail: entry.subtitle,
     }
     entry.result = undefined
+    entry.workspaceInitPlan = undefined
     return { ok: true }
+  }
+  if (entry.kind === 'workspace_init') {
+    entry.workspaceInitPlan = undefined
+    entry.result = undefined
   }
   if (
     resolution === 'dismissed' &&

@@ -1,4 +1,5 @@
 export {
+  applyWorkspaceInitTask,
   cancelAiTask,
   clearFinishedAiTasks,
   dismissAiTask,
@@ -8,4 +9,5 @@ export {
   startAssistantTask,
   startImagePlanTask,
   startIndexUpdateTask,
+  startWorkspaceInitTask,
 } from './tasks/runners.ts'

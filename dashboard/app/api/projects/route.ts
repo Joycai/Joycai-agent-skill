@@ -28,8 +28,11 @@ import {
 import {
   chooseProject,
   diagnoseProject,
+  handleOpenFailure,
   repairProject,
+  templateInitWorkspace,
 } from '../../../server/project/repair'
+import { applyWorkspaceInitTask } from '../../../server/agent/task-manager'
 import { imageFile } from '../../../server/project/media'
 import {
   listWorkspaceDocumentsState,
@@ -183,6 +186,39 @@ export async function POST(req: NextRequest) {
         ),
       )
     }
+    if (action === 'templateInit') {
+      return jsonOk(
+        await templateInitWorkspace(
+          db,
+          {
+            id,
+            repairToken:
+              typeof params.repairToken === 'string'
+                ? params.repairToken
+                : undefined,
+          },
+          query,
+        ),
+      )
+    }
+    if (action === 'applyWorkspaceInit') {
+      if (
+        typeof params.taskId !== 'string' ||
+        !params.taskId ||
+        typeof params.planDigest !== 'string' ||
+        !params.planDigest
+      ) {
+        throw new SyncError('无效的工作区初始化确认请求。', 400)
+      }
+      return jsonOk(
+        await applyWorkspaceInitTask(
+          db,
+          params.taskId,
+          params.planDigest,
+          query,
+        ),
+      )
+    }
     if (action === 'delete') {
       if (!id) throw new SyncError('无效项目。', 400)
       return jsonOk(
@@ -216,8 +252,8 @@ export async function POST(req: NextRequest) {
         ),
       )
     } catch (e) {
-      if (action === 'open' && e instanceof SyncError && e.status === 422) {
-        throw new SyncError(e.message, 422, { repairId: id })
+      if (action === 'open') {
+        await handleOpenFailure(db, id, e)
       }
       throw e
     }

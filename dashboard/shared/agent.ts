@@ -14,6 +14,7 @@ export const AGENT_ACTIONS = new Set([
   'listTasks',
   'getTask',
   'startIndexUpdate',
+  'startWorkspaceInit',
   'startAgent',
   'startImagePlan',
   'cancelTask',

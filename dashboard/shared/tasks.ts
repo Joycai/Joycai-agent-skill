@@ -7,8 +7,17 @@ import type {
   ReplaceProposal,
 } from './agent.ts'
 import type { Change } from './library.ts'
+import type {
+  WorkspaceInitReason,
+  WorkspaceInitTaskResult,
+} from './workspace-init.ts'
 
-export type AiTaskKind = 'index_update' | 'assistant_run' | 'image_plan' | 'batch'
+export type AiTaskKind =
+  | 'index_update'
+  | 'assistant_run'
+  | 'image_plan'
+  | 'batch'
+  | 'workspace_init'
 
 export type AiTaskStatus =
   | 'running'
@@ -62,6 +71,7 @@ export type AiTaskResult =
   | IndexUpdateTaskResult
   | AssistantRunTaskResult
   | ImagePlanTaskResult
+  | WorkspaceInitTaskResult
 
 export type AiTaskRecord = {
   taskId: string
@@ -80,6 +90,9 @@ export type AiTaskRecord = {
   thread?: string
   runId?: string
   batchJobId?: string
+  repairId?: string
+  folder?: string
+  initReason?: WorkspaceInitReason
   hasResult?: boolean
   result?: AiTaskResult
 }
