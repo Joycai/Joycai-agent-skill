@@ -102,6 +102,7 @@
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
+  max-width: 100%;
 }
 
 .docs-item-excerpt {
@@ -308,15 +309,34 @@
 }
 
 /* Rendered Markdown Typography */
+.doc-badge.cat {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .md-body {
   color: var(--ink-1);
   font-size: 0.875rem;
   line-height: 1.68;
   max-width: 74ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .md-body > :first-child {
   margin-top: 0;
+}
+
+.md-body :is(h1, h2, h3, h4, h5, h6) {
+  display: block;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  margin-left: 0;
+  margin-right: 0;
 }
 
 .md-h1,

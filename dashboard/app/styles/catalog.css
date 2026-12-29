@@ -86,11 +86,11 @@
 }
 .card-placeholder .caption {
   width: 70%;
-  height: 20px;
+  height: 24px;
 }
 .card-placeholder .subcaption {
   width: 44%;
-  height: 18px;
+  height: 20px;
 }
 .row[aria-hidden] .file {
   display: flex;

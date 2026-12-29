@@ -28,21 +28,35 @@ export function useSafeDialogDismiss(
   useEffect(() => {
     const dialog = ref.current
     if (!dialog || !enabled) return
-    let pressedOutside = false
+    let outsidePointerId: number | null = null
     const onDown = (e: PointerEvent) => {
-      pressedOutside = dialog.open && isPointerOutside(e, dialog)
+      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) {
+        outsidePointerId = null
+        return
+      }
+      outsidePointerId =
+        dialog.open && isPointerOutside(e, dialog) ? e.pointerId : null
     }
     const onUp = (e: PointerEvent) => {
-      if (pressedOutside && dialog.open && isPointerOutside(e, dialog)) {
+      if (
+        outsidePointerId === e.pointerId &&
+        dialog.open &&
+        isPointerOutside(e, dialog)
+      ) {
         onRequestClose()
       }
-      pressedOutside = false
+      outsidePointerId = null
+    }
+    const onCancel = () => {
+      outsidePointerId = null
     }
     dialog.addEventListener('pointerdown', onDown)
     dialog.addEventListener('pointerup', onUp)
+    dialog.addEventListener('pointercancel', onCancel)
     return () => {
       dialog.removeEventListener('pointerdown', onDown)
       dialog.removeEventListener('pointerup', onUp)
+      dialog.removeEventListener('pointercancel', onCancel)
     }
   }, [ref, onRequestClose, enabled])
 }

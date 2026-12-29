@@ -86,7 +86,7 @@ export default function Settings({
     el.querySelector('h2')?.focus()
     el.scrollTo(0, 0)
     el.querySelector<HTMLElement>('.sheet-body, fieldset')?.scrollTo(0, 0)
-  }, [view, tab])
+  }, [view])
 
   function go(next: SettingsView) {
     setError('')
