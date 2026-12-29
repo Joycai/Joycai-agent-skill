@@ -153,81 +153,176 @@
 .catnav h3 {
   margin-right: 4px;
 }
+.catnav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.catnav-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.cat-sort-wrap {
+  position: relative;
+  display: inline-flex;
+}
 .catnav h3 .icon {
   width: 22px;
   height: 22px;
+}
+.cat-sort-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 148px;
+  padding: 5px;
+  border-radius: var(--r-md);
+  z-index: 80;
+  background: var(--mat-popover);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: var(--pop-shadow);
+  transform-origin: top right;
+  animation: ui-pop-down 160ms var(--spring);
+}
+.docs-navitem {
+  margin-top: 4px;
 }
 .catitem {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 2px;
   margin-bottom: 1px;
+}
+.catitem:hover,
+.catitem:focus-within,
+.catitem.menu-open,
+.subcat-item:hover,
+.subcat-item:focus-within,
+.subcat-item.menu-open {
+  background: var(--bg-hover);
+  border-radius: var(--r-sm);
+}
+.catitem .navitem:hover,
+.subcat-item .navitem:hover {
+  background: transparent;
+}
+.cat-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  color: var(--ink-3);
+  cursor: grab;
+  opacity: 0;
+  margin-left: -2px;
+  margin-right: -2px;
+  flex: none;
+  transition: opacity 120ms ease;
+}
+.catitem:hover .cat-drag-handle,
+.catitem:focus-within .cat-drag-handle,
+.catitem.menu-open .cat-drag-handle {
+  opacity: 0.7;
+}
+.catgroup.is-dragging,
+.subcat-item.is-dragging {
+  opacity: 0.45;
+}
+.catgroup[data-drop='before'],
+.subcat-item[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.catgroup[data-drop='after'],
+.subcat-item[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .catitem .navitem {
   margin-bottom: 0;
   flex: 1;
   min-width: 0;
+  padding-right: 8px;
 }
 .catacts,
 .subcat-actions {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
+  flex: none;
+  display: none;
   align-items: center;
   gap: 1px;
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
+  padding-right: 3px;
 }
 .catitem:hover .catacts,
 .catitem:focus-within .catacts,
+.catitem.menu-open .catacts,
 .subcat-item:hover .subcat-actions,
-.subcat-item:focus-within .subcat-actions {
-  opacity: 1;
-  pointer-events: auto;
+.subcat-item:focus-within .subcat-actions,
+.subcat-item.menu-open .subcat-actions {
+  display: flex;
 }
 .catitem:hover .navitem small,
 .catitem:focus-within .navitem small,
+.catitem.menu-open .navitem small,
 .subcat-item:hover .navitem small,
-.subcat-item:focus-within .navitem small {
-  opacity: 0;
+.subcat-item:focus-within .navitem small,
+.subcat-item.menu-open .navitem small {
+  display: none;
 }
 .catacts .icon,
 .subcat-actions .icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   color: var(--ink-2);
 }
 .catacts .icon:hover,
 .subcat-actions .icon:hover {
-  background: var(--bg-hover);
+  background: var(--bg-input);
   color: var(--ink-1);
 }
-.catacts .icon.catdel:hover,
-.subcat-actions .icon.catdel:hover {
-  background: var(--danger-tint);
+.cat-action-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.cat-action-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 144px;
+  padding: 5px;
+  border-radius: var(--r-md);
+  z-index: 90;
+  background: var(--mat-popover);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: var(--pop-shadow);
+  transform-origin: top right;
+  animation: ui-pop-down 160ms var(--spring);
+}
+.cat-action-menu.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+  transform-origin: bottom right;
+  animation-name: ui-pop-up;
+}
+.cat-action-menu .ui-menu-option.danger {
   color: var(--danger);
+}
+.cat-action-menu .ui-menu-option.danger:hover:not(:disabled) {
+  background: var(--danger-tint);
 }
 @media (hover: none), (pointer: coarse) {
   .catacts,
   .subcat-actions {
-    position: static;
-    transform: none;
-    background: transparent;
-    box-shadow: none;
-    opacity: 1;
-    pointer-events: auto;
+    display: flex;
+  }
+  .catitem .navitem small,
+  .subcat-item .navitem small {
+    display: block;
   }
   .catitem:hover .navitem small,
   .subcat-item:hover .navitem small {
-    opacity: 1;
+    display: block;
   }
 }
 

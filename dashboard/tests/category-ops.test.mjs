@@ -5,7 +5,7 @@ import { setup } from './fixture.mjs'
 import { synchronize } from '../server/project/sync.ts'
 import { undoMutation } from '../server/storage/undo.ts'
 import { defaultQuery } from '../shared/catalog.ts'
-import { renameCategory, deleteCategory, addSubcategory, renameSubcategory, deleteSubcategory, uncategorized } from '../shared/library.ts'
+import { renameCategory, deleteCategory, addSubcategory, renameSubcategory, deleteSubcategory, reorderCategories, reorderSubcategories, uncategorized } from '../shared/library.ts'
 
 test('library renameCategory and deleteCategory validate and transform metadata', () => {
   const base = {
@@ -329,4 +329,149 @@ test('synced category_op rename_sub and delete_sub update catalog and support un
   )
   assert.deepEqual(undoneDelete.meta.subcategories, { 角色: ['主角'] })
   assert.equal(undoneDelete.page.samples[0].subcategory, '主角')
+})
+
+test('library reorderCategories and reorderSubcategories validate permutations', () => {
+  const base = {
+    schema_version: 1,
+    project_id: 'p1',
+    revision: 0,
+    categories: ['角色', '场景', '道具'],
+    subcategories: { 角色: ['常服', '变身', '礼服'] },
+    samples: [],
+  }
+
+  // No-op returns exact same reference
+  assert.equal(reorderCategories(base, ['角色', '场景', '道具']), base)
+  assert.equal(reorderSubcategories(base, '角色', ['常服', '变身', '礼服']), base)
+
+  const reordered = reorderCategories(base, ['道具', '角色', '场景'])
+  assert.deepEqual(reordered.categories, ['道具', '角色', '场景'])
+  assert.equal(reordered.revision, 1)
+
+  assert.throws(() => reorderCategories(reordered, ['道具', '角色']))
+  assert.throws(() => reorderCategories(reordered, ['道具', '道具', '场景']))
+  assert.throws(() => reorderCategories(reordered, ['道具', '未知', '场景']))
+
+  const reorderedSub = reorderSubcategories(reordered, '角色', [
+    '礼服',
+    '常服',
+    '变身',
+  ])
+  assert.deepEqual(reorderedSub.subcategories, {
+    角色: ['礼服', '常服', '变身'],
+  })
+  assert.equal(reorderedSub.revision, 2)
+
+  assert.throws(() => reorderSubcategories(reorderedSub, '未知', ['礼服']))
+  assert.throws(() =>
+    reorderSubcategories(reorderedSub, '角色', ['礼服', '常服']),
+  )
+  assert.throws(() =>
+    reorderSubcategories(reorderedSub, '角色', ['礼服', '礼服', '变身']),
+  )
+  assert.throws(() =>
+    reorderSubcategories(reorderedSub, '角色', ['礼服', '常服', '未知']),
+  )
+})
+
+test('synced category_op reorder and reorder_sub persist and support undo', async (t) => {
+  const { db, id, sync } = await setup(t)
+  const opened = await sync('initialize')
+
+  const seeded = await synchronize(
+    db,
+    id,
+    'apply',
+    {
+      operation_id: randomUUID(),
+      base_revision: opened.meta.revision,
+      fingerprint: opened.fingerprint,
+      categories: ['角色', '场景', '道具'],
+      subcategories: { 角色: ['常服', '变身', '礼服'] },
+      changes: [],
+    },
+    opened.fingerprint,
+    defaultQuery,
+  )
+
+  const reordered = await synchronize(
+    db,
+    id,
+    'apply',
+    {
+      operation_id: randomUUID(),
+      base_revision: seeded.meta.revision,
+      fingerprint: seeded.fingerprint,
+      categories: seeded.meta.categories,
+      subcategories: seeded.meta.subcategories,
+      changes: [],
+      category_op: { type: 'reorder', order: ['道具', '角色', '场景'] },
+    },
+    seeded.fingerprint,
+    defaultQuery,
+  )
+  assert.deepEqual(reordered.meta.categories, ['道具', '角色', '场景'])
+  assert.ok(reordered.undoId)
+
+  const reorderInverse = undoMutation(
+    db,
+    id,
+    reordered.fingerprint,
+    reordered.undoId,
+  )
+  const undoneReorder = await synchronize(
+    db,
+    id,
+    'apply',
+    reorderInverse,
+    reordered.fingerprint,
+    defaultQuery,
+    reordered.undoId,
+  )
+  assert.deepEqual(undoneReorder.meta.categories, ['角色', '场景', '道具'])
+
+  const reorderedSub = await synchronize(
+    db,
+    id,
+    'apply',
+    {
+      operation_id: randomUUID(),
+      base_revision: undoneReorder.meta.revision,
+      fingerprint: undoneReorder.fingerprint,
+      categories: undoneReorder.meta.categories,
+      subcategories: undoneReorder.meta.subcategories,
+      changes: [],
+      category_op: {
+        type: 'reorder_sub',
+        category: '角色',
+        order: ['礼服', '常服', '变身'],
+      },
+    },
+    undoneReorder.fingerprint,
+    defaultQuery,
+  )
+  assert.deepEqual(reorderedSub.meta.subcategories, {
+    角色: ['礼服', '常服', '变身'],
+  })
+  assert.ok(reorderedSub.undoId)
+
+  const subInverse = undoMutation(
+    db,
+    id,
+    reorderedSub.fingerprint,
+    reorderedSub.undoId,
+  )
+  const undoneSub = await synchronize(
+    db,
+    id,
+    'apply',
+    subInverse,
+    reorderedSub.fingerprint,
+    defaultQuery,
+    reorderedSub.undoId,
+  )
+  assert.deepEqual(undoneSub.meta.subcategories, {
+    角色: ['常服', '变身', '礼服'],
+  })
 })

@@ -104,6 +104,17 @@ export function checkpoint(before: Meta, edit: Edit, undo?: string) {
           })
         }
       }
+    } else if (edit.category_op.type === 'reorder') {
+      delta.category_op = {
+        type: 'reorder',
+        order: [...before.categories],
+      }
+    } else if (edit.category_op.type === 'reorder_sub') {
+      delta.category_op = {
+        type: 'reorder_sub',
+        category: edit.category_op.category,
+        order: [...(before.subcategories?.[edit.category_op.category] ?? [])],
+      }
     }
   } else if (!undo && edit.changes.length) {
     const samples = new Map(before.samples.map((s) => [s.path, s]))

@@ -35,6 +35,7 @@ const themeOptions: readonly {
 ]
 
 export function WorkspaceHeader({
+  workspaceMode = 'samples',
   sidebarOpen,
   onToggleSidebar,
   onToggleNavigation,
@@ -57,6 +58,7 @@ export function WorkspaceHeader({
   assistantOpen,
   onToggleAssistant,
 }: {
+  workspaceMode?: 'samples' | 'documents'
   sidebarOpen: boolean
   onToggleSidebar: () => void
   onToggleNavigation: () => void
@@ -104,14 +106,16 @@ export function WorkspaceHeader({
         <span className="count">{itemCount}</span>
       </div>
       <span className="grow" />
-      <SegmentedControl
-        className="view-seg"
-        ariaLabel="视图模式"
-        size="sm"
-        value={view}
-        options={viewOptions}
-        onChange={onChangeView}
-      />
+      {workspaceMode === 'samples' && (
+        <SegmentedControl
+          className="view-seg"
+          ariaLabel="视图模式"
+          size="sm"
+          value={view}
+          options={viewOptions}
+          onChange={onChangeView}
+        />
+      )}
       <span className="grow" />
       <span className="sync" title={syncTitle} role="status">
         <SyncIcon size={13} />

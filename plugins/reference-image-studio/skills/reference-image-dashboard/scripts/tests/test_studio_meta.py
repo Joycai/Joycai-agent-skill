@@ -424,6 +424,69 @@ with studio_meta.locked(Path(sys.argv[1])):
         self.assertEqual(by_path[self.photo.name]['category'], '')
         self.assertNotIn('subcategory', by_path[self.photo.name])
 
+    def test_category_op_reorder_and_reorder_sub(self):
+        state = self.sync()
+        seeded = self.sync({
+            'operation_id': 'seed-reorder',
+            'base_revision': state['meta']['revision'],
+            'fingerprint': state['fingerprint'],
+            'categories': ['角色', '场景', '道具'],
+            'subcategories': {'角色': ['常服', '变身', '礼服']},
+            'changes': [],
+        })
+
+        reordered = self.sync({
+            'operation_id': 'reorder-cats',
+            'base_revision': seeded['meta']['revision'],
+            'fingerprint': seeded['fingerprint'],
+            'changes': [],
+            'category_op': {'type': 'reorder', 'order': ['道具', '角色', '场景']},
+        })
+        self.assertEqual(reordered['meta']['categories'], ['道具', '角色', '场景'])
+
+        # no-op reorder does not increment revision
+        noop = self.sync({
+            'operation_id': 'reorder-noop',
+            'base_revision': reordered['meta']['revision'],
+            'fingerprint': reordered['fingerprint'],
+            'changes': [],
+            'category_op': {'type': 'reorder', 'order': ['道具', '角色', '场景']},
+        })
+        self.assertEqual(noop['meta']['revision'], reordered['meta']['revision'])
+
+        # invalid permutations rejected
+        for bad in [
+            {'type': 'reorder', 'order': ['道具', '角色']},
+            {'type': 'reorder', 'order': ['道具', '道具', '场景']},
+            {'type': 'reorder', 'order': ['道具', '未知', '场景']},
+            {'type': 'reorder', 'order': ['道具', '角色', '场景'], 'extra': 1},
+            {'type': 'reorder_sub', 'category': '未知', 'order': ['常服']},
+            {'type': 'reorder_sub', 'category': '角色', 'order': ['常服', '变身']},
+            {'type': 'reorder_sub', 'category': '角色', 'order': ['常服', '常服', '礼服']},
+            {'type': 'reorder_sub', 'category': '角色', 'order': ['常服', '变身', '未知']},
+        ]:
+            with self.assertRaises(ValueError):
+                self.sync({
+                    'operation_id': 'bad-reorder-' + str(hash(str(bad))),
+                    'base_revision': reordered['meta']['revision'],
+                    'fingerprint': reordered['fingerprint'],
+                    'changes': [],
+                    'category_op': bad,
+                })
+
+        reordered_sub = self.sync({
+            'operation_id': 'reorder-subs',
+            'base_revision': reordered['meta']['revision'],
+            'fingerprint': reordered['fingerprint'],
+            'changes': [],
+            'category_op': {
+                'type': 'reorder_sub',
+                'category': '角色',
+                'order': ['礼服', '常服', '变身'],
+            },
+        })
+        self.assertEqual(reordered_sub['meta']['subcategories']['角色'], ['礼服', '常服', '变身'])
+
 
 if __name__ == '__main__':
     unittest.main()

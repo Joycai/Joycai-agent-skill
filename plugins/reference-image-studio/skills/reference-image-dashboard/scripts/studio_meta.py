@@ -367,6 +367,36 @@ def _apply(root, state, inventory, request):
             for sample in meta['samples']:
                 if sample['category'] == parent and sample.get('subcategory') == name:
                     sample.pop('subcategory', None)
+        elif kind == 'reorder':
+            if set(cat_op) != {'type', 'order'}:
+                raise ValueError('Invalid reorder category_op fields')
+            order = cat_op['order']
+            if (not isinstance(order, list)
+                    or not all(isinstance(c, str) for c in order)
+                    or len(order) != len(meta['categories'])
+                    or len(set(order)) != len(order)
+                    or set(order) != set(meta['categories'])):
+                raise ValueError('Invalid category reorder values')
+            meta['categories'] = list(order)
+        elif kind == 'reorder_sub':
+            if set(cat_op) != {'type', 'category', 'order'}:
+                raise ValueError('Invalid reorder_sub category_op fields')
+            parent = cat_op['category']
+            if not isinstance(parent, str) or not parent or parent != parent.strip():
+                raise ValueError('Invalid subcategory reorder category')
+            if parent not in meta['categories']:
+                raise ValueError('Category not found: ' + parent)
+            subs = meta.get('subcategories') if isinstance(meta.get('subcategories'), dict) else {}
+            parent_subs = subs.get(parent, [])
+            order = cat_op['order']
+            if (not isinstance(order, list)
+                    or not all(isinstance(c, str) for c in order)
+                    or len(order) != len(parent_subs)
+                    or len(set(order)) != len(order)
+                    or set(order) != set(parent_subs)):
+                raise ValueError('Invalid subcategory reorder values')
+            if parent_subs:
+                subs[parent] = list(order)
         else:
             raise ValueError('Unsupported category_op')
     else:
