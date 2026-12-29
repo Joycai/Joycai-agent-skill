@@ -560,6 +560,7 @@
 
 .docs-index-bar {
   position: relative;
+  z-index: 10;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -569,7 +570,6 @@
   border-bottom: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--accent-tint) 65%, var(--bg-surface));
   flex: none;
-  overflow: hidden;
 }
 
 .docs-index-bar.is-stale {
