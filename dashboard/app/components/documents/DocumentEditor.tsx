@@ -24,7 +24,10 @@ export type DocumentAiProposal = {
 export function DocumentEditor({
   docPath,
   value,
-  originalValue,
+  isDirty,
+  isLiveSynced = true,
+  readOnlyNotice,
+  externalChanged,
   saving,
   conflictMessage,
   aiProposal,
@@ -39,7 +42,10 @@ export function DocumentEditor({
 }: {
   docPath: string
   value: string
-  originalValue: string
+  isDirty: boolean
+  isLiveSynced?: boolean
+  readOnlyNotice?: string
+  externalChanged?: boolean
   saving: boolean
   conflictMessage: string
   aiProposal: DocumentAiProposal | null
@@ -53,7 +59,6 @@ export function DocumentEditor({
   onDiscardAiProposal: () => void
 }) {
   const [splitPreview, setSplitPreview] = useState(true)
-  const isDirty = value !== originalValue
 
   return (
     <div className="doc-editor">
@@ -61,8 +66,10 @@ export function DocumentEditor({
         <div className="doc-editor-status">
           {isDirty ? (
             <span className="doc-badge stale">未保存</span>
-          ) : (
+          ) : isLiveSynced ? (
             <span className="doc-badge status-confirmed">已同步</span>
+          ) : (
+            <span className="doc-badge">仅保存至当前会话</span>
           )}
           <span className="docs-size">⌘S 保存</span>
         </div>
@@ -88,7 +95,7 @@ export function DocumentEditor({
           <button
             type="button"
             className="btn sm primary"
-            disabled={saving || !isDirty}
+            disabled={saving || !isDirty || Boolean(readOnlyNotice)}
             onClick={onSave}
           >
             <Save size={13} />
@@ -96,6 +103,23 @@ export function DocumentEditor({
           </button>
         </div>
       </div>
+
+      {readOnlyNotice && (
+        <div className="docs-notice doc-editor-banner" role="alert">
+          <CircleAlert size={15} />
+          <span>{readOnlyNotice}</span>
+        </div>
+      )}
+
+      {!readOnlyNotice && externalChanged && !conflictMessage && (
+        <div className="docs-notice doc-editor-banner" role="alert">
+          <CircleAlert size={15} />
+          <span>文档已在外部更新，你的草稿仍保留原基线版本，保存前建议先重新载入或核对。</span>
+          <button type="button" className="btn sm" onClick={onReload}>
+            重新载入最新内容
+          </button>
+        </div>
+      )}
 
       {conflictMessage && (
         <div className="docs-notice doc-editor-banner" role="alert">
@@ -143,12 +167,13 @@ export function DocumentEditor({
           className="doc-editor-textarea"
           aria-label="编辑 Markdown 内容"
           spellCheck={false}
+          readOnly={Boolean(readOnlyNotice)}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
               e.preventDefault()
-              if (!saving && isDirty) onSave()
+              if (!saving && isDirty && !readOnlyNotice) onSave()
             }
           }}
         />

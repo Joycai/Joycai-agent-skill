@@ -866,10 +866,15 @@ dialog:modal {
   }
 }
 
+dialog.confirm-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
 .sheet-head {
   position: sticky;
   top: 0;
   z-index: 2;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -884,11 +889,13 @@ dialog:modal {
 }
 .sheet-body {
   padding: 18px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  max-height: calc(88dvh - 60px);
   overflow-wrap: anywhere;
 }
 .sheet-foot {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: flex-end;

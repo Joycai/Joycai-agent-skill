@@ -32,12 +32,14 @@ export function DocumentCategoryDialog({
   const [newName, setNewName] = useState('')
   const [editingName, setEditingName] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
     const el = dialogRef.current
     if (!el) return
     if (open) {
+      setError('')
       if (!el.open) el.showModal()
       el.querySelector<HTMLElement>('[data-autofocus]')?.focus()
     } else if (el.open) {
@@ -45,6 +47,7 @@ export function DocumentCategoryDialog({
       setNewName('')
       setEditingName(null)
       setRenameDraft('')
+      setError('')
     }
   }, [open])
 
@@ -59,21 +62,25 @@ export function DocumentCategoryDialog({
     if (disabled) return
     const name = validateDocumentCategoryName(newName)
     if (!name) {
-      onNotify('分类名称需为 1–40 个有效字符')
+      setError('分类名称需为 1–40 个有效字符')
       return
     }
     if (isSystemDocumentCategory(name)) {
-      onNotify('该名称为系统兜底分类，不可重复创建')
+      setError('该名称为系统兜底分类，不可重复创建')
       return
     }
     if (categories.some((c) => c.name === name)) {
-      onNotify('分类名称已存在')
+      setError('分类名称已存在')
       return
     }
+    setError('')
     setSubmitting(true)
     try {
       const ok = await onMutate({ type: 'create', name })
-      if (ok) setNewName('')
+      if (ok) {
+        setNewName('')
+        setError('')
+      }
     } finally {
       setSubmitting(false)
     }
@@ -83,27 +90,30 @@ export function DocumentCategoryDialog({
     if (disabled) return
     const to = validateDocumentCategoryName(renameDraft)
     if (!to) {
-      onNotify('分类名称需为 1–40 个有效字符')
+      setError('分类名称需为 1–40 个有效字符')
       return
     }
     if (to === from) {
       setEditingName(null)
+      setError('')
       return
     }
     if (isSystemDocumentCategory(to)) {
-      onNotify('目标名称不能与系统兜底分类重名')
+      setError('目标名称不能与系统兜底分类重名')
       return
     }
     if (categories.some((c) => c.name === to)) {
-      onNotify('目标分类名称已存在')
+      setError('目标分类名称已存在')
       return
     }
+    setError('')
     setSubmitting(true)
     try {
       const ok = await onMutate({ type: 'rename', from, to })
       if (ok) {
         setEditingName(null)
         setRenameDraft('')
+        setError('')
       }
     } finally {
       setSubmitting(false)
@@ -141,6 +151,12 @@ export function DocumentCategoryDialog({
       onCancel={(e) => {
         if (submitting) {
           e.preventDefault()
+          return
+        }
+        if (editingName !== null) {
+          e.preventDefault()
+          setEditingName(null)
+          setError('')
           return
         }
         onClose()
@@ -184,6 +200,12 @@ export function DocumentCategoryDialog({
             </button>
           </form>
 
+          {error && (
+            <p className="field-error" role="alert" style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--danger)' }}>
+              {error}
+            </p>
+          )}
+
           <section className="doc-cat-section" aria-label="自定义分类">
             <h3>自定义分类 ({customItems.length})</h3>
             {!customItems.length ? (
@@ -215,8 +237,10 @@ export function DocumentCategoryDialog({
                             onChange={(e) => setRenameDraft(e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === 'Escape') {
+                                e.preventDefault()
                                 e.stopPropagation()
                                 setEditingName(null)
+                                setError('')
                               }
                             }}
                           />

@@ -54,9 +54,15 @@
   overflow: auto;
   margin: 0;
 }
+.content:has(.docs-root) {
+  padding-bottom: 12px;
+}
 .sync-warnings {
+  overflow-wrap: anywhere;
+}
+.sync-warnings .ui-disclosure-body {
   max-height: 140px;
-  overflow: auto;
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 .sync-warnings p {
@@ -392,7 +398,7 @@ article:hover .tick,
   left: 50%;
   max-width: calc(100% - 24px);
   transform: translate(-50%, 16px) scale(0.95);
-  z-index: 20;
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: 6px;

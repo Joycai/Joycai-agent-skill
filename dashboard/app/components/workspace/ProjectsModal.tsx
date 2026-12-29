@@ -32,6 +32,7 @@ export function ProjectsModal({
   localStatus,
   initTask,
   initTaskDetail,
+  initPreviewError,
   initStarting,
   initApplying,
   onChooseLocal,
@@ -45,6 +46,7 @@ export function ProjectsModal({
   onApplyAiInit,
   onCancelAiInit,
   onDismissAiInit,
+  onRetryInitPreview,
   onTemplateInit,
   onOpenAiSettings,
   onClearRepair,
@@ -59,6 +61,7 @@ export function ProjectsModal({
   localStatus: LocalStatus | undefined
   initTask: AiTaskRecord | null
   initTaskDetail: AiTaskRecord | null
+  initPreviewError?: string
   initStarting: boolean
   initApplying: boolean
   onChooseLocal: () => void
@@ -72,6 +75,7 @@ export function ProjectsModal({
   onApplyAiInit: (taskId: string, planDigest: string) => void
   onCancelAiInit: (taskId: string) => void
   onDismissAiInit: (taskId: string) => void
+  onRetryInitPreview?: () => void
   onTemplateInit: () => void
   onOpenAiSettings: () => void
   onClearRepair: () => void
@@ -86,7 +90,7 @@ export function ProjectsModal({
     const rowBusy = busy || recentBusyId === r.id
     const timeLabel = formatRelativeTime(r.opened)
     const badgeLabel = isSync ? '本机同步' : isDemo ? '内置示例' : '离线草稿'
-    const badgeClass = isSync ? 'sync' : isDemo ? 'demo' : 'draft'
+    const badgeClass = isSync ? 'is-sync' : isDemo ? 'demo' : 'draft'
     const Icon = isActive ? FolderOpen : isDemo ? Sparkles : Folder
 
     return (
@@ -202,6 +206,7 @@ export function ProjectsModal({
           localStatus={localStatus}
           initTask={initTask}
           initTaskDetail={initTaskDetail}
+          initPreviewError={initPreviewError}
           busy={busy}
           initStarting={initStarting}
           initApplying={initApplying}
@@ -211,6 +216,7 @@ export function ProjectsModal({
           onApplyAiInit={onApplyAiInit}
           onCancelAiInit={onCancelAiInit}
           onDismissAiInit={onDismissAiInit}
+          onRetryInitPreview={onRetryInitPreview}
           onTemplateInit={onTemplateInit}
           onOpenAiSettings={onOpenAiSettings}
           onClearRepair={onClearRepair}

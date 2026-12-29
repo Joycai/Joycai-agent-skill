@@ -2,6 +2,7 @@
 
 import { Trash2 } from 'lucide-react'
 import {
+  getSubcategories,
   uncategorized,
   type CategoryOp,
   type Meta,
@@ -160,8 +161,10 @@ export function CategoryModals({
           onSubmit={(e) => {
             e.preventDefault()
             const name = String(new FormData(e.currentTarget).get('name')).trim()
-            const existing =
-              meta.subcategories?.[subCategoryTarget.category] ?? []
+            const existing = getSubcategories(
+              meta,
+              subCategoryTarget.category,
+            )
             if (!name || name === uncategorized || existing.includes(name))
               return onTell('请填写不重复的二级分类名')
             void onCreateSubcategory(subCategoryTarget.category, name)
@@ -191,8 +194,10 @@ export function CategoryModals({
           onSubmit={(e) => {
             e.preventDefault()
             const name = String(new FormData(e.currentTarget).get('name')).trim()
-            const existing =
-              meta.subcategories?.[subCategoryTarget.category] ?? []
+            const existing = getSubcategories(
+              meta,
+              subCategoryTarget.category,
+            )
             if (
               !name ||
               name === uncategorized ||

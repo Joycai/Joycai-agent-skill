@@ -93,6 +93,7 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
     scanRoots,
     attachments,
     allowInspectImages: visual,
+    allowProjectRefs: Boolean(input.allowProjectRefs),
   }
   const { route } = await resolveModel(db, modelId)
   async function verifyRecipient() {

@@ -31,6 +31,7 @@ export type ServerAiTaskEntry = {
   thread?: string
   runId?: string
   repairId?: string
+  targetKey?: string
   folder?: string
   initReason?: WorkspaceInitReason
   /** Server-only private state, never serialized by toPublicTask. */
@@ -90,8 +91,10 @@ export function toPublicTask(
     ...(entry.thread ? { thread: entry.thread } : {}),
     ...(entry.runId ? { runId: entry.runId } : {}),
     ...(entry.repairId ? { repairId: entry.repairId } : {}),
+    ...(entry.targetKey ? { targetKey: entry.targetKey } : {}),
     ...(entry.folder ? { folder: entry.folder } : {}),
     ...(entry.initReason ? { initReason: entry.initReason } : {}),
+    canCancel: entry.status === 'running' && !entry.applying,
     hasResult: Boolean(entry.result),
     ...(includeResult && entry.result ? { result: entry.result } : {}),
   }

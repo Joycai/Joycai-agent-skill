@@ -155,8 +155,24 @@ export default function Dashboard() {
   const [repairReport, setRepairReport] = useState<RepairReport | null>(null)
   const [initTaskId, setInitTaskId] = useState<string | null>(null)
   const [initTaskDetail, setInitTaskDetail] = useState<AiTaskRecord | null>(null)
+  const [initPreviewError, setInitPreviewError] = useState('')
+  const [initPreviewRetry, setInitPreviewRetry] = useState(0)
   const [initStarting, setInitStarting] = useState(false)
   const [initApplying, setInitApplying] = useState(false)
+  const workspaceSeqRef = useRef(0)
+  const confirmLeaveDocRef = useRef<(() => Promise<boolean>) | null>(null)
+  function clearRepairState() {
+    setRepairTarget(null)
+    setRepairReport(null)
+    setInitTaskId(null)
+    setInitTaskDetail(null)
+    setInitPreviewError('')
+  }
+  async function guardDocumentLeave(): Promise<boolean> {
+    if (workspaceModeRef.current !== 'documents') return true
+    if (!confirmLeaveDocRef.current) return true
+    return confirmLeaveDocRef.current()
+  }
   const providersAutoLoadedRef = useRef(false)
   const [providers, setProviders] = useState<ProviderState | null>(null)
   const [providersLoading, setProvidersLoading] = useState(false)
@@ -196,11 +212,13 @@ export default function Dashboard() {
   const [sessionReady, setSessionReady] = useState(false)
   const [openDraftRequest, setOpenDraftRequest] = useState<{
     seq: number
+    projectId: string
     docPath: string
     taskId: string
   } | null>(null)
   const [assistantFocus, setAssistantFocus] = useState<{
     seq: number
+    projectId: string
     tab: 'chat' | 'batch'
     taskId?: string
   } | null>(null)
@@ -459,15 +477,19 @@ export default function Dashboard() {
   const activeInitTask = useMemo(() => {
     if (!repairTarget) return null
     return (
-      aiTasks.find(
-        (t) =>
-          t.kind === 'workspace_init' &&
-          ((initTaskId && t.taskId === initTaskId) ||
-            (repairTarget.repairId && t.repairId === repairTarget.repairId) ||
-            (!repairTarget.repairId &&
-              repairTarget.folder &&
-              t.folder === repairTarget.folder)),
-      ) ?? null
+      aiTasks.find((t) => {
+        if (t.kind !== 'workspace_init') return false
+        if (repairTarget.targetKey && t.targetKey) {
+          return t.targetKey === repairTarget.targetKey
+        }
+        if (repairTarget.repairId && t.repairId) {
+          return t.repairId === repairTarget.repairId
+        }
+        if (initTaskId && !repairTarget.targetKey && !repairTarget.repairId) {
+          return t.taskId === initTaskId
+        }
+        return false
+      }) ?? null
     )
   }, [aiTasks, repairTarget, initTaskId])
   useEffect(() => {
@@ -476,11 +498,14 @@ export default function Dashboard() {
       initTaskDetail?.taskId !== activeInitTask.taskId
     ) {
       let alive = true
+      setInitPreviewError('')
       void fetchAiTask(activeInitTask.taskId).then((full) => {
         if (!alive) return
         if (full) {
           setInitTaskDetail(full)
+          setInitPreviewError('')
         } else {
+          setInitPreviewError('未能读取初始化预览，请重试或重新启动初始化。')
           void refreshAiTasks()
         }
       })
@@ -492,6 +517,7 @@ export default function Dashboard() {
     activeInitTask?.taskId,
     activeInitTask?.status,
     initTaskDetail?.taskId,
+    initPreviewRetry,
     fetchAiTask,
     refreshAiTasks,
   ])
@@ -519,6 +545,7 @@ export default function Dashboard() {
       if (task.status === 'needs_review') {
         setOpenDraftRequest({
           seq: Date.now(),
+          projectId: task.projectId,
           docPath: task.docPath,
           taskId: task.taskId,
         })
@@ -527,24 +554,36 @@ export default function Dashboard() {
     }
     if (task.kind === 'assistant_run' || task.kind === 'image_plan') {
       setAssistant(true)
-      setAssistantFocus({ seq: Date.now(), tab: 'chat', taskId: task.taskId })
+      setAssistantFocus({
+        seq: Date.now(),
+        projectId: task.projectId,
+        tab: 'chat',
+        taskId: task.taskId,
+      })
       return
     }
     if (task.kind === 'batch') {
       setAssistant(true)
-      setAssistantFocus({ seq: Date.now(), tab: 'batch', taskId: task.taskId })
+      setAssistantFocus({
+        seq: Date.now(),
+        projectId: task.projectId,
+        tab: 'batch',
+        taskId: task.taskId,
+      })
     }
   }
   function handleOpenTask(task: AiTaskRecord) {
     if (task.kind === 'workspace_init') {
       setInitTaskId(task.taskId)
+      setInitPreviewError('')
       setRepairTarget((curr) =>
         curr &&
-        ((task.repairId && curr.repairId === task.repairId) ||
-          (task.folder && curr.folder === task.folder))
+        ((task.targetKey && curr.targetKey === task.targetKey) ||
+          (task.repairId && curr.repairId === task.repairId))
           ? curr
           : {
               repairId: task.repairId,
+              targetKey: task.targetKey,
               folder: task.folder,
               error: '可继续查看或确认 AI 工作区初始化方案。',
               needsInit: task.initReason !== 'broken_manifest',
@@ -554,8 +593,13 @@ export default function Dashboard() {
       setRepairReport(null)
       setModal('projects')
       void fetchAiTask(task.taskId).then((full) => {
-        if (full) setInitTaskDetail(full)
-        else void refreshAiTasks()
+        if (full) {
+          setInitTaskDetail(full)
+          setInitPreviewError('')
+        } else {
+          setInitPreviewError('未能读取初始化预览，请重试。')
+          void refreshAiTasks()
+        }
       })
       return
     }
@@ -637,6 +681,7 @@ export default function Dashboard() {
               setRepairTarget({
                 repairToken: e.repairToken,
                 repairId: e.repairId,
+                targetKey: e.targetKey,
                 folder: e.folder,
                 error: e.message,
                 needsInit: e.needsInit,
@@ -644,6 +689,9 @@ export default function Dashboard() {
                 workspaceSummary: e.workspaceSummary,
               })
               setRepairReport(null)
+              setInitTaskId(null)
+              setInitTaskDetail(null)
+              setInitPreviewError('')
               setModal('projects')
               return
             }
@@ -693,10 +741,9 @@ export default function Dashboard() {
     dialog,
     () => {
       setModal(null)
-      setRepairTarget(null)
-      setRepairReport(null)
+      clearRepairState()
     },
-    Boolean(modal) && !busy,
+    Boolean(modal) && !busy && !initApplying,
   )
   useEffect(() => {
     if (message) {
@@ -751,6 +798,9 @@ export default function Dashboard() {
     setConflict(false)
     setSelected([])
     if (switching) {
+      workspaceSeqRef.current++
+      setOpenDraftRequest(null)
+      setAssistantFocus(null)
       docLoadReqRef.current++
       setLoadingDocPath(null)
       if (next.offline) {
@@ -765,8 +815,7 @@ export default function Dashboard() {
       reset()
       setSort('default')
       setModal(null)
-      setRepairTarget(null)
-      setRepairReport(null)
+      clearRepairState()
       remember(next)
     } else if (next.offline) {
       docsRequestRef.current++
@@ -845,6 +894,7 @@ export default function Dashboard() {
         setRepairTarget({
           repairToken: e.repairToken,
           repairId: e.repairId,
+          targetKey: e.targetKey,
           folder: e.folder,
           error: e.message,
           needsInit: e.needsInit,
@@ -852,7 +902,9 @@ export default function Dashboard() {
           workspaceSummary: e.workspaceSummary,
         })
         setRepairReport(null)
+        setInitTaskId(null)
         setInitTaskDetail(null)
+        setInitPreviewError('')
         setModal('projects')
         return false
       }
@@ -900,10 +952,7 @@ export default function Dashboard() {
     adopt(next, true)
     setSession((s) => s + 1)
     setPast([])
-    setRepairTarget(null)
-    setRepairReport(null)
-    setInitTaskId(null)
-    setInitTaskDetail(null)
+    clearRepairState()
     setModal(null)
     void refreshAiTasks()
     void live<Recent[]>('recent')
@@ -955,13 +1004,21 @@ export default function Dashboard() {
   }
   async function applyWorkspaceInit(taskId: string, planDigest: string) {
     if (initApplying || busy) return
+    const expectedTargetKey = repairTarget?.targetKey
+    const startSeq = workspaceSeqRef.current
     setInitApplying(true)
     try {
       const next = await live<Snapshot>('applyWorkspaceInit', {
         taskId,
         planDigest,
         query,
+        ...(expectedTargetKey ? { targetKey: expectedTargetKey } : {}),
       })
+      if (workspaceSeqRef.current !== startSeq) {
+        void refreshAiTasks()
+        tell('工作区已初始化完成，可在最近项目中打开。')
+        return
+      }
       finishWorkspaceInit(next, '工作区已初始化并打开')
     } catch (e) {
       report(e)
@@ -1621,24 +1678,33 @@ export default function Dashboard() {
         }}
         onReset={reset}
         onSelectStatus={(next) => {
-          setWorkspaceMode('samples')
-          setSelected([])
-          setNavigation(false)
-          setStatus(next)
+          void guardDocumentLeave().then((ok) => {
+            if (!ok) return
+            setWorkspaceMode('samples')
+            setSelected([])
+            setNavigation(false)
+            setStatus(next)
+          })
         }}
         onSelectCategory={(next) => {
-          setWorkspaceMode('samples')
-          setSelected([])
-          setNavigation(false)
-          setCategory(next)
-          setSubcategory(null)
+          void guardDocumentLeave().then((ok) => {
+            if (!ok) return
+            setWorkspaceMode('samples')
+            setSelected([])
+            setNavigation(false)
+            setCategory(next)
+            setSubcategory(null)
+          })
         }}
         onSelectSubcategory={(cat, sub) => {
-          setWorkspaceMode('samples')
-          setSelected([])
-          setNavigation(false)
-          setCategory(cat)
-          setSubcategory(sub)
+          void guardDocumentLeave().then((ok) => {
+            if (!ok) return
+            setWorkspaceMode('samples')
+            setSelected([])
+            setNavigation(false)
+            setCategory(cat)
+            setSubcategory(sub)
+          })
         }}
         onAddCategory={() => setModal('category')}
         onRenameCategory={(name) => {
@@ -1745,6 +1811,10 @@ export default function Dashboard() {
               onDismissTask={dismissAiTask}
               onFetchTask={fetchAiTask}
               openDraftRequest={openDraftRequest}
+              onConsumeDraftRequest={(seq) =>
+                setOpenDraftRequest((curr) => (curr?.seq === seq ? null : curr))
+              }
+              confirmLeaveRef={confirmLeaveDocRef}
               onConfirm={confirm}
               resolveImageUrl={resolveDocImageUrl}
               searchInputRef={docSearchRef}
@@ -2013,13 +2083,12 @@ export default function Dashboard() {
         className={modal === 'projects' ? 'projects-dialog' : undefined}
         aria-labelledby={modal ? dialogTitleId : undefined}
         onCancel={(e) => {
-          if (busy) {
+          if (busy || initApplying) {
             e.preventDefault()
             return
           }
           setModal(null)
-          setRepairTarget(null)
-          setRepairReport(null)
+          clearRepairState()
         }}
       >
         {modal && (
@@ -2048,11 +2117,10 @@ export default function Dashboard() {
                 type="button"
                 className="icon"
                 aria-label="关闭"
-                disabled={busy}
+                disabled={busy || initApplying}
                 onClick={() => {
                   setModal(null)
-                  setRepairTarget(null)
-                  setRepairReport(null)
+                  clearRepairState()
                 }}
               >
                 <X size={19} />
@@ -2070,6 +2138,7 @@ export default function Dashboard() {
                 localStatus={localStatus}
                 initTask={activeInitTask}
                 initTaskDetail={initTaskDetail}
+                initPreviewError={initPreviewError}
                 initStarting={initStarting}
                 initApplying={initApplying}
                 onChooseLocal={() => void loadLive('choose')}
@@ -2093,15 +2162,17 @@ export default function Dashboard() {
                 }}
                 onDismissAiInit={(taskId) => {
                   setInitTaskDetail(null)
+                  setInitPreviewError('')
                   void dismissAiTask(taskId, 'dismissed').catch(report)
+                }}
+                onRetryInitPreview={() => {
+                  setInitTaskDetail(null)
+                  setInitPreviewError('')
+                  setInitPreviewRetry((n) => n + 1)
                 }}
                 onTemplateInit={() => void runTemplateInit()}
                 onOpenAiSettings={() => void loadProviders(true, 'providers')}
-                onClearRepair={() => {
-                  setRepairTarget(null)
-                  setRepairReport(null)
-                  setInitTaskDetail(null)
-                }}
+                onClearRepair={clearRepairState}
               />
             )}
             <CategoryModals

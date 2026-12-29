@@ -560,7 +560,7 @@
 
 .docs-index-bar {
   position: relative;
-  z-index: 10;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -731,7 +731,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   flex: 1;
-  min-height: 280px;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -742,7 +742,7 @@
 .doc-editor-textarea {
   width: 100%;
   height: 100%;
-  min-height: 260px;
+  min-height: 0;
   padding: 16px 18px;
   border: 0;
   outline: none;
@@ -901,7 +901,7 @@
 @container (max-width: 780px) {
   .doc-editor-panes.split {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(160px, 1fr) minmax(160px, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
   .doc-editor-preview {
     border-left: 0;
@@ -912,10 +912,34 @@
 @media (max-width: 900px) {
   .doc-editor-panes.split {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(160px, 1fr) minmax(160px, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
   }
   .doc-editor-preview {
     border-left: 0;
     border-top: 1px solid var(--border-subtle);
+  }
+}
+
+@media (max-height: 600px) {
+  .docs-root {
+    height: auto;
+    min-height: 100%;
+  }
+  .docs-layout {
+    flex: none;
+  }
+  .docs-list-pane {
+    max-height: 240px;
+  }
+  .docs-reader {
+    overflow: visible;
+    min-height: 360px;
+  }
+  .docs-reader-body {
+    flex: none;
+    overflow: visible;
+  }
+  .doc-editor-panes {
+    min-height: 260px;
   }
 }

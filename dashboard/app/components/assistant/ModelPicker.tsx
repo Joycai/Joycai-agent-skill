@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useMenuPlacement } from '../ui/useMenuPlacement'
 import {
   Check,
   ChevronDown,
@@ -34,6 +35,14 @@ export function ModelMenu({
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const listId = useId()
+  const placement = useMenuPlacement(open, triggerRef, {
+    preferredDirection: 'up',
+    preferredAlign: 'left',
+    preferredMaxHeight: 320,
+    estimatedWidth: 286,
+  })
   useEffect(() => {
     if (disabled) setOpen(false)
   }, [disabled])
@@ -51,6 +60,26 @@ export function ModelMenu({
         e.stopPropagation()
         setOpen(false)
         triggerRef.current?.focus()
+        return
+      }
+      if (!menuRef.current) return
+      const options = Array.from(
+        menuRef.current.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+      )
+      if (!options.length) return
+      const idx = options.indexOf(document.activeElement as HTMLButtonElement)
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        options[(idx + 1) % options.length]?.focus()
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        options[idx <= 0 ? options.length - 1 : idx - 1]?.focus()
+      } else if (e.key === 'Home') {
+        e.preventDefault()
+        options[0]?.focus()
+      } else if (e.key === 'End') {
+        e.preventDefault()
+        options[options.length - 1]?.focus()
       }
     }
     document.addEventListener('pointerdown', onPointer)
@@ -82,6 +111,7 @@ export function ModelMenu({
         aria-label="助手模型"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listId : undefined}
         title={label}
         disabled={disabled}
         onClick={() => setOpen((x) => !x)}
@@ -91,7 +121,16 @@ export function ModelMenu({
         <ChevronDown size={13} className="model-caret" />
       </button>
       {open && (
-        <div className="model-menu" role="listbox" aria-label="选择助手模型">
+        <div
+          ref={menuRef}
+          className={
+            'model-menu' +
+            (placement.direction === 'down' ? ' down' : '') +
+            (placement.align === 'right' ? ' right' : '')
+          }
+          style={{ maxHeight: placement.maxHeight }}
+        >
+          <div id={listId} role="listbox" aria-label="选择助手模型">
           <div className="model-group">
             <small>本地</small>
             <button
@@ -178,6 +217,7 @@ export function ModelMenu({
               })}
             </div>
           )}
+          </div>
           <div className="model-group model-menu-foot">
             <button
               type="button"

@@ -36,6 +36,7 @@ export type ToolSessionContext = {
   scanRoots?: string[]
   attachments?: AttachmentRef[]
   allowInspectImages?: boolean
+  allowProjectRefs?: boolean
   inspectImages?: ImageInspector
 }
 

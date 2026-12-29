@@ -220,7 +220,7 @@
   color: #fff;
   border-color: transparent;
 }
-.ws-badge.sync {
+.ws-badge.is-sync {
   color: var(--ok);
   background: var(--ok-tint);
   border-color: transparent;
@@ -631,7 +631,8 @@ form .tile {
     transform 220ms var(--spring),
     visibility 0s;
 }
-dialog .toast {
+dialog .toast,
+dialog .toast.visible {
   position: static;
   transform: none;
   margin-top: 10px;

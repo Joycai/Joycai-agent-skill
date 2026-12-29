@@ -75,7 +75,12 @@ export function TaskActivityButton({
   useEffect(() => {
     if (!open) return
     setNow(Date.now())
+    const panel = wrapRef.current?.querySelector<HTMLElement>('.task-popover')
+    panel?.focus()
     function onPointer(e: PointerEvent) {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
+    }
+    function onFocusIn(e: FocusEvent) {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
     }
     function onKey(e: KeyboardEvent) {
@@ -87,9 +92,11 @@ export function TaskActivityButton({
       }
     }
     document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('focusin', onFocusIn)
     document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('keydown', onKey, true)
     }
   }, [open])
@@ -162,6 +169,7 @@ export function TaskActivityButton({
       {open && (
         <div
           id={panelId}
+          tabIndex={-1}
           className="task-popover"
           role="dialog"
           aria-label="后台 AI 任务"

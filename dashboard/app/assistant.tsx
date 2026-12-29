@@ -88,6 +88,7 @@ export default function Assistant({
   const [authorization, setAuthorization] = useState('')
   const [consent, setConsent] = useState('')
   const [visionConsent, setVisionConsent] = useState('')
+  const [allowProjectRefs, setAllowProjectRefs] = useState(false)
   const [running, setRunning] = useState(false)
   const [batch, setBatch] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
@@ -262,6 +263,7 @@ export default function Assistant({
   useEffect(() => {
     setConsent('')
     setVisionConsent('')
+    setAllowProjectRefs(false)
   }, [disclosure, open, batch])
   useEffect(() => setAuthorization(''), [permission, open, batch])
   useEffect(() => {
@@ -476,7 +478,12 @@ export default function Assistant({
               status: '',
               proposal: res.proposal,
               artwork: res.artwork,
-              changes: [],
+              changes: res.changes ?? [],
+              ...(res.deletions?.length ? { deletions: res.deletions } : {}),
+              ...(res.imports?.length ? { imports: res.imports } : {}),
+              ...(res.replacements?.length
+                ? { replacements: res.replacements }
+                : {}),
               planRunning: false,
               rev: meta.revision,
               fingerprint: snapshot.fingerprint,
@@ -909,11 +916,7 @@ export default function Assistant({
                     ...(localEffort ? { effort: localEffort } : {}),
                     authorized: true as const,
                   },
-                  sendImages:
-                    vision ||
-                    editImage ||
-                    (generate && count > 0) ||
-                    turnAttachments.length > 0,
+                  sendImages: vision || editImage || (generate && count > 0),
                 }
               : {
                   modelId: model!.id,
@@ -923,6 +926,7 @@ export default function Assistant({
                   ...(vision && {
                     sendImages: true,
                     visionVerifiedAt: effectiveVision!,
+                    ...(allowProjectRefs ? { allowProjectRefs: true } : {}),
                   }),
                 }),
             revision: meta.revision,
@@ -1250,6 +1254,8 @@ export default function Assistant({
         disclosure={disclosure}
         setConsent={setConsent}
         setVisionConsent={setVisionConsent}
+        allowProjectRefs={allowProjectRefs}
+        setAllowProjectRefs={setAllowProjectRefs}
         permission={permission}
         authorization={authorization}
         setAuthorization={setAuthorization}

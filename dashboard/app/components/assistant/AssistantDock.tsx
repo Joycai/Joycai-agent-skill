@@ -64,6 +64,8 @@ export function AssistantDock({
   disclosure,
   setConsent,
   setVisionConsent,
+  allowProjectRefs,
+  setAllowProjectRefs,
   permission,
   authorization,
   setAuthorization,
@@ -132,6 +134,8 @@ export function AssistantDock({
   disclosure: string
   setConsent: (value: string) => void
   setVisionConsent: (value: string) => void
+  allowProjectRefs: boolean
+  setAllowProjectRefs: (value: boolean) => void
   permission: string
   authorization: string
   setAuthorization: (value: string) => void
@@ -602,33 +606,54 @@ export function AssistantDock({
                   <ScanEye size={12} /> 视觉
                 </button>
               ) : count <= 100 || hasAttachments ? (
-                <label
-                  className={vision ? 'consent-chip active' : 'consent-chip'}
-                  title={
-                    count > visionLimit
-                      ? `本次允许助手按需分批查看缩略图（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成`
-                      : hasAttachments
-                        ? '本次允许发送附件与缩略图'
-                        : '本次允许发送' + scopeName + '的 ' + count + ' 张缩略图'
-                  }
-                >
-                  <input
-                    type="checkbox"
-                    aria-label="本次允许发送缩略图"
-                    aria-describedby={vision ? 'vision-privacy' : undefined}
-                    disabled={disabled}
-                    checked={vision}
-                    onChange={(e) =>
-                      setVisionConsent(e.target.checked ? disclosure : '')
+                <>
+                  <label
+                    className={vision ? 'consent-chip active' : 'consent-chip'}
+                    title={
+                      count > visionLimit
+                        ? `本次允许助手按需分批查看缩略图（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成`
+                        : hasAttachments
+                          ? '本次允许发送附件与缩略图'
+                          : '本次允许发送' + scopeName + '的 ' + count + ' 张缩略图'
                     }
-                  />
-                  <ImagePlus size={12} />{' '}
-                  {count === 0
-                    ? `图 ${attachments.length}`
-                    : count <= visionLimit
-                      ? `图 ${count + attachments.length}`
-                      : `分批看图 ${count}`}
-                </label>
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label="本次允许发送缩略图"
+                      aria-describedby={vision ? 'vision-privacy' : undefined}
+                      disabled={disabled}
+                      checked={vision}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                        setVisionConsent(next ? disclosure : '')
+                        if (!next) setAllowProjectRefs(false)
+                      }}
+                    />
+                    <ImagePlus size={12} />{' '}
+                    {count === 0
+                      ? `图 ${attachments.length}`
+                      : count <= visionLimit
+                        ? `图 ${count + attachments.length}`
+                        : `分批看图 ${count}`}
+                  </label>
+                  {vision && (
+                    <label
+                      className={
+                        allowProjectRefs ? 'consent-chip active' : 'consent-chip'
+                      }
+                      title="允许 AI 通过检索查阅本次范围之外的同项目分类参考图"
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label="允许查阅范围外分类参考图"
+                        disabled={disabled}
+                        checked={allowProjectRefs}
+                        onChange={(e) => setAllowProjectRefs(e.target.checked)}
+                      />
+                      <ScanEye size={12} /> 含参考图
+                    </label>
+                  )}
+                </>
               ) : (
                 <span
                   className="consent-chip disabled"

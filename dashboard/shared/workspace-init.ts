@@ -37,6 +37,7 @@ export type WorkspaceInitPlanPreview = {
 export type WorkspaceInitTaskResult = {
   repairToken?: string
   repairId?: string
+  targetKey?: string
   folder: string
   preview: WorkspaceInitPlanPreview
 }

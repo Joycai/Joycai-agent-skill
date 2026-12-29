@@ -10,7 +10,11 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react'
-import { uncategorized, type Meta } from '../../../shared/library'
+import {
+  getSubcategories,
+  uncategorized,
+  type Meta,
+} from '../../../shared/library'
 import { Dot } from '../../shared'
 
 export type CategorySortMode = 'custom' | 'name' | 'count'
@@ -183,7 +187,7 @@ export function CategoryTreeSection({
   const canReorder = categorySort === 'custom' && !readOnly
 
   function getDisplayedSubs(cat: string): string[] {
-    const list = [...(meta.subcategories?.[cat] ?? [])]
+    const list = [...getSubcategories(meta, cat)]
     if (categorySort === 'name') {
       list.sort((a, b) => collator.compare(a, b))
     } else if (categorySort === 'count') {
@@ -305,7 +309,7 @@ export function CategoryTreeSection({
         const catMenuKey = `cat:${c}`
         const catMenuOpen = openMenu?.key === catMenuKey
         const subs = getDisplayedSubs(c)
-        const rawSubs = meta.subcategories?.[c] ?? []
+        const rawSubs = getSubcategories(meta, c)
         const subCounts = bySubcategory.get(c)
         const showSubs =
           subs.length > 0 || (workspaceMode === 'samples' && category === c)

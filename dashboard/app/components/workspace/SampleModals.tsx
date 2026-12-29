@@ -2,6 +2,7 @@
 
 import { Download, Trash2 } from 'lucide-react'
 import {
+  getSubcategories,
   labels,
   states,
   uncategorized,
@@ -199,7 +200,7 @@ export function SampleModals({
               onChange={onEditSubcategoryChange}
               suggestions={
                 editCategory && editCategory !== '-1'
-                  ? (meta.subcategories?.[editCategory] ?? [])
+                  ? getSubcategories(meta, editCategory)
                   : []
               }
               placeholder={

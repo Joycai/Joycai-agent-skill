@@ -162,12 +162,12 @@ export function ProposalCardRenderer({
     onExecutePlan,
   }
 
-  const renderedSections =
-    !turn.imagePlan && !turn.artwork
-      ? sectionRegistry
-          .map((entry) => ({ id: entry.id, node: entry.render(ctx) }))
-          .filter((item) => item.node !== null && item.node !== undefined && item.node !== false)
-      : []
+  const renderedSections = sectionRegistry
+    .map((entry) => ({ id: entry.id, node: entry.render(ctx) }))
+    .filter(
+      (item) =>
+        item.node !== null && item.node !== undefined && item.node !== false,
+    )
 
   const hasProposalContent = !!(
     turn.imagePlan ||
@@ -178,7 +178,9 @@ export function ProposalCardRenderer({
   if (!hasProposalContent) return null
 
   const approveLabel = turn.artwork
-    ? '加入项目'
+    ? delCount
+      ? `加入项目并永久删除 (${delCount})`
+      : '加入项目'
     : replaceCount
       ? replaceCount > 1
         ? `确认替换 (${replaceCount})`
@@ -207,29 +209,37 @@ export function ProposalCardRenderer({
         </small>
       )}
       {turn.imagePlan ? (
-        <ImagePlanCard
-          plan={turn.imagePlan}
-          turn={turn}
-          snapshot={snapshot}
-          localStatus={localStatus}
-          defaultEngine={defaultEngine}
-          localPrefs={localPrefs}
-          disabled={busy || running}
-          expired={expired}
-          onCancel={onCancel}
-          onCancelPlan={onCancelPlan}
-          onExecute={onExecutePlan}
-        />
-      ) : turn.artwork ? (
-        turn.proposal &&
-        !turn.result &&
-        isLast && (
-          <ArtworkPreviewCard
-            ready={() => onPreviewReady(turn.proposal?.runId)}
-            artwork={turn.artwork}
-            proposal={turn.proposal}
+        <>
+          <ImagePlanCard
+            plan={turn.imagePlan}
+            turn={turn}
+            snapshot={snapshot}
+            localStatus={localStatus}
+            defaultEngine={defaultEngine}
+            localPrefs={localPrefs}
+            disabled={busy || running}
+            expired={expired}
+            onCancel={onCancel}
+            onCancelPlan={onCancelPlan}
+            onExecute={onExecutePlan}
           />
-        )
+          {renderedSections.map((entry) => (
+            <Fragment key={entry.id}>{entry.node}</Fragment>
+          ))}
+        </>
+      ) : turn.artwork ? (
+        <>
+          {turn.proposal && !turn.result && isLast && (
+            <ArtworkPreviewCard
+              ready={() => onPreviewReady(turn.proposal?.runId)}
+              artwork={turn.artwork}
+              proposal={turn.proposal}
+            />
+          )}
+          {renderedSections.map((entry) => (
+            <Fragment key={entry.id}>{entry.node}</Fragment>
+          ))}
+        </>
       ) : (
         renderedSections.map((entry) => (
           <Fragment key={entry.id}>{entry.node}</Fragment>
@@ -246,7 +256,9 @@ export function ProposalCardRenderer({
           </button>
           {delCount ? (
             <HoldConfirmButton
-              disabled={busy}
+              disabled={
+                busy || (!!turn.artwork && previewed !== turn.proposal?.runId)
+              }
               holdingLabel="按住确认删除…"
               onConfirm={() => void onApprove(effectiveChanges)}
             >

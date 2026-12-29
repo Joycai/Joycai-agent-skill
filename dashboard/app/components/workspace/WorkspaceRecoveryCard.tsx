@@ -33,6 +33,7 @@ import { SelectMenu } from '../ui'
 export type RepairTarget = {
   repairToken?: string
   repairId?: string
+  targetKey?: string
   folder?: string
   error: string
   needsInit?: boolean
@@ -54,6 +55,7 @@ export function WorkspaceRecoveryCard({
   localStatus,
   initTask,
   initTaskDetail,
+  initPreviewError,
   busy,
   initStarting,
   initApplying,
@@ -63,6 +65,7 @@ export function WorkspaceRecoveryCard({
   onApplyAiInit,
   onCancelAiInit,
   onDismissAiInit,
+  onRetryInitPreview,
   onTemplateInit,
   onOpenAiSettings,
   onClearRepair,
@@ -73,6 +76,7 @@ export function WorkspaceRecoveryCard({
   localStatus: LocalStatus | undefined
   initTask: AiTaskRecord | null
   initTaskDetail: AiTaskRecord | null
+  initPreviewError?: string
   busy: boolean
   initStarting: boolean
   initApplying: boolean
@@ -82,6 +86,7 @@ export function WorkspaceRecoveryCard({
   onApplyAiInit: (taskId: string, planDigest: string) => void
   onCancelAiInit: (taskId: string) => void
   onDismissAiInit: (taskId: string) => void
+  onRetryInitPreview?: () => void
   onTemplateInit: () => void
   onOpenAiSettings: () => void
   onClearRepair: () => void
@@ -101,9 +106,20 @@ export function WorkspaceRecoveryCard({
     [aiTargets, aiTargetId, providers?.defaultModelId],
   )
 
-  const running = initTask?.status === 'running'
-  const readyForReview = initTask?.status === 'needs_review'
-  const failed = initTask?.status === 'failed'
+  const targetMatches =
+    !initTask ||
+    (repairTarget.targetKey && initTask.targetKey
+      ? initTask.targetKey === repairTarget.targetKey
+      : repairTarget.repairId && initTask.repairId
+        ? initTask.repairId === repairTarget.repairId
+        : true)
+  const scopedTask = targetMatches ? initTask : null
+  const running = scopedTask?.status === 'running'
+  const readyForReview = scopedTask?.status === 'needs_review'
+  const failed = scopedTask?.status === 'failed'
+  const hasRepairCredentials = Boolean(
+    repairTarget.repairId || repairTarget.repairToken,
+  )
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -115,7 +131,10 @@ export function WorkspaceRecoveryCard({
 
   const previewResult =
     initTaskDetail?.kind === 'workspace_init' &&
-    initTaskDetail.taskId === initTask?.taskId &&
+    initTaskDetail.taskId === scopedTask?.taskId &&
+    (!repairTarget.targetKey ||
+      !initTaskDetail.targetKey ||
+      initTaskDetail.targetKey === repairTarget.targetKey) &&
     initTaskDetail.result &&
     'preview' in initTaskDetail.result
       ? (initTaskDetail.result as WorkspaceInitTaskResult)
@@ -157,11 +176,16 @@ export function WorkspaceRecoveryCard({
           )}
         </div>
         <div className="repair-actions">
+          {!hasRepairCredentials && (
+            <small className="repair-heading">
+              未注册目录的临时修复凭证已过期，请重新选择该目录后再启动或使用模板初始化。
+            </small>
+          )}
           {selectedAiTarget && (
             <button
               type="button"
               className="btn primary"
-              disabled={disabled}
+              disabled={disabled || !hasRepairCredentials}
               onClick={() => onStartAiInit(withLocalCliPrefs(selectedAiTarget))}
             >
               <Sparkles size={14} />
@@ -171,7 +195,7 @@ export function WorkspaceRecoveryCard({
           <button
             type="button"
             className={selectedAiTarget ? 'btn' : 'btn primary'}
-            disabled={disabled}
+            disabled={disabled || !hasRepairCredentials}
             onClick={onTemplateInit}
           >
             <FolderPlus size={14} />
@@ -240,40 +264,63 @@ export function WorkspaceRecoveryCard({
         </div>
       )}
 
-      {running && initTask && (
+      {running && scopedTask && (
         <div className="recovery-progress">
           <div className="recovery-progress-row">
             <Loader2 size={14} className="task-spin" />
             <span className="recovery-progress-stage">
-              {initTask.progress.stage}
+              {scopedTask.progress.stage}
             </span>
             <span className="recovery-progress-time">
-              {formatDuration(now - initTask.startedAt)}
+              {formatDuration(now - scopedTask.startedAt)}
             </span>
           </div>
           <div className="task-bar indeterminate">
             <div className="task-bar-fill" />
           </div>
           <div className="recovery-progress-foot">
-            <span>后台运行中，关闭弹窗或切换页面不会中断</span>
+            <span>
+              {scopedTask.canCancel === false
+                ? '正在写入工作区文件，完成后将自动打开项目'
+                : '后台运行中，关闭弹窗或切换页面不会中断'}
+            </span>
             <button
               type="button"
               className="btn ghost sm"
-              onClick={() => onCancelAiInit(initTask.taskId)}
+              disabled={scopedTask.canCancel === false || initApplying}
+              onClick={() => onCancelAiInit(scopedTask.taskId)}
             >
               <Square size={11} fill="currentColor" />
-              停止
+              {scopedTask.canCancel === false ? '写入中…' : '停止'}
             </button>
           </div>
         </div>
       )}
 
-      {!running && readyForReview && initTask && (
+      {!running && readyForReview && scopedTask && (
         <div className="recovery-preview">
           {!preview ? (
             <div className="recovery-progress-row">
-              <Loader2 size={14} className="task-spin" />
-              <span>正在读取初始化预览…</span>
+              {initPreviewError ? (
+                <>
+                  <CircleAlert size={14} className="task-ic-err" />
+                  <span>{initPreviewError}</span>
+                  {onRetryInitPreview && (
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={onRetryInitPreview}
+                    >
+                      重试
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Loader2 size={14} className="task-spin" />
+                  <span>正在读取初始化预览…</span>
+                </>
+              )}
             </div>
           ) : (
             <>
@@ -332,7 +379,9 @@ export function WorkspaceRecoveryCard({
                   type="button"
                   className="btn primary"
                   disabled={disabled}
-                  onClick={() => onApplyAiInit(initTask.taskId, preview.planDigest)}
+                  onClick={() =>
+                    onApplyAiInit(scopedTask.taskId, preview.planDigest)
+                  }
                 >
                   <Sparkles size={14} />
                   {initApplying ? '写入并打开中…' : '确认写入并打开项目'}
@@ -341,7 +390,7 @@ export function WorkspaceRecoveryCard({
                   type="button"
                   className="btn ghost"
                   disabled={disabled}
-                  onClick={() => onDismissAiInit(initTask.taskId)}
+                  onClick={() => onDismissAiInit(scopedTask.taskId)}
                 >
                   <X size={13} />
                   放弃方案
@@ -352,11 +401,11 @@ export function WorkspaceRecoveryCard({
         </div>
       )}
 
-      {!running && !readyForReview && failed && initTask && (
+      {!running && !readyForReview && failed && scopedTask && (
         <div className="recovery-failed">
           <div className="recovery-failed-row">
             <CircleAlert size={14} className="task-ic-err" />
-            <span>上次 AI 初始化失败：{initTask.error || '未知错误'}</span>
+            <span>上次 AI 初始化失败：{scopedTask.error || '未知错误'}</span>
           </div>
           {renderAiActionControls('重试 AI 初始化', '基础模板初始化')}
         </div>
