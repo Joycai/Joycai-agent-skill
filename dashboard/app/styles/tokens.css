@@ -376,7 +376,6 @@ button:active:not(:disabled) {
 .picture:active:not(:disabled),
 .file:active:not(:disabled),
 .navitem:active:not(:disabled),
-.workspace:active:not(:disabled),
 .ui-menu-option:active:not(:disabled),
 .model-option:active:not(:disabled),
 .scrim:active:not(:disabled) {

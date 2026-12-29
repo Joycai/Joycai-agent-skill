@@ -24,7 +24,7 @@ import { ModelForm } from './components/settings/ModelForm'
 import { ProviderForm } from './components/settings/ProviderForm'
 import { ProviderOverview } from './components/settings/ProviderOverview'
 import { settingsHeading, type SettingsView } from './components/settings/types'
-import './settings.css'
+import './styles/settings.css'
 
 type SettingsTab = 'appearance' | 'providers'
 

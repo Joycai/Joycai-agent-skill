@@ -6,7 +6,7 @@ import { BatchProgress } from './components/batch/BatchProgress'
 import { BatchReport } from './components/batch/BatchReport'
 import { BatchSetup } from './components/batch/BatchSetup'
 import { batchMessage, type BatchPanelProps } from './components/batch/types'
-import './batch.css'
+import './styles/batch.css'
 
 export default function BatchPanel(props: BatchPanelProps) {
   const {

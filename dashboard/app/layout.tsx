@@ -1,7 +1,12 @@
 import './styles/tokens.css'
 import './styles/ui.css'
-import './style.css'
-import './documents.css'
+import './styles/layout.css'
+import './styles/sidebar.css'
+import './styles/catalog.css'
+import './styles/assistant.css'
+import './styles/modals.css'
+import './styles/responsive.css'
+import './styles/documents.css'
 import { THEME_INIT_SCRIPT } from './theme'
 
 export const metadata = {

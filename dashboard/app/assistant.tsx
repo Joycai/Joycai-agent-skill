@@ -20,7 +20,6 @@ import {
   RefreshCw,
   Paperclip,
 } from 'lucide-react'
-import './assistant-ext.css'
 import BatchPanel from './batch-panel'
 import { Sample, Meta, Change, propose } from '../shared/library'
 import { previewUrl } from './browser-library'
