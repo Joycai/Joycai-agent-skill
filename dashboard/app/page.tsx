@@ -611,9 +611,25 @@ export default function Dashboard() {
       return
     }
     if (task.projectId !== project.id) {
-      setPendingTaskFocus(task)
-      void loadLive('open', task.projectId).then((ok) => {
-        if (!ok) setPendingTaskFocus((curr) => (curr?.taskId === task.taskId ? null : curr))
+      void guardDocumentLeave().then((ok) => {
+        if (!ok) return
+        setPendingTaskFocus(task)
+        void loadLive('open', task.projectId).then((loaded) => {
+          if (!loaded)
+            setPendingTaskFocus((curr) =>
+              curr?.taskId === task.taskId ? null : curr,
+            )
+        })
+      })
+      return
+    }
+    if (
+      task.kind === 'index_update' &&
+      task.docPath &&
+      task.docPath !== selectedDocPath
+    ) {
+      void guardDocumentLeave().then((ok) => {
+        if (ok) applyTaskFocus(task)
       })
       return
     }
@@ -1300,10 +1316,27 @@ export default function Dashboard() {
         const known = snapshot.fingerprint
         const subcategories: Record<string, string[]> = {}
         if (meta.subcategories) {
-          for (const [k, v] of Object.entries(meta.subcategories))
-            subcategories[k] = [...v]
+          for (const [k, v] of Object.entries(meta.subcategories)) {
+            Object.defineProperty(subcategories, k, {
+              value: [...v],
+              enumerable: true,
+              writable: true,
+              configurable: true,
+            })
+          }
         }
-        const list = (subcategories[parentCategory] ??= [])
+        const list = Object.hasOwn(subcategories, parentCategory)
+          ? subcategories[parentCategory]
+          : (() => {
+              const arr: string[] = []
+              Object.defineProperty(subcategories, parentCategory, {
+                value: arr,
+                enumerable: true,
+                writable: true,
+                configurable: true,
+              })
+              return arr
+            })()
         if (!list.includes(name)) list.push(name)
         const saved = await live('apply', {
           id: project.id,
@@ -1764,7 +1797,11 @@ export default function Dashboard() {
           snapshot={snapshot}
           version={version}
           isDemo={isDemo}
-          onRefresh={(mode) => loadLive(mode)}
+          onRefresh={(mode) => {
+            void guardDocumentLeave().then((ok) => {
+              if (ok) void loadLive(mode)
+            })
+          }}
           canUndo={!!past.length && !busy && !readOnly}
           onUndo={() => commit([], undefined, undefined, true)}
           onExport={() => setModal('export')}
@@ -2162,10 +2199,17 @@ export default function Dashboard() {
                 initPreviewError={initPreviewError}
                 initStarting={initStarting}
                 initApplying={initApplying}
-                onChooseLocal={() => void loadLive('choose')}
+                onChooseLocal={() => {
+                  void guardDocumentLeave().then((ok) => {
+                    if (ok) void loadLive('choose')
+                  })
+                }}
                 onImportDraft={() => {
-                  reconnect.current = false
-                  picker.current?.click()
+                  void guardDocumentLeave().then((ok) => {
+                    if (!ok) return
+                    reconnect.current = false
+                    picker.current?.click()
+                  })
                 }}
                 onOpenWorkspace={(r) => {
                   if (r.id === project.id) return setModal(null)

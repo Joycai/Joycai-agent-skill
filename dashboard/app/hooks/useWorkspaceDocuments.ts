@@ -20,7 +20,7 @@ import { live, SyncConflict, type Snapshot } from '../sync'
 import type { AiIndexTarget } from '../components/documents/DocumentsView'
 
 export type SaveDocumentResult =
-  | { ok: true }
+  | { ok: true; mtimeMs?: number }
   | { ok: false; conflict?: boolean; message: string }
 
 export type UseWorkspaceDocumentsOptions = {
@@ -183,8 +183,11 @@ export function useWorkspaceDocuments({
         setDocumentsLoading(false)
         setLoadingDocPath(null)
         applyDocState(res.state)
+        const savedMtime = res.state.documents.find(
+          (d) => d.path === docPath,
+        )?.mtimeMs
         tell('文档已保存')
-        return { ok: true }
+        return { ok: true, mtimeMs: savedMtime }
       } catch (e) {
         return {
           ok: false,

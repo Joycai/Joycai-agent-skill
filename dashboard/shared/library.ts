@@ -181,9 +181,29 @@ function cloneSubcategories(
 ): Record<string, string[]> {
   const out: Record<string, string[]> = {}
   if (sub) {
-    for (const [k, v] of Object.entries(sub)) out[k] = [...v]
+    for (const [k, v] of Object.entries(sub)) {
+      Object.defineProperty(out, k, {
+        value: [...v],
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    }
   }
   return out
+}
+
+function setSubcategoryList(
+  map: Record<string, string[]>,
+  category: string,
+  list: string[],
+) {
+  Object.defineProperty(map, category, {
+    value: list,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  })
 }
 
 export function applyChanges(
@@ -204,8 +224,12 @@ export function applyChanges(
     : undefined
   const ensureSub = (cat: string, sub: string) => {
     if (!subcategories || !cat || !sub) return
-    const list = (subcategories[cat] ??= [])
-    if (!list.includes(sub)) list.push(sub)
+    if (Object.hasOwn(subcategories, cat)) {
+      const list = subcategories[cat]
+      if (!list.includes(sub)) list.push(sub)
+    } else {
+      setSubcategoryList(subcategories, cat, [sub])
+    }
   }
   if (category && subcategory) ensureSub(category, subcategory)
   for (const { patch } of changes)
@@ -302,7 +326,7 @@ export function addSubcategory(
   const current = Object.hasOwn(subcategories, category)
     ? subcategories[category]
     : []
-  subcategories[category] = [...current, next]
+  setSubcategoryList(subcategories, category, [...current, next])
   return validateMeta({
     ...meta,
     revision: meta.revision + 1,

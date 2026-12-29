@@ -511,6 +511,14 @@
   color: var(--accent);
   font-weight: 600;
 }
+:root[data-theme='dark'] .consent-chip.active {
+  color: #c4b5fd;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .consent-chip.active {
+    color: #c4b5fd;
+  }
+}
 .consent-chip.disabled {
   opacity: 0.5;
   cursor: default;

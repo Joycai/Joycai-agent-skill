@@ -23,6 +23,11 @@ function renderInline(
   let idx = 0
   let pos = 0
   let textBuf = ''
+  let noBacktick = false
+  let noDoubleStar = false
+  let noDoubleTilde = false
+  let noCloseBracket = false
+  let noCloseParen = false
 
   const flushText = () => {
     if (textBuf) {
@@ -36,9 +41,11 @@ function renderInline(
     const key = `${keyPrefix}-${idx}`
 
     // Inline code
-    if (ch === '`') {
+    if (ch === '`' && !noBacktick) {
       const end = text.indexOf('`', pos + 1)
-      if (end > pos + 1) {
+      if (end === -1) {
+        noBacktick = true
+      } else if (end > pos + 1) {
         flushText()
         nodes.push(
           <code key={key} className="md-inline-code">
@@ -52,11 +59,15 @@ function renderInline(
     }
 
     // Image ![alt](url)
-    if (ch === '!' && text[pos + 1] === '[') {
+    if (ch === '!' && text[pos + 1] === '[' && !noCloseBracket && !noCloseParen) {
       const closeBracket = text.indexOf(']', pos + 2)
-      if (closeBracket !== -1 && text[closeBracket + 1] === '(') {
+      if (closeBracket === -1) {
+        noCloseBracket = true
+      } else if (text[closeBracket + 1] === '(') {
         const closeParen = findBalancedUrlEnd(text, closeBracket + 2)
-        if (closeParen !== -1) {
+        if (closeParen === -1) {
+          noCloseParen = true
+        } else {
           flushText()
           const alt = text.slice(pos + 2, closeBracket)
           const rawSrc = text
@@ -91,11 +102,15 @@ function renderInline(
     }
 
     // Link [label](url)
-    if (ch === '[') {
+    if (ch === '[' && !noCloseBracket && !noCloseParen) {
       const closeBracket = text.indexOf(']', pos + 1)
-      if (closeBracket > pos + 1 && text[closeBracket + 1] === '(') {
+      if (closeBracket === -1) {
+        noCloseBracket = true
+      } else if (closeBracket > pos + 1 && text[closeBracket + 1] === '(') {
         const closeParen = findBalancedUrlEnd(text, closeBracket + 2)
-        if (closeParen !== -1) {
+        if (closeParen === -1) {
+          noCloseParen = true
+        } else {
           flushText()
           const label = text.slice(pos + 1, closeBracket)
           const rawHref = text
@@ -143,9 +158,11 @@ function renderInline(
     }
 
     // Bold **...**
-    if (ch === '*' && text[pos + 1] === '*') {
+    if (ch === '*' && text[pos + 1] === '*' && !noDoubleStar) {
       const end = text.indexOf('**', pos + 2)
-      if (end > pos + 2) {
+      if (end === -1) {
+        noDoubleStar = true
+      } else if (end > pos + 2) {
         flushText()
         nodes.push(
           <strong key={key}>
@@ -165,9 +182,11 @@ function renderInline(
     }
 
     // Strikethrough ~~...~~
-    if (ch === '~' && text[pos + 1] === '~') {
+    if (ch === '~' && text[pos + 1] === '~' && !noDoubleTilde) {
       const end = text.indexOf('~~', pos + 2)
-      if (end > pos + 2) {
+      if (end === -1) {
+        noDoubleTilde = true
+      } else if (end > pos + 2) {
         flushText()
         nodes.push(
           <del key={key}>
@@ -383,14 +402,27 @@ export function MarkdownContent({
       const headers = splitTableRow(line)
       i += 2
       const rows: string[][] = []
+      let totalCells = headers.length
+      let oversized = headers.length > MAX_TABLE_COLS
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
-        rows.push(splitTableRow(lines[i]))
+        if (oversized) {
+          i++
+          continue
+        }
+        const row = splitTableRow(lines[i])
+        totalCells += row.length
+        if (
+          row.length > MAX_TABLE_COLS ||
+          totalCells > MAX_TABLE_CELLS ||
+          headers.length * (rows.length + 1) > MAX_TABLE_CELLS
+        ) {
+          oversized = true
+        } else {
+          rows.push(row)
+        }
         i++
       }
-      if (
-        headers.length > MAX_TABLE_COLS ||
-        headers.length * rows.length > MAX_TABLE_CELLS
-      ) {
+      if (oversized) {
         blocks.push(
           <div key={`tbl-${i}`} className="md-code-block">
             <span className="md-code-lang">表格过大，已切换为源码显示</span>

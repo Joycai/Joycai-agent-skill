@@ -101,7 +101,7 @@ export function useMenuPlacement(
 
     const available = direction === 'down' ? spaceBelow : spaceAbove
     const maxHeight = Math.max(
-      112,
+      48,
       Math.min(preferredMaxHeight, Math.floor(available)),
     )
 

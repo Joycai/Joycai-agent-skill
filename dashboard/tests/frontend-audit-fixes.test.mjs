@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getSubcategories } from '../shared/library.ts'
+import {
+  addSubcategory,
+  applyChanges,
+  getSubcategories,
+  validateMeta,
+} from '../shared/library.ts'
 import { getEffectiveVisionVerifiedAt } from '../shared/providers.ts'
 import { extractMarkdownTitle } from '../shared/documents.ts'
 import { createRefTable } from '../server/agent/tools/ref-table.ts'
@@ -121,4 +126,42 @@ test('readGeminiTurn rejects premature EOF with functionCall and no finishReason
   await assert.rejects(() =>
     readGeminiTurn(body, new AbortController().signal, () => {}),
   )
+})
+
+test('SSE events parser keeps multi-line event intact across split CRLF chunks', async () => {
+  const body = streamOf([
+    'data: {"a":\r',
+    '\ndata: 1}\r\n\r\n',
+    'data: [DONE]\r\n\r\n',
+  ])
+  const out = []
+  for await (const frame of events(body, new AbortController().signal)) {
+    out.push(frame)
+  }
+  assert.deepEqual(out, [{ a: 1 }])
+})
+
+test('prototype-key category names work safely in addSubcategory and applyChanges', () => {
+  const base = validateMeta({
+    schema_version: 1,
+    project_id: 'proj-1',
+    revision: 0,
+    categories: ['constructor', '__proto__'],
+    subcategories: Object.create(null),
+    samples: [
+      {
+        path: 'a.png',
+        title: 'A',
+        category: '',
+        decision: 'pending',
+        note: '',
+      },
+    ],
+  })
+  const withSub = addSubcategory(base, 'constructor', 'sub1')
+  assert.deepEqual(getSubcategories(withSub, 'constructor'), ['sub1'])
+  const applied = applyChanges(withSub, [
+    { path: 'a.png', patch: { category: '__proto__', subcategory: 'sub2' } },
+  ])
+  assert.deepEqual(getSubcategories(applied, '__proto__'), ['sub2'])
 })

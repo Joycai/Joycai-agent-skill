@@ -82,7 +82,7 @@ export function DocumentsView({
     path: string,
     content: string,
     expectedMtimeMs?: number,
-  ) => Promise<{ ok: true } | { ok: false; conflict?: boolean; message: string }>
+  ) => Promise<{ ok: true; mtimeMs?: number } | { ok: false; conflict?: boolean; message: string }>
   onUpdateDocumentMeta: (path: string, patch: { origin?: DocumentOrigin; category?: string }) => Promise<boolean>
   onMutateDocumentCategory: (op: DocumentCategoryOp) => Promise<boolean>
   indexTasks: AiTaskRecord[]
@@ -438,7 +438,13 @@ export function DocumentsView({
       }
       setEditSession((prev) =>
         prev && prev.path === activeDoc.path
-          ? { ...prev, baseContent: contentToSave }
+          ? {
+              ...prev,
+              baseContent: contentToSave,
+              ...(result.mtimeMs !== undefined
+                ? { baseMtimeMs: result.mtimeMs }
+                : {}),
+            }
           : prev,
       )
       const savedTaskId = aiProposal && aiProposal.path === activeDoc.path ? aiProposal.taskId : undefined
