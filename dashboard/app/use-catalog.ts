@@ -116,8 +116,10 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
         throw Error('分页结果已变化，请重新同步。')
       return page
     }
+    let inFlight = false
     const timer = setTimeout(
       async () => {
+        inFlight = true
         try {
           const loaded = await Promise.all(missing.map(fetchPage))
           if (signal.aborted) return
@@ -139,13 +141,15 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
                   ? error.message
                   : '样本读取失败，请重试。',
             })
+        } finally {
+          inFlight = false
         }
       },
       !pages.size && search ? 120 : 0,
     )
     return () => {
       clearTimeout(timer)
-      controller.abort()
+      if (inFlight) controller.abort()
     }
   }, [id, source, pages, offsets, search, attempt])
 

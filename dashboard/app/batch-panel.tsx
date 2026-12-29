@@ -27,7 +27,9 @@ export default function BatchPanel(props: BatchPanelProps) {
     if (!open || pending) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let inFlight = false
     async function status() {
+      inFlight = true
       try {
         const data = await live<BatchSummary | null>(
           'batch',
@@ -41,12 +43,14 @@ export default function BatchPanel(props: BatchPanelProps) {
           timer = setTimeout(status, 1000)
       } catch (e) {
         if (!controller.signal.aborted) setLoadError(batchMessage(e))
+      } finally {
+        inFlight = false
       }
     }
-    void status()
+    timer = setTimeout(status, 0)
     return () => {
       clearTimeout(timer)
-      controller.abort()
+      if (inFlight) controller.abort()
     }
   }, [open, pending, id, version])
   async function submit(request: BatchRequest) {

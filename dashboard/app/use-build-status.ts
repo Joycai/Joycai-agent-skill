@@ -57,7 +57,7 @@ export function useBuildStatus(
     const timer = setInterval(poll, failed ? 5000 : 1000)
     document.addEventListener('visibilitychange', poll)
     return () => {
-      controller.abort()
+      if (running) controller.abort()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', poll)
     }
