@@ -34,18 +34,14 @@ export function useBuildStatus(
 
   useEffect(() => {
     if (!pending || !id || retrying) return
-    const controller = new AbortController()
+    let active = true
     let running = false
     const poll = async () => {
-      if (running || document.hidden) return
+      if (!active || running || document.hidden) return
       running = true
       try {
-        const result = await live<BuildStatus>(
-          'buildStatus',
-          { id },
-          controller.signal,
-        )
-        if (!controller.signal.aborted && result.fingerprint === fingerprint)
+        const result = await live<BuildStatus>('buildStatus', { id })
+        if (active && result.fingerprint === fingerprint)
           setSnapshot((previous) => mergeBuild(previous, id, result))
       } catch {
         // A transient status failure should not disable editing. The project
@@ -57,7 +53,7 @@ export function useBuildStatus(
     const timer = setInterval(poll, failed ? 5000 : 1000)
     document.addEventListener('visibilitychange', poll)
     return () => {
-      if (running) controller.abort()
+      active = false
       clearInterval(timer)
       document.removeEventListener('visibilitychange', poll)
     }

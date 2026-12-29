@@ -99,21 +99,16 @@ export function useLocalCliModels({
       setLocalModelsError('')
       return
     }
-    const controller = new AbortController()
     let active = true
-    let started = false
-    let done = false
     setLocalModelsLoading(true)
     setLocalModelsError('')
     const timer = setTimeout(() => {
-      started = true
-      live<{ models: LocalModelOption[] }>(
-        'localModels',
-        { engine: local, stamp },
-        controller.signal,
-      )
+      live<{ models: LocalModelOption[] }>('localModels', {
+        engine: local,
+        stamp,
+      })
         .then((res) => {
-          if (!active || controller.signal.aborted) return
+          if (!active) return
           loadedModelsKey.current[local] = key
           setLocalModels((prev) => ({
             ...prev,
@@ -121,18 +116,16 @@ export function useLocalCliModels({
           }))
         })
         .catch((e) => {
-          if (!active || controller.signal.aborted) return
+          if (!active) return
           setLocalModelsError(e instanceof Error ? e.message : '无法加载模型列表')
         })
         .finally(() => {
-          done = true
-          if (active && !controller.signal.aborted) setLocalModelsLoading(false)
+          if (active) setLocalModelsLoading(false)
         })
     }, 0)
     return () => {
       active = false
       clearTimeout(timer)
-      if (started && !done) controller.abort()
       setLocalModelsLoading(false)
     }
   }, [open, initialized, local, stamp, reloadCount])

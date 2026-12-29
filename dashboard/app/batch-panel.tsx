@@ -25,32 +25,27 @@ export default function BatchPanel(props: BatchPanelProps) {
   // mutation on network failure, even if its response was interrupted.
   useEffect(() => {
     if (!open || pending) return
-    const controller = new AbortController()
+    let active = true
     let timer: ReturnType<typeof setTimeout>
-    let inFlight = false
     async function status() {
-      inFlight = true
+      if (!active) return
       try {
-        const data = await live<BatchSummary | null>(
-          'batch',
-          { request: { op: 'status', id } },
-          controller.signal,
-        )
-        if (controller.signal.aborted) return
+        const data = await live<BatchSummary | null>('batch', {
+          request: { op: 'status', id },
+        })
+        if (!active) return
         setJob(data)
         setLoadError('')
         if (data?.state === 'running' || data?.state === 'pausing')
           timer = setTimeout(status, 1000)
       } catch (e) {
-        if (!controller.signal.aborted) setLoadError(batchMessage(e))
-      } finally {
-        inFlight = false
+        if (active) setLoadError(batchMessage(e))
       }
     }
     timer = setTimeout(status, 0)
     return () => {
+      active = false
       clearTimeout(timer)
-      if (inFlight) controller.abort()
     }
   }, [open, pending, id, version])
   async function submit(request: BatchRequest) {

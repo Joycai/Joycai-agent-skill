@@ -45,31 +45,23 @@ export function BatchReport({
   )
   useEffect(() => {
     if (!open || report) return
-    const controller = new AbortController()
     const request: BatchRequest = { op: 'report', id, job: key }
     let active = true
-    let started = false
-    let done = false
     const timer = setTimeout(() => {
-      started = true
-      live<Report>('batch', { request }, controller.signal)
+      live<Report>('batch', { request })
         .then((data) => {
-          if (!active || controller.signal.aborted) return
+          if (!active) return
           setReport(data)
           setError('')
           setExpired(false)
         })
         .catch((e) => {
-          if (active && !controller.signal.aborted) setError(batchMessage(e))
-        })
-        .finally(() => {
-          done = true
+          if (active) setError(batchMessage(e))
         })
     }, 0)
     return () => {
       active = false
       clearTimeout(timer)
-      if (started && !done) controller.abort()
     }
   }, [id, key, version, open, report])
   const expires = report?.proposal?.expires

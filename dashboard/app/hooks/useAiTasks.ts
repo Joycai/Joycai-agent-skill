@@ -29,7 +29,7 @@ export function useAiTasks({
   const inFlightRef = useRef(false)
   const pendingRefreshRef = useRef(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const abortRef = useRef<AbortController | null>(null)
+  const reqSeqRef = useRef(0)
   const activeRef = useRef(false)
   const tickRef = useRef<(() => void) | null>(null)
   const activeCountRef = useRef(0)
@@ -64,16 +64,11 @@ export function useAiTasks({
       return
     }
     inFlightRef.current = true
-    const controller = new AbortController()
-    abortRef.current = controller
+    const seq = ++reqSeqRef.current
     const prevActive = activeCountRef.current
     try {
-      const next = await live<AiTasksSnapshot>(
-        'listTasks',
-        {},
-        controller.signal,
-      )
-      if (!controller.signal.aborted) {
+      const next = await live<AiTasksSnapshot>('listTasks', {})
+      if (activeRef.current && seq === reqSeqRef.current) {
         applySnapshot(next)
         if (prevActive === 0 && next.activeCount > 0 && activeRef.current) {
           if (timerRef.current) clearTimeout(timerRef.current)
@@ -85,9 +80,8 @@ export function useAiTasks({
     } catch {
       // Transient polling errors should not disrupt the workspace
     } finally {
-      if (abortRef.current === controller) abortRef.current = null
       inFlightRef.current = false
-      if (!controller.signal.aborted) setLoading(false)
+      if (activeRef.current && seq === reqSeqRef.current) setLoading(false)
       if (pendingRefreshRef.current && activeRef.current) {
         pendingRefreshRef.current = false
         void refresh()
@@ -126,8 +120,7 @@ export function useAiTasks({
       activeRef.current = false
       tickRef.current = null
       pendingRefreshRef.current = false
-      abortRef.current?.abort()
-      abortRef.current = null
+      reqSeqRef.current++
       if (timerRef.current) clearTimeout(timerRef.current)
       window.removeEventListener('focus', onVisibility)
       document.removeEventListener('visibilitychange', onVisibility)
