@@ -34,6 +34,7 @@ export type ProposalCardContext = {
   previewed?: string
   onPreviewReady: (runId?: string) => void
   onCancel: () => void
+  onCancelPlan?: () => void
   onExecutePlan: (
     engine: Engine,
     stamp: string,
@@ -104,6 +105,7 @@ export function ProposalCardRenderer({
   previewed,
   onPreviewReady,
   onCancel,
+  onCancelPlan,
   onApprove,
   onExecutePlan,
 }: {
@@ -120,6 +122,7 @@ export function ProposalCardRenderer({
   previewed?: string
   onPreviewReady: (runId?: string) => void
   onCancel: () => void
+  onCancelPlan?: () => void
   onApprove: (effectiveChanges: Change[]) => Promise<void>
   onExecutePlan: (
     engine: Engine,
@@ -155,6 +158,7 @@ export function ProposalCardRenderer({
     previewed,
     onPreviewReady,
     onCancel,
+    onCancelPlan,
     onExecutePlan,
   }
 
@@ -213,6 +217,7 @@ export function ProposalCardRenderer({
           disabled={busy || running}
           expired={expired}
           onCancel={onCancel}
+          onCancelPlan={onCancelPlan}
           onExecute={onExecutePlan}
         />
       ) : turn.artwork ? (

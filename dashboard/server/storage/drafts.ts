@@ -18,19 +18,33 @@ export function connectDrafts(dir?: string): DatabaseSync {
       '.local',
       process.env.FRAMEBASE_TEST === '1' ? 'test' : '',
     )
-  mkdirSync(targetDir, { recursive: true })
+  mkdirSync(targetDir, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(join(targetDir, 'prototype.sqlite'))
-  db.exec(`PRAGMA busy_timeout=2500;
+  db.exec(`PRAGMA journal_mode=WAL;
+    PRAGMA busy_timeout=2500;
     CREATE TABLE IF NOT EXISTS drafts (
       id TEXT PRIMARY KEY, title TEXT NOT NULL, folder TEXT NOT NULL,
       meta TEXT NOT NULL, version INTEGER NOT NULL, opened INTEGER NOT NULL,
       pinned INTEGER NOT NULL DEFAULT 0, pinned_at INTEGER
     )`)
-  if (!hasDraftColumn(db, 'pinned')) {
-    db.exec('ALTER TABLE drafts ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0')
-  }
-  if (!hasDraftColumn(db, 'pinned_at')) {
-    db.exec('ALTER TABLE drafts ADD COLUMN pinned_at INTEGER')
+  if (!hasDraftColumn(db, 'pinned') || !hasDraftColumn(db, 'pinned_at')) {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (!hasDraftColumn(db, 'pinned')) {
+        db.exec('ALTER TABLE drafts ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0')
+      }
+      if (!hasDraftColumn(db, 'pinned_at')) {
+        db.exec('ALTER TABLE drafts ADD COLUMN pinned_at INTEGER')
+      }
+      db.exec('COMMIT')
+    } catch (e) {
+      try {
+        db.exec('ROLLBACK')
+      } catch {
+        // ignore if already rolled back
+      }
+      throw e
+    }
   }
   return db
 }

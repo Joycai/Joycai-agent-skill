@@ -23,7 +23,7 @@ export function observe(root: string): WatchMonitor | null {
       )
       function stop() {
         handle.close()
-        monitors.delete(root)
+        if (monitors.get(root) === monitor) monitors.delete(root)
         clearTimeout(monitor.timer)
       }
       const monitor: WatchMonitor = {

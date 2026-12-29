@@ -117,7 +117,10 @@ export function nextProject(
   const now = Date.now()
   const due = db
     .prepare(
-      "SELECT * FROM rebuild_jobs WHERE state!='ready' AND due<=? ORDER BY due",
+      `SELECT r.* FROM rebuild_jobs r
+       JOIN projects p ON p.id = r.project
+       WHERE r.state!='ready' AND r.due<=? AND p.dirty=1 AND r.fingerprint=p.fingerprint
+       ORDER BY r.due`,
     )
     .all(now) as Job[]
   return due.find((row) => !busy.has(row.project) && !held(row, now))?.project
@@ -189,6 +192,7 @@ export function fail(db: DatabaseSync, run: Job, message: string) {
 
 export function release(db: DatabaseSync, run: Job) {
   db.prepare(
-    `UPDATE rebuild_jobs SET owner=NULL,pid=NULL,lease=0 WHERE project=? AND owner=?`,
+    `UPDATE rebuild_jobs SET state=CASE WHEN state='running' THEN 'queued' ELSE state END,
+    owner=NULL,pid=NULL,lease=0 WHERE project=? AND owner=?`,
   ).run(run.project, run.owner)
 }

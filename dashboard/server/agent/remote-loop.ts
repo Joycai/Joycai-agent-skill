@@ -120,14 +120,26 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
     agentLimits.tokens,
     Math.min(route.contextWindow ?? 262144, route.maxTokens * 2),
   )
-  function account(current: Record<string, number>) {
+  function account(
+    current: Record<string, number>,
+    replyText = '',
+    toolCalls?: { arguments?: string }[],
+  ) {
     signal.throwIfAborted()
     for (const [k, v] of Object.entries(current))
       usage[k] = (usage[k] ?? 0) + v
+    const argsLen = (toolCalls ?? []).reduce(
+      (sum, c) => sum + (c.arguments?.length ?? 0),
+      0,
+    )
+    const fallbackCompletion = Math.min(
+      route.maxTokens,
+      Math.max(512, Math.ceil((replyText.length + argsLen) / 3) + 512),
+    )
     budget -=
       current.total_tokens ||
       (current.prompt_tokens || 0) +
-        (current.completion_tokens || route.maxTokens)
+        (current.completion_tokens || fallbackCompletion)
     emit({ type: 'usage', usage: { ...usage } })
   }
   let details: ReturnType<typeof observations> | undefined
@@ -168,7 +180,7 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
        ON CONFLICT(run) DO UPDATE SET image_count=image_count+excluded.image_count, requested_at=excluded.requested_at`,
     ).run(runId, visionVerifiedAt, items.length, Date.now())
     const reply = await observeImages(route, query, items, signal)
-    account(reply.usage)
+    account(reply.usage, reply.text, reply.calls)
     details = observations(reply, items.length)
   }
 
@@ -195,7 +207,7 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
         urls,
         signal,
       )
-      account(reply.usage)
+      account(reply.usage, reply.text, reply.calls)
       const batchObs = observations(reply, req.samples.length)
       visionBatches++
       inspectedTotal += req.samples.length
@@ -299,7 +311,7 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
       signal,
       (text) => emit({ type: 'text', text }),
     )
-    account(answer.usage)
+    account(answer.usage, answer.text, answer.calls)
     if (answer.calls.length) {
       messages.push(answer.message)
       for (const call of answer.calls) {

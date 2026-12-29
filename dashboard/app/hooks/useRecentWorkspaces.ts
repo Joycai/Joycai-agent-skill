@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Project } from '../../shared/library'
 import {
   mergeRecents,
@@ -43,6 +43,8 @@ export function useRecentWorkspaces({
 }: UseRecentWorkspacesOptions) {
   const [recent, setRecent] = useState<Recent[]>([])
   const [recentBusyId, setRecentBusyId] = useState<string | null>(null)
+  const recentRef = useRef<Recent[]>(recent)
+  recentRef.current = recent
 
   const workspaces = mergeRecents(
     [...recent, ...(recent.some((r) => r.id === 'demo') ? [] : [example])],
@@ -172,7 +174,11 @@ export function useRecentWorkspaces({
     setRecentBusyId(null)
     if (item.id === project.id) {
       const nextTarget =
-        mostRecentWorkspace(recent.filter((r) => r.id !== item.id)) ?? example
+        mostRecentWorkspace(
+          remaining.length
+            ? remaining
+            : recentRef.current.filter((r) => r.id !== item.id),
+        ) ?? example
       const switched = await open(nextTarget)
       if (!switched && nextTarget.id !== 'demo') {
         await open(example)

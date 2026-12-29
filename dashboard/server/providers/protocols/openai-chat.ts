@@ -67,12 +67,17 @@ export async function readChatCompletionsTurn(
     check(Array.isArray(frame.choices) && frame.choices.length <= 1)
     if (!frame.choices.length) continue
     const choice = object(frame.choices[0])
-    check(
-      !finish &&
-        choice.error == null &&
-        (choice.index == null || choice.index === 0),
-    )
     const delta = object(choice.delta ?? {})
+    // Tolerate trailing usage-only chunks with empty delta after finish_reason.
+    if (finish) {
+      check(
+        choice.finish_reason == null &&
+          Object.keys(delta).length === 0 &&
+          choice.error == null,
+      )
+      continue
+    }
+    check(choice.error == null && (choice.index == null || choice.index === 0))
     check(
       delta.function_call == null &&
         delta.refusal == null &&

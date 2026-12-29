@@ -27,6 +27,10 @@ export function useAiTasks({
   const onFinishedRef = useRef(onTaskFinished)
   onFinishedRef.current = onTaskFinished
   const inFlightRef = useRef(false)
+  const pendingRefreshRef = useRef(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const abortRef = useRef<AbortController | null>(null)
+  const activeRef = useRef(false)
   const activeCountRef = useRef(0)
   activeCountRef.current = snapshot.activeCount
 
@@ -53,59 +57,77 @@ export function useAiTasks({
   }, [])
 
   const refresh = useCallback(async () => {
-    if (!enabled || inFlightRef.current) return
+    if (!enabled) return
+    if (inFlightRef.current) {
+      pendingRefreshRef.current = true
+      return
+    }
     inFlightRef.current = true
+    const controller = new AbortController()
+    abortRef.current = controller
+    const prevActive = activeCountRef.current
     try {
-      const next = await live<AiTasksSnapshot>('listTasks', {})
-      applySnapshot(next)
+      const next = await live<AiTasksSnapshot>(
+        'listTasks',
+        {},
+        controller.signal,
+      )
+      if (!controller.signal.aborted) {
+        applySnapshot(next)
+        if (prevActive === 0 && next.activeCount > 0 && activeRef.current) {
+          if (timerRef.current) clearTimeout(timerRef.current)
+          timerRef.current = setTimeout(() => {
+            void refresh()
+          }, 1000)
+        }
+      }
     } catch {
       // Transient polling errors should not disrupt the workspace
     } finally {
+      if (abortRef.current === controller) abortRef.current = null
       inFlightRef.current = false
-      setLoading(false)
+      if (!controller.signal.aborted) setLoading(false)
+      if (pendingRefreshRef.current && activeRef.current) {
+        pendingRefreshRef.current = false
+        void refresh()
+      }
     }
   }, [enabled, applySnapshot])
 
   useEffect(() => {
     if (!enabled) return
-    let active = true
-    let timer: ReturnType<typeof setTimeout> | undefined
+    activeRef.current = true
 
     async function tick() {
-      if (!active) return
+      if (!activeRef.current) return
       if (!document.hidden && !inFlightRef.current) {
-        inFlightRef.current = true
-        try {
-          const next = await live<AiTasksSnapshot>('listTasks', {})
-          if (active) applySnapshot(next)
-        } catch {
-          // ignore transient poll failures
-        } finally {
-          inFlightRef.current = false
-          if (active) setLoading(false)
-        }
+        await refresh()
       }
-      if (!active) return
+      if (!activeRef.current) return
       const delay = activeCountRef.current > 0 ? 1000 : 8000
-      timer = setTimeout(tick, delay)
+      if (timerRef.current) clearTimeout(timerRef.current)
+      timerRef.current = setTimeout(tick, delay)
     }
 
     setLoading(true)
-    timer = setTimeout(tick, 0)
+    timerRef.current = setTimeout(tick, 0)
 
     const onVisibility = () => {
-      if (!document.hidden && active) void refresh()
+      if (!document.hidden && activeRef.current) void refresh()
     }
     window.addEventListener('focus', onVisibility)
     document.addEventListener('visibilitychange', onVisibility)
 
     return () => {
-      active = false
-      if (timer) clearTimeout(timer)
+      activeRef.current = false
+      pendingRefreshRef.current = false
+      abortRef.current?.abort()
+      abortRef.current = null
+      if (timerRef.current) clearTimeout(timerRef.current)
       window.removeEventListener('focus', onVisibility)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [enabled, applySnapshot, refresh])
+  }, [enabled, refresh])
 
   const fetchTask = useCallback(
     async (taskId: string): Promise<AiTaskRecord | null> => {

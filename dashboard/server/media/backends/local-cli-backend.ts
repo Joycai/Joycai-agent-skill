@@ -33,6 +33,7 @@ export function discardImage(run: string) {
 }
 
 export function keepImage(run: string, png: Buffer, expires: number) {
+  discardImage(run)
   const size = [...pending.values()].reduce(
     (n, entry) => n + entry.png.length,
     png.length,

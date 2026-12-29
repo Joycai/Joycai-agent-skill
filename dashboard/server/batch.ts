@@ -18,6 +18,7 @@ type Job = BatchSummary & {
   owner: string
   pid: number
   heartbeat: number
+  started_at?: number | null
 }
 type Group = { sample: Sample; count: number }
 const conflict = () =>
@@ -46,7 +47,7 @@ function read(db: DatabaseSync, id: string): Job | null {
 }
 function summary(job: Job | null): BatchSummary | null {
   if (!job) return null
-  const { context, owner, pid, heartbeat, ...publicJob } = job
+  const { context, owner, pid, heartbeat, started_at, ...publicJob } = job
   return publicJob
 }
 function target(t: BatchTarget): BatchTarget {
@@ -134,6 +135,49 @@ async function recipient(db: DatabaseSync, config: Config) {
     )
     .digest('hex')
   return { context, route }
+}
+
+export function recoverStaleBatchJobs(db: DatabaseSync, projectId?: string) {
+  const rows = (
+    projectId
+      ? db
+          .prepare(
+            "SELECT job, owner, pid, heartbeat, state FROM batch_jobs WHERE project=? AND state IN ('running','pausing')",
+          )
+          .all(projectId)
+      : db
+          .prepare(
+            "SELECT job, owner, pid, heartbeat, state FROM batch_jobs WHERE state IN ('running','pausing')",
+          )
+          .all()
+  ) as Array<{
+    job: string
+    owner: string
+    pid: number
+    heartbeat: number
+    state: string
+  }>
+  const now = Date.now()
+  for (const row of rows) {
+    let lost = now - Number(row.heartbeat) > 45000
+    if (!lost && Number(row.pid) !== process.pid) {
+      try {
+        process.kill(Number(row.pid), 0)
+      } catch (e) {
+        lost = (e as NodeJS.ErrnoException).code === 'ESRCH'
+      }
+    }
+    if (!lost) continue
+    db.prepare(
+      `UPDATE batch_jobs SET state='paused',error=?,owner=''
+       WHERE job=? AND owner=? AND heartbeat=? AND state IN ('running','pausing')`,
+    ).run(
+      '服务中断，已保留完成的结果。未完成的请求可能已计费。',
+      row.job,
+      row.owner,
+      row.heartbeat,
+    )
+  }
 }
 
 // A worker owns a separate connection for its whole lifetime. HTTP disconnects
@@ -274,9 +318,12 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
       if (state !== 'running') return
     }
   } catch (e) {
-    db.prepare(
-      `UPDATE batch_jobs SET state='failed',error=? WHERE job=? AND owner=? AND state IN ('running','pausing')`,
-    ).run(safeFailure(e), job.job, owner)
+    const updated = db
+      .prepare(
+        `UPDATE batch_jobs SET state=CASE WHEN state='pausing' THEN 'paused' ELSE 'failed' END,error=? WHERE job=? AND owner=? AND state IN ('running','pausing')`,
+      )
+      .run(safeFailure(e), job.job, owner)
+    void updated
   } finally {
     clearInterval(timer)
     db.close()
@@ -333,9 +380,10 @@ async function launch(
       if (req.op === 'start') {
         if (old) discard(db, old)
         const job = randomUUID()
+        const startedAt = Date.now()
         db.prepare(
-          `INSERT INTO batch_jobs(project,job,config,context,state,total,done,cached,owner,pid,heartbeat)
-          VALUES(?,?,?,?,'running',?,0,0,?,?,?)`,
+          `INSERT INTO batch_jobs(project,job,config,context,state,total,done,cached,owner,pid,heartbeat,started_at)
+          VALUES(?,?,?,?,'running',?,0,0,?,?,?,?)`,
         ).run(
           id,
           job,
@@ -344,7 +392,8 @@ async function launch(
           scope.length,
           owner,
           process.pid,
-          Date.now(),
+          startedAt,
+          startedAt,
         )
         const put = db.prepare('INSERT INTO batch_items VALUES(?,?,?,?)')
         scope.forEach((s, i) =>
@@ -353,10 +402,11 @@ async function launch(
       } else {
         if (old?.context !== context)
           throw new SyncError('模型参数或分析版本已变化，请新建任务。', 409)
+        const resumedAt = Date.now()
         db.prepare(
-          `UPDATE batch_jobs SET owner=?,pid=?,heartbeat=?,error=NULL,state='running',
+          `UPDATE batch_jobs SET owner=?,pid=?,heartbeat=?,started_at=COALESCE(started_at,?),error=NULL,state='running',
             config=json_set(config,'$.batchSize',?) WHERE job=?`,
-        ).run(owner, process.pid, Date.now(), size, req.job)
+        ).run(owner, process.pid, resumedAt, resumedAt, size, req.job)
       }
       const job = read(db, id)!
       const { hits, groups } = plan(db, job, scope)

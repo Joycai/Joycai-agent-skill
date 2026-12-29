@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
+  engineEfforts,
   engines,
+  localModelPattern,
   type AgentEvent,
   type LocalRoute,
   type Proposal,
@@ -19,7 +21,7 @@ import type {
   ImagePlanTaskResult,
   IndexUpdateTaskResult,
 } from '../../shared/tasks.ts'
-import { batchAction } from '../batch.ts'
+import { batchAction, recoverStaleBatchJobs } from '../batch.ts'
 import { SyncError } from '../core/errors.ts'
 import { getRuntimeStore } from '../core/runtime-store.ts'
 import { connect } from '../storage/db.ts'
@@ -29,8 +31,21 @@ import {
   validateReferenceIndexInput,
   type UpdateReferenceIndexInput,
 } from './document-index.ts'
-import { cancelRun, executePlan, runAgent, safeFailure } from './orchestrator.ts'
-import { activeRuns, ensureAgentSchema, validateRunKey } from './run-store.ts'
+import {
+  cancelRun,
+  executePlan,
+  runAgent,
+  safeFailure,
+  validateRunInput,
+} from './orchestrator.ts'
+import {
+  activeRuns,
+  ensureAgentSchema,
+  hashProposal,
+  validateRunKey,
+} from './run-store.ts'
+import { discardImage } from '../media/backends/local-cli-backend.ts'
+import type { ProposalPayload } from './proposals/types.ts'
 
 const FINISHED_TTL_MS = 30 * 60 * 1000
 const DRAFT_TTL_MS = 2 * 60 * 60 * 1000
@@ -194,11 +209,12 @@ function readBatchTasks(
 ): AiTaskRecord[] {
   try {
     runMigrations(db)
+    recoverStaleBatchJobs(db, projectId)
     const rows = (
       projectId
         ? db
             .prepare(
-              `SELECT b.project, b.job, b.config, b.state, b.error, b.total, b.done, b.heartbeat, p.title AS projectTitle
+              `SELECT b.project, b.job, b.config, b.state, b.error, b.total, b.done, b.heartbeat, b.started_at, p.title AS projectTitle
                FROM batch_jobs b
                LEFT JOIN projects p ON p.id = b.project
                WHERE b.project = ?`,
@@ -206,7 +222,7 @@ function readBatchTasks(
             .all(projectId)
         : db
             .prepare(
-              `SELECT b.project, b.job, b.config, b.state, b.error, b.total, b.done, b.heartbeat, p.title AS projectTitle
+              `SELECT b.project, b.job, b.config, b.state, b.error, b.total, b.done, b.heartbeat, b.started_at, p.title AS projectTitle
                FROM batch_jobs b
                LEFT JOIN projects p ON p.id = b.project`,
             )
@@ -220,6 +236,7 @@ function readBatchTasks(
       total: number
       done: number
       heartbeat: number
+      started_at?: number | null
       projectTitle?: string | null
     }>
 
@@ -239,6 +256,10 @@ function readBatchTasks(
       const total = Number(row.total ?? 0)
       const done = Number(row.done ?? 0)
       const heartbeat = Number(row.heartbeat ?? Date.now())
+      const startedAt =
+        row.started_at != null && Number.isFinite(Number(row.started_at))
+          ? Number(row.started_at)
+          : heartbeat
       const rawState = String(row.state)
       const status: AiTaskStatus =
         rawState === 'running' || rawState === 'pausing'
@@ -274,7 +295,7 @@ function readBatchTasks(
           total,
           ...(model ? { detail: model } : {}),
         },
-        startedAt: heartbeat,
+        startedAt,
         updatedAt: heartbeat,
         ...(isFinished(status) ? { finishedAt: heartbeat } : {}),
         ...(row.error ? { error: String(row.error) } : {}),
@@ -394,7 +415,7 @@ export function startAssistantTask(
   source?: string,
 ): AiTaskRecord {
   pruneTasks()
-  validateRunKey(input)
+  validateRunInput(input)
   ensureAgentSchema(db)
   if (activeRuns.size >= 4 || activeRuns.has(input.runId)) {
     throw new SyncError('助手正忙，请稍后重试。', 429)
@@ -403,6 +424,9 @@ export function startAssistantTask(
   const now = Date.now()
   const taskId = randomUUID()
   const stop = new AbortController()
+  // Reserve the concurrency slot synchronously so rapid concurrent requests
+  // cannot race past the 4-run cap before runAgent starts.
+  activeRuns.set(input.runId, stop)
   const trimmedQuery = typeof input.query === 'string' ? input.query.trim() : ''
   const title =
     'AI 助手 · ' +
@@ -496,7 +520,9 @@ export function startAssistantTask(
   void (async () => {
     const taskDb = connect()
     try {
-      await runAgent(taskDb, input, stop.signal, onEvent)
+      await runAgent(taskDb, input, stop.signal, onEvent, {
+        reservedStop: stop,
+      })
       if (stop.signal.aborted || entry.status !== 'running') return
       const doneAt = Date.now()
       entry.updatedAt = doneAt
@@ -534,6 +560,7 @@ export function startAssistantTask(
       entry.updatedAt = doneAt
       entry.finishedAt = doneAt
     } finally {
+      if (activeRuns.get(input.runId) === stop) activeRuns.delete(input.runId)
       taskDb.close()
     }
   })()
@@ -557,6 +584,41 @@ export function startImagePlanTask(
     !/^[a-f0-9]{64}$/.test(local.stamp)
   ) {
     throw new SyncError('请重新选择本机代理并确认本次授权。', 400)
+  }
+
+  if (
+    local.model !== undefined &&
+    (typeof local.model !== 'string' || !localModelPattern.test(local.model))
+  ) {
+    throw new SyncError('本机模型名称无效。', 400)
+  }
+  if (
+    local.effort !== undefined &&
+    (typeof local.effort !== 'string' ||
+      !engineEfforts[local.engine].includes(local.effort))
+  ) {
+    throw new SyncError('该本机代理不支持所选思考强度。', 400)
+  }
+  ensureAgentSchema(db)
+  const pendingRow = db
+    .prepare(
+      "SELECT proposal, digest FROM agent_runs WHERE project=? AND thread=? AND run=? AND state='pending'",
+    )
+    .get(key.id, key.thread, key.runId)
+  const pendingData: ProposalPayload | undefined =
+    pendingRow && JSON.parse(String(pendingRow.proposal))
+  if (
+    !pendingData ||
+    !pendingData.imagePlan ||
+    pendingData.id !== key.id ||
+    pendingData.thread !== key.thread ||
+    pendingData.runId !== key.runId ||
+    pendingRow?.digest !== key.digest ||
+    hashProposal(pendingData) !== key.digest ||
+    pendingData.expires <= Date.now() ||
+    key.expires !== pendingData.expires
+  ) {
+    throw new SyncError('提案已失效，请重新发送并核对。', 409)
   }
 
   const map = getTaskMap()
@@ -744,7 +806,27 @@ export async function cancelAiTask(
 export function dismissAiTask(
   taskId: string,
   resolution: 'applied' | 'dismissed' = 'dismissed',
+  db?: DatabaseSync,
 ): { ok: boolean } {
+  if (taskId.startsWith('batch:')) {
+    if (!db) return { ok: false }
+    const jobId = taskId.slice('batch:'.length)
+    try {
+      const row = db
+        .prepare('SELECT project, state FROM batch_jobs WHERE job=?')
+        .get(jobId) as { project: string; state: string } | undefined
+      if (!row || !['completed', 'paused', 'failed'].includes(String(row.state)))
+        return { ok: false }
+      void batchAction(db, {
+        op: 'discard',
+        id: String(row.project),
+        job: jobId,
+      })
+      return { ok: true }
+    } catch {
+      return { ok: false }
+    }
+  }
   const map = getTaskMap()
   const entry = map.get(taskId)
   if (!entry) return { ok: false }
@@ -762,17 +844,61 @@ export function dismissAiTask(
     entry.result = undefined
     return { ok: true }
   }
+  if (
+    resolution === 'dismissed' &&
+    entry.status === 'needs_review' &&
+    (entry.kind === 'assistant_run' || entry.kind === 'image_plan') &&
+    entry.runId
+  ) {
+    discardImage(entry.runId)
+    if (db && entry.thread) {
+      try {
+        cancelRun(db, {
+          id: entry.projectId,
+          thread: entry.thread,
+          runId: entry.runId,
+        })
+      } catch {
+        // ignore if already resolved
+      }
+    }
+  }
   map.delete(taskId)
   return { ok: true }
 }
 
-export function clearFinishedAiTasks(): { cleared: number } {
+export function clearFinishedAiTasks(db?: DatabaseSync): { cleared: number } {
   const map = getTaskMap()
   let cleared = 0
   for (const [id, entry] of map.entries()) {
     if (isFinished(entry.status)) {
       map.delete(id)
       cleared++
+    }
+  }
+  if (db) {
+    try {
+      runMigrations(db)
+      recoverStaleBatchJobs(db)
+      const finishedBatch = db
+        .prepare(
+          "SELECT project, job FROM batch_jobs WHERE state IN ('completed','paused','failed')",
+        )
+        .all() as Array<{ project: string; job: string }>
+      for (const row of finishedBatch) {
+        try {
+          void batchAction(db, {
+            op: 'discard',
+            id: String(row.project),
+            job: String(row.job),
+          })
+          cleared++
+        } catch {
+          // ignore concurrent batch change
+        }
+      }
+    } catch {
+      // ignore if batch table unavailable
     }
   }
   return { cleared }
@@ -800,7 +926,8 @@ export function markRunTaskResolved(
       entry.updatedAt = now
       entry.finishedAt = now
       entry.progress = { stage: '已取消', detail: entry.subtitle }
-      if (entry.status === 'cancelled') entry.stop.abort()
+      entry.result = undefined
+      entry.stop.abort()
     }
   }
 }

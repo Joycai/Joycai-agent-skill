@@ -672,7 +672,13 @@ export function AssistantDock({
         {!local && route && (
           <>
             <span className="dock-host" title={modelEndpoint}>
-              {new URL(modelEndpoint).host}
+              {(() => {
+                try {
+                  return new URL(modelEndpoint).host
+                } catch {
+                  return modelEndpoint
+                }
+              })()}
             </span>
             <button
               type="button"

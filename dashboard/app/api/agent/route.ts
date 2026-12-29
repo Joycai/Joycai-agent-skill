@@ -50,7 +50,11 @@ export async function POST(req: NextRequest) {
   const action = String(params.action ?? '')
 
   if (action === 'localStatus') {
-    return jsonOk(await localStatus())
+    try {
+      return jsonOk(await localStatus())
+    } catch (e) {
+      return failureResponse(e)
+    }
   }
   if (action === 'localModels') {
     try {
@@ -118,11 +122,12 @@ export async function POST(req: NextRequest) {
         dismissAiTask(
           String(params.taskId ?? ''),
           params.resolution === 'applied' ? 'applied' : 'dismissed',
+          db,
         ),
       )
     }
     if (action === 'clearFinishedTasks') {
-      return jsonOk(clearFinishedAiTasks())
+      return jsonOk(clearFinishedAiTasks(db))
     }
     if (action === 'cancelRun') {
       const key = params.key as RunKey

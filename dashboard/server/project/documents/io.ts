@@ -30,7 +30,7 @@ import {
 import { safePath } from '../../../shared/library.ts'
 import { verify } from '../../bridge/python-cli.ts'
 import { SyncError } from '../../core/errors.ts'
-import { getProjectRow, readImage } from '../media.ts'
+import { getProjectRow, readImage, verifyProjectIdentity } from '../media.ts'
 import { listWorkspaceDocumentsState } from './scanner.ts'
 import {
   computeSampleCategoriesHash,
@@ -145,7 +145,8 @@ export async function readSafeMarkdownFile(
     if (code === 'ENOENT' || code === 'ENOTDIR') return { exists: false }
     return { exists: false, rejected: true }
   }
-  if (!isInsideRoot(root, real)) return { exists: false, rejected: true }
+  const inside = isInsideRoot(root, real)
+  if (!inside || !isMarkdownPath(inside)) return { exists: false, rejected: true }
   let handle: Awaited<ReturnType<typeof open>>
   try {
     handle = await open(
@@ -197,6 +198,7 @@ export async function readWorkspaceDocument(
 ) {
   const row = getProjectRow(db, projectId)
   await verify(row.root)
+  await verifyProjectIdentity(row.root, row.project_id)
   if (!safePath(relPath) || isReservedWorkspacePath(relPath))
     throw new SyncError('文档路径不可用。', 403)
   if (!isMarkdownPath(relPath))
@@ -233,6 +235,7 @@ export async function saveWorkspaceDocument(
     const row = getProjectRow(db, projectId)
     const root = row.root
     await verify(root)
+    await verifyProjectIdentity(root, row.project_id)
 
     if (!safePath(relPath) || isReservedWorkspacePath(relPath))
       throw new SyncError('文档路径不可用。', 403)
@@ -261,13 +264,25 @@ export async function saveWorkspaceDocument(
       throw new SyncError('文档路径不可用。', 403)
     }
 
+    const realRoot = await realpath(root)
+    let realParent: string
+    try {
+      realParent = await realpath(dirname(targetAbs))
+    } catch {
+      throw new SyncError('文档路径不可用。', 403)
+    }
+    const expectedParent = join(realRoot, relative(root, dirname(targetAbs)))
+    if (realParent !== expectedParent) {
+      throw new SyncError('不允许写入符号链接目录下的文档。', 403)
+    }
     let real: string
     try {
       real = await realpath(targetAbs)
     } catch {
       throw new SyncError('文档路径不可用。', 403)
     }
-    if (!isInsideRoot(root, real)) {
+    const inside = isInsideRoot(root, real)
+    if (!inside || !isMarkdownPath(inside)) {
       throw new SyncError('文档路径不可用。', 403)
     }
 
@@ -318,6 +333,7 @@ export async function readWorkspaceDocumentImage(
 ) {
   const row = getProjectRow(db, projectId)
   await verify(row.root)
+  await verifyProjectIdentity(row.root, row.project_id)
   if (
     !safePath(relPath) ||
     isReservedWorkspacePath(relPath) ||

@@ -26,6 +26,7 @@ export function BatchReport({
   onSelect,
   approve,
   submit,
+  onMutated,
 }: BatchControls & { job: BatchSummary }) {
   const [report, setReport] = useState<Report>()
   const [error, setError] = useState('')
@@ -219,6 +220,7 @@ export function BatchReport({
                       if (await approve(proposal, changes)) {
                         setReport({ ...report, applied: true })
                         setError('')
+                        onMutated?.()
                       } else setError('未确认写入，请重新载入核对项目。')
                     } catch (e) {
                       setError(batchMessage(e))

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-export const CURRENT_SCHEMA_VERSION = 2
+export const CURRENT_SCHEMA_VERSION = 3
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
   return !!db
@@ -207,6 +207,10 @@ export function ensureProviderColumns(db: DatabaseSync) {
   ])
 }
 
+export function ensureBatchColumns(db: DatabaseSync) {
+  addMissingColumns(db, 'batch_jobs', [['started_at', 'INTEGER']])
+}
+
 export function runMigrations(db: DatabaseSync) {
   const row = db.prepare('PRAGMA user_version').get() as
     | { user_version: number }
@@ -217,13 +221,19 @@ export function runMigrations(db: DatabaseSync) {
   if (version < 1) {
     migrateV1(db)
     ensureProjectColumns(db)
+    ensureBatchColumns(db)
     db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
   } else if (version < 2) {
     ensureProjectColumns(db)
     ensureProviderColumns(db)
+    ensureBatchColumns(db)
+    db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
+  } else if (version < 3) {
+    ensureBatchColumns(db)
     db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
   } else {
     ensureProjectColumns(db)
     ensureProviderColumns(db)
+    ensureBatchColumns(db)
   }
 }

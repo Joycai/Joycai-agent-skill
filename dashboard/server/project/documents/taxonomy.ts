@@ -19,7 +19,7 @@ import {
 import { safePath } from '../../../shared/library.ts'
 import { verify } from '../../bridge/python-cli.ts'
 import { SyncError } from '../../core/errors.ts'
-import { getProjectRow } from '../media.ts'
+import { getProjectRow, verifyProjectIdentity } from '../media.ts'
 import { readJsonFile, withDocWriteLock, writeFileAtomic } from './io.ts'
 import { listWorkspaceDocumentsState } from './scanner.ts'
 
@@ -314,6 +314,7 @@ export async function updateWorkspaceDocumentMeta(
     const row = getProjectRow(db, projectId)
     const root = row.root
     await verify(root)
+    await verifyProjectIdentity(root, row.project_id)
 
     if (!safePath(relPath) || isReservedWorkspacePath(relPath))
       throw new SyncError('文档路径不可用。', 403)
@@ -374,6 +375,7 @@ export async function mutateDocumentCategory(
     const row = getProjectRow(db, projectId)
     const root = row.root
     await verify(root)
+    await verifyProjectIdentity(root, row.project_id)
 
     if (!op || typeof op !== 'object') {
       throw new SyncError('无效的分类操作。', 400)

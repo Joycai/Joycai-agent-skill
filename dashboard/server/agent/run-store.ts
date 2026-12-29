@@ -40,7 +40,7 @@ export function ensureAgentSchema(db: DatabaseSync) {
   ).run(
     Date.now(),
     Date.now() - agentLimits.localMs - 5000,
-    Date.now() - agentLimits.ms - 5000,
+    Date.now() - agentLimits.visualMs - 5000,
   )
 }
 

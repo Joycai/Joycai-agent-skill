@@ -214,6 +214,7 @@ test('drafts store migrates legacy table, pins past cap, supports demo pin, and 
 
   const pinnedOld = pinDraft(db, 'local:d0', true)
   assert.equal(pinnedOld.pinned, true)
+  await new Promise((resolve) => setTimeout(resolve, 2))
   const demoPin = pinDraft(db, 'demo', true, {
     title: '风之信使',
     folder: '示例项目',

@@ -53,6 +53,37 @@ export function normalizePath(value: unknown, label: string): string | null {
   return trimmed
 }
 
+export function isLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase()
+  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1'
+}
+
+export function isBlockedPrivateHost(hostname: string): boolean {
+  const clean = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (isLoopbackHost(clean)) return false
+  if (clean.includes(':')) {
+    if (
+      clean.startsWith('fe80:') ||
+      clean.startsWith('fc') ||
+      clean.startsWith('fd') ||
+      clean.startsWith('::ffff:') ||
+      clean === '::'
+    ) {
+      return true
+    }
+  }
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(clean)
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    if (a === 0 || a === 10) return true
+    if (a === 100 && b >= 64 && b <= 127) return true
+    if (a === 169 && b === 254) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+  }
+  return false
+}
+
 export function assertSafeOrigin(raw: string, auth: Provider['auth']) {
   const url = URL.parse(raw)
   if (
@@ -65,7 +96,9 @@ export function assertSafeOrigin(raw: string, auth: Provider['auth']) {
     throw new SyncError(
       '请填写有效的域名或基础地址，不能包含用户名、密码、查询参数或片段。',
     )
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if (isBlockedPrivateHost(url.hostname))
+    throw new SyncError('不允许连接内网或链路本地地址，请使用公网 HTTPS 或本机回环地址。')
+  const local = isLoopbackHost(url.hostname)
   if (!local && (auth === 'none' || url.protocol !== 'https:'))
     throw new SyncError(
       '仅本机回环地址可使用 HTTP 或免鉴权，其他地址请使用 HTTPS 并配置凭据。',

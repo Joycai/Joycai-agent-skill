@@ -46,7 +46,35 @@ export async function fetchProviderModels(
         `拉取模型列表失败（HTTP ${res.status}），请检查域名、凭据与协议标准。`,
       )
     }
-    payload = await res.json()
+    const maxBytes = 2 * 1024 * 1024
+    if (!res.body) {
+      payload = await res.json()
+    } else {
+      const reader = res.body.getReader()
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => {})
+            throw new SyncError('模型列表响应超过 2 MiB 限制。')
+          }
+          chunks.push(value)
+        }
+      } finally {
+        try {
+          reader.releaseLock()
+        } catch {
+          // ignore if locked by pending cancel
+        }
+      }
+      const decoder = new TextDecoder()
+      const text = chunks.map((c) => decoder.decode(c, { stream: true })).join('') + decoder.decode()
+      payload = JSON.parse(text)
+    }
   } catch (error) {
     if (signal.aborted) throw new SyncError('拉取模型列表已取消或超时。')
     if (error instanceof SyncError) throw error

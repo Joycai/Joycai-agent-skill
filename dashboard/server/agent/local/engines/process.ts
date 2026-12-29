@@ -108,9 +108,10 @@ export function runProcess(
       if (size > 512 * 1024) kill()
       else chunks.push(part)
     })
-    child.on('error', () =>
-      reject(new SyncError('无法启动本机 CLI，请检查安装和执行权限。')),
-    )
+    child.on('error', () => {
+      signal.removeEventListener('abort', kill)
+      reject(new SyncError('无法启动本机 CLI，请检查安装和执行权限。'))
+    })
     child.on('close', (code) => {
       signal.removeEventListener('abort', kill)
       if (killed || code !== 0)

@@ -114,7 +114,7 @@ function release(media: MediaMap) {
 async function api(action: string, params: object = {}) {
   const res = await fetch('/api/library', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Framebase': '1' },
     body: JSON.stringify({ action, ...params }),
   })
   if (!res.ok)
@@ -132,6 +132,8 @@ export default function Dashboard() {
   const [workspaceMode, setWorkspaceMode] = useState<'samples' | 'documents'>(
     'samples',
   )
+  const workspaceModeRef = useRef(workspaceMode)
+  workspaceModeRef.current = workspaceMode
   const [categorySort, setCategorySort] = useState<CategorySortMode>('custom')
   const [localStatus, setLocalStatus] = useState<LocalStatus>()
   const docSearchRef = useRef<HTMLInputElement>(null)
@@ -455,6 +457,10 @@ export default function Dashboard() {
       }
     },
   })
+  const projectAiTasks = useMemo(
+    () => aiTasks.filter((t) => t.projectId === project.id),
+    [aiTasks, project.id],
+  )
   function applyTaskFocus(task: AiTaskRecord) {
     if (task.kind === 'index_update' && task.docPath) {
       setWorkspaceMode('documents')
@@ -484,7 +490,9 @@ export default function Dashboard() {
   function handleOpenTask(task: AiTaskRecord) {
     if (task.projectId !== project.id) {
       setPendingTaskFocus(task)
-      void loadLive('open', task.projectId)
+      void loadLive('open', task.projectId).then((ok) => {
+        if (!ok) setPendingTaskFocus((curr) => (curr?.taskId === task.taskId ? null : curr))
+      })
       return
     }
     applyTaskFocus(task)
@@ -702,7 +710,7 @@ export default function Dashboard() {
       setDocuments([])
       setDocumentCategories(buildDocumentCategoryItems([]))
       setSelectedDocPath(null)
-    } else if (workspaceMode === 'documents') {
+    } else if (workspaceModeRef.current === 'documents') {
       void refreshDocuments(id)
     }
     if (category && !meta.categories.includes(category)) {
@@ -1825,7 +1833,7 @@ export default function Dashboard() {
           providers={providers}
           localStatus={localStatus}
           localStatusManaged
-          backgroundTasks={aiTasks.filter((t) => t.projectId === project.id)}
+          backgroundTasks={projectAiTasks}
           onTasksMutated={() => void refreshAiTasks()}
           focusRequest={assistantFocus}
           settings={() => void loadProviders(true, 'providers')}

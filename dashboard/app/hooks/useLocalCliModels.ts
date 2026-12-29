@@ -34,7 +34,7 @@ export function useLocalCliModels({
     models: {},
     efforts: {},
   })
-  const prefsLoaded = useRef(false)
+  const [prefsReady, setPrefsReady] = useState(false)
   const [localModels, setLocalModels] = useState<
     Partial<Record<Engine, LocalModelOption[]>>
   >({})
@@ -50,17 +50,17 @@ export function useLocalCliModels({
 
   useEffect(() => {
     setLocalPrefs(readLocalCliPrefs())
-    prefsLoaded.current = true
+    setPrefsReady(true)
   }, [])
 
   useEffect(() => {
-    if (!prefsLoaded.current) return
+    if (!prefsReady) return
     try {
       localStorage.setItem(LOCAL_CLI_PREFS_KEY, JSON.stringify(localPrefs))
     } catch {
       /* Ignore storage quota or private mode errors. */
     }
-  }, [localPrefs])
+  }, [localPrefs, prefsReady])
 
   useEffect(() => {
     if (localStatusManaged || sharedLocalStatus !== undefined || !open || !initialized) return

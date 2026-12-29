@@ -40,26 +40,14 @@ import type { ToolRegistry, ToolSource } from './tools/registry.ts'
 
 export { discardImage, keepImage, pendingImage, probe, safeFailure }
 
-export async function runAgent(
-  db: DatabaseSync,
-  input: RunInput,
-  client: AbortSignal,
-  emit: (event: AgentEvent) => void,
-  options?: {
-    toolSources?: readonly ToolSource[]
-    contextProviders?: readonly ContextProvider[]
-  },
-) {
+export function validateRunInput(input: RunInput) {
   validateRunKey(input)
   const {
     id,
     thread,
-    runId,
     query,
     scope: ids,
     notes,
-    revision,
-    fingerprint,
     visionVerifiedAt,
   } = input
   const attachments = validateAttachments(id, thread, input.attachments)
@@ -96,11 +84,59 @@ export async function runAgent(
   )
     throw new SyncError('请核对本次图片授权与视觉检测状态。')
   const batchedRemoteVisual =
-    !local && visual && (ids.length > visionLimit || remoteVisualCount > visionLimit)
+    !local &&
+    visual &&
+    (ids.length > visionLimit || remoteVisualCount > visionLimit)
+  return {
+    attachments,
+    local,
+    modelId,
+    visual,
+    remoteVisualCount,
+    batchedRemoteVisual,
+  }
+}
+
+export async function runAgent(
+  db: DatabaseSync,
+  input: RunInput,
+  client: AbortSignal,
+  emit: (event: AgentEvent) => void,
+  options?: {
+    toolSources?: readonly ToolSource[]
+    contextProviders?: readonly ContextProvider[]
+    reservedStop?: AbortController
+  },
+) {
+  const {
+    id,
+    thread,
+    runId,
+    query,
+    scope: ids,
+    notes,
+    revision,
+    fingerprint,
+    visionVerifiedAt,
+  } = input
+  const {
+    attachments,
+    local,
+    modelId,
+    visual,
+    remoteVisualCount,
+    batchedRemoteVisual,
+  } = validateRunInput(input)
   ensureAgentSchema(db)
-  if (activeRuns.size >= 4 || activeRuns.has(runId))
+  const reserved = options?.reservedStop
+  if (
+    activeRuns.size >= (reserved ? 5 : 4) ||
+    (reserved
+      ? activeRuns.get(runId) !== reserved
+      : activeRuns.has(runId))
+  )
     throw new SyncError('助手正忙，请稍后重试。')
-  const stop = new AbortController()
+  const stop = reserved ?? new AbortController()
   const signal = AbortSignal.any([
     client,
     stop.signal,
@@ -393,6 +429,7 @@ export async function executePlan(
     plan.targetCategory,
     plan.targetSubcategory,
   )
+  signal.throwIfAborted()
   const expires = Date.now() + agentLimits.approval
   const nextPayload: ProposalPayload = {
     runId,
@@ -484,7 +521,13 @@ export function batchProposal(
         expires: Number(row.expires),
       },
     }
-  if ((row && row.state !== 'expired') || !input.changes.length)
+  if (
+    (row &&
+      row.state !== 'expired' &&
+      row.state !== 'rejected' &&
+      row.state !== 'cancelled') ||
+    !input.changes.length
+  )
     return { applied: row?.state === 'applied' }
   const runId = randomUUID()
   const expires = Date.now() + agentLimits.approval

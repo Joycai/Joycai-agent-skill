@@ -22,6 +22,17 @@ export function staleBatch() {
   return new SyncError('项目或样本已变化，请重新同步并核对范围。', 409)
 }
 
+export async function verifyProjectIdentity(
+  root: string,
+  expectedProjectId?: string | null,
+) {
+  if (!expectedProjectId) return
+  const metaPath = join(root, '.studio/meta.json')
+  if ((await projectIdentity(metaPath)) !== expectedProjectId) {
+    throw new SyncError('项目已变化。', 409)
+  }
+}
+
 // Many gallery requests share a large meta file. Coalesce its identity check
 // by file version, but still verify the real path on each request.
 export async function projectIdentity(path: string) {
@@ -82,7 +93,15 @@ export async function readImage(
   compact = false,
 ) {
   const source = join(root, name)
-  const path = await realpath(source)
+  let path: string
+  try {
+    path = await realpath(source)
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code
+    if (code === 'ENOENT' || code === 'ENOTDIR')
+      throw new SyncError('找不到指定的图片文件。', 404)
+    throw err
+  }
   const rel = relative(root, path)
   const type = mime.get(extname(path).toLowerCase())
   // The Skill indexes resolved paths. Even a link to a different in-project
