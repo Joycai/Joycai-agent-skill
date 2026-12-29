@@ -181,6 +181,7 @@ export function SelectMenu({
   return (
     <div
       ref={wrapRef}
+      data-popover-open={open ? 'true' : undefined}
       className={
         'ui-select' +
         (fullWidth ? ' full' : '') +

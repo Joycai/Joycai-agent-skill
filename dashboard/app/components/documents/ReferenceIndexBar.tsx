@@ -217,6 +217,7 @@ export function ReferenceIndexBar({
             {aiTargets.length > 1 && isLiveSynced && (
               <SelectMenu
                 size="sm"
+                align="left"
                 ariaLabel="选择更新索引的 AI 引擎"
                 disabled={aiUpdating || starting}
                 value={selectedAiTarget?.id ?? ''}
