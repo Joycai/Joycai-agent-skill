@@ -1,51 +1,41 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Sparkles,
-  Settings2,
-  Square,
-  X,
-  ArrowUp,
-  Info,
-  StickyNote,
   Tags,
   ChartNoAxesColumn,
   CheckCheck,
-  RotateCcw,
-  Scan,
-  ScanEye,
   ImagePlus,
   ArrowRight,
-  MessagesSquare,
-  Layers,
-  RefreshCw,
-  Paperclip,
 } from 'lucide-react'
 import BatchPanel from './batch-panel'
 import { Sample, Meta, Change, propose } from '../shared/library'
 import { previewUrl } from './browser-library'
 
-import { askAgent, live, uploadAttachment, type Snapshot } from './sync'
+import { askAgent, live, type Snapshot } from './sync'
 import type { CatalogScope } from '../shared/catalog'
 import { readTargets, useAssistantRows } from './use-assistant-rows'
 import type { ProviderState } from '../shared/providers'
 import { resolveProtocolEndpoint } from '../shared/model-presets'
-import { visionLimit, visionEdge, engines, engineEfforts, localEffortLabels, localModelPattern, type Engine, type LocalEffort, type LocalModelOption, type LocalStatus, type Artwork, type LocalMode, type RunKey, type Proposal, type Deletion, type AttachmentRef, type ImagePlan, type ImportProposal, type ReplaceProposal } from '../shared/agent'
-import { AttachmentStrip } from './components/assistant/AttachmentStrip'
-import { ModelMenu } from './components/assistant/ModelPicker'
+import {
+  visionLimit,
+  engines,
+  localEffortLabels,
+  type LocalStatus,
+  type Artwork,
+  type LocalMode,
+  type RunKey,
+  type Proposal,
+  type Deletion,
+  type ImagePlan,
+  type ImportProposal,
+  type ReplaceProposal,
+} from '../shared/agent'
+import { AssistantDock } from './components/assistant/AssistantDock'
+import { AssistantHeader } from './components/assistant/AssistantHeader'
 import { ProposalCardRenderer } from './components/assistant/proposals/ProposalCardRenderer'
 import { Matches, Ribbon, TurnHeader } from './components/assistant/TurnTimeline'
-import { SegmentedControl, SelectMenu } from './components/ui'
-import {
-  ALLOWED_IMAGE_TYPES,
-  CUSTOM_MODEL_VALUE,
-  LOCAL_CLI_PREFS_KEY,
-  readLocalCliPrefs,
-  rejectRun,
-  toolLabels,
-  visualPrompts,
-  type LocalCliPrefs,
-  type Turn,
-} from './components/assistant/types'
+import { rejectRun, toolLabels, type Turn } from './components/assistant/types'
+import { useAssistantAttachments } from './hooks/useAssistantAttachments'
+import { useLocalCliModels } from './hooks/useLocalCliModels'
 
 export default function Assistant({
   open,
@@ -84,138 +74,10 @@ export default function Assistant({
   const [previewed, setPreviewed] = useState<string>()
   const [draft, setDraft] = useState('')
   const [choice, setChoice] = useState<string>()
-  const [ownLocalStatus, setLocalStatus] = useState<LocalStatus>()
-  const localStatus = sharedLocalStatus ?? ownLocalStatus
   const [localMode, setLocalMode] = useState<LocalMode>('organize')
-  const [localPrefs, setLocalPrefs] = useState<LocalCliPrefs>({
-    models: {},
-    efforts: {},
-  })
-  const prefsLoaded = useRef(false)
-  const [localModels, setLocalModels] = useState<
-    Partial<Record<Engine, LocalModelOption[]>>
-  >({})
-  const loadedModelsKey = useRef<Partial<Record<Engine, string>>>({})
-  const [localModelsLoading, setLocalModelsLoading] = useState(false)
-  const [localModelsError, setLocalModelsError] = useState('')
-  const [localModelsReload, setLocalModelsReload] = useState<
-    Record<Engine, number>
-  >({ codex: 0, agy: 0 })
-  const [customModelOpen, setCustomModelOpen] = useState<
-    Partial<Record<Engine, boolean>>
-  >({})
   const [authorization, setAuthorization] = useState('')
-  useEffect(() => {
-    setLocalPrefs(readLocalCliPrefs())
-    prefsLoaded.current = true
-  }, [])
-  useEffect(() => {
-    if (!prefsLoaded.current) return
-    try {
-      localStorage.setItem(LOCAL_CLI_PREFS_KEY, JSON.stringify(localPrefs))
-    } catch {
-      /* Ignore storage quota or private mode errors. */
-    }
-  }, [localPrefs])
-  useEffect(() => {
-    if (localStatusManaged || sharedLocalStatus !== undefined || !open || !snapshot?.initialized) return
-    let active = true
-    live<LocalStatus>('localStatus', {})
-      .then((res) => {
-        if (active) setLocalStatus(res)
-      })
-      .catch(() => {
-        if (active) setLocalStatus({})
-      })
-    return () => {
-      active = false
-    }
-  }, [localStatusManaged, sharedLocalStatus, open, snapshot?.initialized])
-  const local: Engine | undefined = snapshot?.initialized
-    ? choice === 'local:codex'
-      ? 'codex'
-      : choice === 'local:agy'
-        ? 'agy'
-        : undefined
-    : undefined
-  const stamp = local && localStatus?.[local]
-  const reloadCount = local ? localModelsReload[local] : 0
-  useEffect(() => {
-    if (!open || !snapshot?.initialized || !local || !stamp) {
-      setLocalModelsLoading(false)
-      setLocalModelsError('')
-      return
-    }
-    const key = stamp + ':' + reloadCount
-    if (loadedModelsKey.current[local] === key && localModels[local]) {
-      setLocalModelsLoading(false)
-      setLocalModelsError('')
-      return
-    }
-    const controller = new AbortController()
-    let active = true
-    let started = false
-    let done = false
-    setLocalModelsLoading(true)
-    setLocalModelsError('')
-    const timer = setTimeout(() => {
-      started = true
-      live<{ models: LocalModelOption[] }>(
-        'localModels',
-        { engine: local, stamp },
-        controller.signal,
-      )
-        .then((res) => {
-          if (!active || controller.signal.aborted) return
-          loadedModelsKey.current[local] = key
-          setLocalModels((prev) => ({
-            ...prev,
-            [local]: Array.isArray(res.models) ? res.models : [],
-          }))
-        })
-        .catch((e) => {
-          if (!active || controller.signal.aborted) return
-          setLocalModelsError(e instanceof Error ? e.message : '无法加载模型列表')
-        })
-        .finally(() => {
-          done = true
-          if (active && !controller.signal.aborted) setLocalModelsLoading(false)
-        })
-    }, 0)
-    return () => {
-      active = false
-      clearTimeout(timer)
-      if (started && !done) controller.abort()
-      setLocalModelsLoading(false)
-    }
-  }, [open, snapshot?.initialized, local, stamp, reloadCount])
-  const engineModels = local ? (localModels[local] ?? []) : []
-  const localModel = local ? (localPrefs.models[local] ?? '').trim() : ''
-  const localModelInvalid =
-    !!local && !!localModel && !localModelPattern.test(localModel)
-  const rawEffort = local ? (localPrefs.efforts[local] ?? '') : ''
-  const localEffort: LocalEffort | '' =
-    local && rawEffort && engineEfforts[local].includes(rawEffort)
-      ? rawEffort
-      : ''
-  const modelInList =
-    !!localModel && engineModels.some((m) => m.id === localModel)
-  const showCustomModel = !!local && (!!customModelOpen[local] || (!!localModel && !modelInList))
-  const selectModelValue = !local
-    ? ''
-    : showCustomModel
-      ? CUSTOM_MODEL_VALUE
-      : localModel
-  const generate = !!local && localMode === 'generate'
-  const editImage = !!local && localMode === 'edit'
-  const media = generate || editImage
   const [consent, setConsent] = useState('')
   const [visionConsent, setVisionConsent] = useState('')
-  const [attachments, setAttachments] = useState<AttachmentRef[]>([])
-  const [uploading, setUploading] = useState(false)
-  const [uploadError, setUploadError] = useState('')
-  const [dragging, setDragging] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
   const [running, setRunning] = useState(false)
   const [batch, setBatch] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
@@ -226,6 +88,57 @@ export default function Assistant({
   const conversationRef = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
+
+  const {
+    local,
+    localStatus,
+    localPrefs,
+    setLocalPrefs,
+    localModelsLoading,
+    localModelsError,
+    setLocalModelsReload,
+    setCustomModelOpen,
+    stamp,
+    engineModels,
+    localModel,
+    localModelInvalid,
+    localEffort,
+    showCustomModel,
+    selectModelValue,
+  } = useLocalCliModels({
+    open,
+    initialized: !!snapshot?.initialized,
+    choice,
+    sharedLocalStatus,
+    localStatusManaged,
+  })
+
+  const generate = !!local && localMode === 'generate'
+  const editImage = !!local && localMode === 'edit'
+  const media = generate || editImage
+
+  const {
+    attachments,
+    uploading,
+    uploadError,
+    dragging,
+    fileInput,
+    addFiles,
+    removeAttachment,
+    handlePaste,
+    handleDragOver,
+    handleDragLeave,
+    handleDrop,
+    clearAttachments,
+    resetAttachments,
+  } = useAssistantAttachments({
+    snapshot,
+    thread,
+    media,
+    running,
+    busy,
+  })
+
   const available = providers?.models.filter((m) => m.verifiedAt) ?? []
   const model = snapshot?.initialized
     ? available.find((m) => m.id === (choice ?? providers?.defaultModelId))
@@ -386,80 +299,9 @@ export default function Assistant({
       t.map((turn, i) => (i === index ? { ...turn, ...patch } : turn)),
     )
   }
-  async function addFiles(files: FileList | File[]) {
-    if (!snapshot?.initialized || media || running || busy) return
-    const valid = Array.from(files).filter((f) =>
-      ALLOWED_IMAGE_TYPES.has(f.type),
-    )
-    if (!valid.length) {
-      setUploadError('仅支持 PNG、JPEG、WebP 或 GIF 图片。')
-      return
-    }
-    const remaining = visionLimit - attachments.length
-    if (remaining <= 0) {
-      setUploadError(`最多添加 ${visionLimit} 张附件图片。`)
-      return
-    }
-    setUploadError(
-      valid.length > remaining
-        ? `最多添加 ${visionLimit} 张附件图片，已忽略多余文件。`
-        : '',
-    )
-    const toUpload = valid.slice(0, remaining)
-    thread.current ||= crypto.randomUUID()
-    setUploading(true)
-    try {
-      for (const file of toUpload) {
-        const ref = await uploadAttachment(snapshot.id, thread.current, file)
-        setAttachments((prev) => [...prev, ref])
-      }
-    } catch (e) {
-      setUploadError(e instanceof Error ? e.message : '图片上传失败。')
-    } finally {
-      setUploading(false)
-    }
-  }
-  function removeAttachment(uploadId: string) {
-    setAttachments((prev) => prev.filter((a) => a.uploadId !== uploadId))
-    if (snapshot?.id && thread.current)
-      void live('discardUpload', {
-        uploadId,
-        project: snapshot.id,
-        thread: thread.current,
-      }).catch(() => null)
-  }
-  function handlePaste(e: React.ClipboardEvent) {
-    if (!snapshot?.initialized || media) return
-    const items = e.clipboardData?.items
-    if (!items) return
-    const files: File[] = []
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i]
-      if (item.kind === 'file' && item.type.startsWith('image/')) {
-        const file = item.getAsFile()
-        if (file) files.push(file)
-      }
-    }
-    if (files.length) {
-      e.preventDefault()
-      void addFiles(files)
-    }
-  }
   function clear() {
     stop()
-    if (snapshot?.id && thread.current) {
-      for (const a of attachments) {
-        void live('discardUpload', {
-          uploadId: a.uploadId,
-          project: snapshot.id,
-          thread: thread.current,
-        }).catch(() => null)
-      }
-    }
-    setAttachments([])
-    setUploadError('')
-    setUploading(false)
-    setDragging(false)
+    clearAttachments()
     setTurns([])
     setConsent('')
     setVisionConsent('')
@@ -549,8 +391,7 @@ export default function Assistant({
           }),
         )
       : undefined
-    setAttachments([])
-    setUploadError('')
+    resetAttachments()
     setAuthorization('')
     thread.current ||= crypto.randomUUID()
     const key = {
@@ -757,63 +598,20 @@ export default function Assistant({
   }
   return (
     <aside className="assistant">
-      <div className="actions chat-title">
-        <Sparkles size={18} />
-        <strong>AI 助手</strong>
-        <span className="demo" hidden={batch}>
-          {local
-            ? engines[local]
-            : vision
-              ? '视觉分析'
-              : route
-                ? '已验证'
-                : '本地规则'}
-        </span>
-        <span className="grow" />
-        {!batch && turns.length > 0 && (
-          <button
-            className="icon"
-            aria-label="新对话"
-            title="新对话"
-            disabled={busy || running || reviewingImage}
-            onClick={clear}
-          >
-            <RotateCcw size={16} />
-          </button>
-        )}
-        <button className="icon" aria-label="关闭助手" onClick={close}>
-          <X size={17} />
-        </button>
-      </div>
-      {snapshot?.initialized && (
-        <div className="assistant-modes-wrap">
-          <SegmentedControl
-            ariaLabel="助手模式"
-            fullWidth
-            value={batch ? 'batch' : 'chat'}
-            options={[
-              {
-                value: 'chat',
-                label: (
-                  <>
-                    <MessagesSquare size={14} /> 对话
-                  </>
-                ),
-              },
-              {
-                value: 'batch',
-                label: (
-                  <>
-                    <Layers size={14} /> 批量视觉
-                  </>
-                ),
-                disabled: running,
-              },
-            ]}
-            onChange={(next) => setBatch(next === 'batch')}
-          />
-        </div>
-      )}
+      <AssistantHeader
+        batch={batch}
+        onBatchChange={setBatch}
+        initialized={!!snapshot?.initialized}
+        local={local}
+        vision={vision}
+        hasRoute={!!route}
+        hasTurns={turns.length > 0}
+        busy={busy}
+        running={running}
+        reviewingImage={reviewingImage}
+        onClear={clear}
+        onClose={close}
+      />
       {snapshot?.initialized && batch && (
         <BatchPanel
           open={open}
@@ -1040,576 +838,80 @@ export default function Assistant({
         )}
         <div ref={end} />
       </div>
-      <div className="assistant-dock" hidden={batch || reviewingImage}>
-        {local && (
-          <div className="dock-strip">
-            <div className="dock-local-head">
-              <SegmentedControl
-                ariaLabel="本机代理任务"
-                size="sm"
-                disabled={busy || running}
-                value={localMode}
-                options={[
-                  { value: 'organize', label: '整理' },
-                  { value: 'generate', label: '生图' },
-                  { value: 'edit', label: '改图' },
-                ]}
-                onChange={(m) => {
-                  if (m !== localMode) {
-                    clear()
-                    setLocalMode(m)
-                  }
-                }}
-              />
-              {!media &&
-                stamp &&
-                count <= 100 && (
-                <div className="dock-chips">
-                  <label
-                    className={notes ? 'consent-chip active' : 'consent-chip'}
-                  >
-                    <input
-                      type="checkbox"
-                      disabled={running}
-                      checked={notes}
-                      onChange={(e) =>
-                        setConsent(e.target.checked ? disclosure : '')
-                      }
-                    />
-                    <StickyNote size={11} /> 备注
-                  </label>
-                  {((count > 0 && count <= 100) || hasAttachments) && (
-                    <label
-                      className={
-                        vision ? 'consent-chip active' : 'consent-chip'
-                      }
-                      title={
-                        count > visionLimit
-                          ? `将允许代理按需分批查看缩略图（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成`
-                          : '本次允许发送缩略图'
-                      }
-                    >
-                      <input
-                        type="checkbox"
-                        disabled={running}
-                        checked={vision}
-                        onChange={(e) =>
-                          setVisionConsent(e.target.checked ? disclosure : '')
-                        }
-                      />
-                      <ImagePlus size={11} />{' '}
-                      {count === 0
-                        ? `附件 ${attachments.length}`
-                        : count <= visionLimit
-                          ? `图片 ${count + attachments.length}`
-                          : `分批 ${count}`}
-                    </label>
-                  )}
-                  <label
-                    className={
-                      authorization === permission
-                        ? 'consent-chip active'
-                        : 'consent-chip'
-                    }
-                  >
-                    <input
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={authorization === permission}
-                      onChange={(e) =>
-                        setAuthorization(e.target.checked ? permission : '')
-                      }
-                    />
-                    允许
-                  </label>
-                </div>
-              )}
-              {media &&
-                stamp &&
-                (editImage ? selected && count >= 1 && count <= visionLimit : count <= visionLimit) && (
-                <div className="dock-chips">
-                  <label
-                    className={
-                      authorization === permission
-                        ? 'consent-chip active'
-                        : 'consent-chip'
-                    }
-                  >
-                    <input
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={authorization === permission}
-                      onChange={(e) =>
-                        setAuthorization(e.target.checked ? permission : '')
-                      }
-                    />
-                    允许执行
-                  </label>
-                </div>
-              )}
-            </div>
-            {media &&
-              count > 0 &&
-              count <= visionLimit &&
-              targets.data?.inventory &&
-              targets.data.inventory.length > 0 && (
-                <div className="plan-refs dock-edit-refs" aria-label="参考图">
-                  {targets.data.inventory.slice(0, visionLimit).map((item, idx) =>
-                    item.url ? (
-                      <img
-                        key={item.path}
-                        src={previewUrl(item.url)}
-                        alt=""
-                        height="26"
-                        width="26"
-                        title={
-                          editImage && idx === 0
-                            ? '主图：' + item.path
-                            : '参考图：' + item.path
-                        }
-                      />
-                    ) : null,
-                  )}
-                </div>
-              )}
-            {stamp && (
-              <div className="local-controls">
-                <div className="local-control-field">
-                  <SelectMenu
-                    size="sm"
-                    fullWidth
-                    align="left"
-                    placement="up"
-                    ariaLabel={engines[local] + ' 模型'}
-                    disabled={busy || running}
-                    value={selectModelValue}
-                    options={[
-                      { value: '', label: 'CLI 默认模型' },
-                      ...engineModels.map((m) => ({
-                        value: m.id,
-                        label: m.label,
-                      })),
-                      { value: CUSTOM_MODEL_VALUE, label: '自定义模型…' },
-                    ]}
-                    onChange={(val) => {
-                      if (val === CUSTOM_MODEL_VALUE) {
-                        setCustomModelOpen((p) => ({ ...p, [local]: true }))
-                      } else {
-                        setCustomModelOpen((p) => ({ ...p, [local]: false }))
-                        setLocalPrefs((p) => ({
-                          ...p,
-                          models: { ...p.models, [local]: val },
-                        }))
-                      }
-                    }}
-                  />
-                  {local === 'agy' && (
-                    <button
-                      type="button"
-                      className="local-refresh"
-                      aria-label="刷新 agy 模型列表"
-                      title="刷新 agy 模型列表"
-                      disabled={busy || running || localModelsLoading}
-                      onClick={() =>
-                        setLocalModelsReload((prev) => ({
-                          ...prev,
-                          [local]: prev[local] + 1,
-                        }))
-                      }
-                    >
-                      <RefreshCw
-                        size={12}
-                        className={localModelsLoading ? 'spin' : undefined}
-                      />
-                    </button>
-                  )}
-                </div>
-                <SelectMenu
-                  className="local-effort"
-                  size="sm"
-                  align="right"
-                  placement="up"
-                  ariaLabel="思考强度"
-                  disabled={busy || running}
-                  value={localEffort}
-                  options={[
-                    { value: '', label: '强度：默认' },
-                    ...engineEfforts[local].map((level) => ({
-                      value: level,
-                      label: '强度：' + localEffortLabels[level],
-                    })),
-                  ]}
-                  onChange={(val) =>
-                    setLocalPrefs((p) => ({
-                      ...p,
-                      efforts: {
-                        ...p.efforts,
-                        [local]: val as LocalEffort | '',
-                      },
-                    }))
-                  }
-                />
-              </div>
-            )}
-            {stamp && showCustomModel && (
-              <input
-                type="text"
-                className="ui-input sm"
-                aria-label="自定义模型 ID"
-                placeholder="输入模型 ID（如 gpt-5.4）"
-                disabled={busy || running}
-                value={localPrefs.models[local] ?? ''}
-                onChange={(e) =>
-                  setLocalPrefs((p) => ({
-                    ...p,
-                    models: { ...p.models, [local]: e.target.value },
-                  }))
-                }
-              />
-            )}
-            {stamp && localModelInvalid && (
-              <small className="dock-warn" role="alert">
-                模型 ID 仅支持字母、数字及 . _ : / -，且不能以 - 开头。
-              </small>
-            )}
-            {stamp && local === 'agy' && localModelsError && (
-              <small className="dock-warn" role="status">
-                无法获取模型列表：{localModelsError}
-              </small>
-            )}
-            {!stamp ? (
-              <small role="status">
-                {localStatus
-                  ? '未找到 ' +
-                    engines[local] +
-                    '，请在本机安装并登录后重开助手。'
-                  : '正在检查本机 CLI…'}
-              </small>
-            ) : editImage && (!selected || count < 1 || count > visionLimit) ? (
-              <small>
-                请先在画廊勾选 1–{visionLimit} 张图片（第 1 张为主图，其余为参考图）。
-              </small>
-            ) : generate && count > visionLimit ? (
-              <small>参考图最多选择 {visionLimit} 张。</small>
-            ) : !media && count > 100 ? (
-              <small>请将整理范围缩小至 100 张以内。</small>
-            ) : null}
-            {(editImage || vision) && targets.error && (
-              <small role="alert">
-                {targets.error}{' '}
-                <button className="retry" onClick={targets.retry}>
-                  重试
-                </button>
-              </small>
-            )}
-          </div>
-        )}
-        {!local && route && vision && (
-          <div className="dock-strip">
-            {targets.loading && (
-              <small role="status">正在加载所选样本…</small>
-            )}
-            {targets.error && (
-              <small role="alert">
-                {targets.error}{' '}
-                <button className="retry" onClick={targets.retry}>
-                  重试
-                </button>
-              </small>
-            )}
-            <small id="vision-privacy">
-              JPEG ≤ {visionEdge}px，已移除元数据，可能额外收费。
-              {count > visionLimit
-                ? `超过 ${visionLimit} 张时由助手按需分批查看（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成。`
-                : ''}
-            </small>
-            <div className="vision-prompts">
-              {visualPrompts.map(({ icon: Icon, label, prompt }) => (
-                <button
-                  key={label}
-                  title={prompt}
-                  onClick={() => {
-                    setDraft(prompt)
-                    editor.current?.focus()
-                  }}
-                >
-                  <Icon size={13} />
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {!local && route && count > 100 && (
-          <small className="dock-warn">
-            对话最多选择 100 张，更多请切换至「批量视觉」。
-          </small>
-        )}
-        {!local && !route && available.length > 0 && !snapshot?.initialized && (
-          <small className="dock-warn">
-            连接本机项目并启用同步后可使用模型。
-          </small>
-        )}
-        <div
-          className={
-            'compose' +
-            (vision ? ' visual' : '') +
-            (dragging ? ' dragging' : '')
-          }
-          onPaste={handlePaste}
-          onDragOver={(e) => {
-            if (!snapshot?.initialized || media) return
-            if (e.dataTransfer?.types.includes('Files')) {
-              e.preventDefault()
-              if (!dragging) setDragging(true)
-            }
-          }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-              setDragging(false)
-            }
-          }}
-          onDrop={(e) => {
-            if (!snapshot?.initialized || media) return
-            e.preventDefault()
-            setDragging(false)
-            if (e.dataTransfer?.files?.length) {
-              void addFiles(e.dataTransfer.files)
-            }
-          }}
-        >
-          <AttachmentStrip
-            attachments={attachments}
-            uploading={uploading}
-            uploadError={uploadError}
-            running={running}
-            onRemove={removeAttachment}
-          />
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files?.length) void addFiles(e.target.files)
-              e.target.value = ''
-            }}
-          />
-          <textarea
-            ref={editor}
-            aria-label="向 AI 助手提问"
-            maxLength={4000}
-            placeholder={
-              generate
-                ? '描述要生成的图片…'
-                : editImage
-                  ? '描述要修改的细节…'
-                  : vision
-                    ? '例如，请筛选出逆光的人像…'
-                    : '描述你想做的调整…'
-            }
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === 'Enter' &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
-                e.preventDefault()
-                void send(draft)
-              }
-            }}
-          />
-          <div className="compose-bar">
-            {snapshot?.initialized ? (
-              <ModelMenu
-                value={local ? 'local:' + local : (model?.id ?? '')}
-                label={
-                  local
-                    ? engines[local] + ' · CLI'
-                    : route
-                      ? model.name
-                      : '本地规则'
-                }
-                disabled={running || busy}
-                providers={providers}
-                available={available}
-                localStatus={localStatus}
-                onSelect={(next) => {
-                  clear()
-                  setLocalMode('organize')
-                  setShowInfo(false)
-                  setChoice(next)
-                }}
-                onManage={settings}
-              />
-            ) : (
-              <button type="button" className="consent-chip" onClick={settings}>
-                <Settings2 size={12} />
-                {available.length ? '管理模型' : '配置模型'}
-              </button>
-            )}
-            {snapshot?.initialized && !media && (
-              <button
-                type="button"
-                className="dock-upload-btn"
-                aria-label="上传图片附件"
-                title="上传图片（支持粘贴或拖拽，最多 8 张）"
-                disabled={running || busy || uploading || attachments.length >= visionLimit}
-                onClick={() => fileInput.current?.click()}
-              >
-                <Paperclip size={14} />
-              </button>
-            )}
-            {!local && route && count <= 100 && (
-              <>
-                <label
-                  className={notes ? 'consent-chip active' : 'consent-chip'}
-                  title="本次允许读取范围内的备注"
-                >
-                  <input
-                    type="checkbox"
-                    disabled={running}
-                    checked={notes}
-                    onChange={(e) =>
-                      setConsent(e.target.checked ? disclosure : '')
-                    }
-                  />
-                  <StickyNote size={12} /> 备注
-                </label>
-                {!effectiveVision ? (
-                  <button
-                    type="button"
-                    className="consent-chip"
-                    disabled={running}
-                    onClick={settings}
-                    title="去设置启用或检测视觉"
-                  >
-                    <ScanEye size={12} /> 视觉
-                  </button>
-                ) : count <= 100 || hasAttachments ? (
-                  <label
-                    className={vision ? 'consent-chip active' : 'consent-chip'}
-                    title={
-                      count > visionLimit
-                        ? `本次允许助手按需分批查看缩略图（每批 ≤ ${visionLimit} 张，含分类参考图），自动多轮完成`
-                        : hasAttachments
-                          ? '本次允许发送附件与缩略图'
-                          : '本次允许发送' + scopeName + '的 ' + count + ' 张缩略图'
-                    }
-                  >
-                    <input
-                      type="checkbox"
-                      aria-label="本次允许发送缩略图"
-                      aria-describedby={vision ? 'vision-privacy' : undefined}
-                      disabled={disabled}
-                      checked={vision}
-                      onChange={(e) =>
-                        setVisionConsent(e.target.checked ? disclosure : '')
-                      }
-                    />
-                    <ImagePlus size={12} />{' '}
-                    {count === 0
-                      ? `图 ${attachments.length}`
-                      : count <= visionLimit
-                        ? `图 ${count + attachments.length}`
-                        : `分批看图 ${count}`}
-                  </label>
-                ) : (
-                  <span
-                    className="consent-chip disabled"
-                    title="对话最多选择 100 张，更多请用批量视觉"
-                  >
-                    <ImagePlus size={12} /> ≤100
-                  </span>
-                )}
-              </>
-            )}
-            <span className="grow" />
-            {running ? (
-              <button
-                className="compose-send"
-                aria-label="停止生成"
-                onClick={stop}
-              >
-                <Square fill="currentColor" size={11} />
-              </button>
-            ) : (
-              <button
-                className="compose-send"
-                aria-label="发送"
-                disabled={!draft.trim() || sendDisabled}
-                onClick={() => send(draft)}
-              >
-                <ArrowUp size={16} />
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="dock-meta">
-          <span className="dock-scope">
-            {vision ? <ImagePlus size={12} /> : <Scan size={12} />}
-            {generate
-              ? '文字生成图片'
-              : editImage
-                ? '改图 · 保留原图'
-                : scopeName + ' ' + count + ' 张'}
-          </span>
-          {!local && route && (
-            <>
-              <span className="dock-host" title={modelEndpoint}>
-                {new URL(modelEndpoint).host}
-              </span>
-              <button
-                type="button"
-                className={showInfo ? 'dock-info-btn active' : 'dock-info-btn'}
-                aria-label="数据范围与隐私说明"
-                aria-expanded={showInfo}
-                onClick={() => setShowInfo((x) => !x)}
-              >
-                <Info size={12} />
-              </button>
-            </>
-          )}
-          {local && (
-            <button
-              type="button"
-              className={showInfo ? 'dock-info-btn active' : 'dock-info-btn'}
-              aria-label="本机代理说明"
-              aria-expanded={showInfo}
-              onClick={() => setShowInfo((x) => !x)}
-            >
-              <Info size={12} />
-            </button>
-          )}
-        </div>
-        {showInfo && (
-          <div className="dock-info">
-            {local ? (
-              <>
-                {generate
-                  ? '只发送本次文字指令或已勾选的参考图。'
-                  : editImage
-                    ? '提供去除元数据的原尺寸 PNG。'
-                    : '发送标题、分类和采用状态，勾选后附带备注或缩略图（超过 ' +
-                      visionLimit +
-                      ' 张时按需分批查看，自动多轮完成）。'}
-                使用本机 {engines[local]} CLI 账号
-                {localModel ? ` · 模型 ${localModel}` : ''}
-                {localEffort ? ` · 思考强度 ${localEffortLabels[localEffort]}` : ''}
-                ，可能联网和计费。
-              </>
-            ) : route ? (
-              <>
-                发送至 <bdi>{modelEndpoint}</bdi> · <bdi>{model.model}</bdi>。
-                默认可读标题、分类和采用状态，不发图片或生成提示词；备注与缩略图需逐次勾选授权。
-              </>
-            ) : null}
-          </div>
-        )}
-      </div>
+      <AssistantDock
+        batch={batch}
+        reviewingImage={reviewingImage}
+        snapshot={snapshot}
+        local={local}
+        localStatus={localStatus}
+        localMode={localMode}
+        onLocalModeChange={setLocalMode}
+        stamp={stamp}
+        count={count}
+        selected={selected}
+        media={media}
+        generate={generate}
+        editImage={editImage}
+        vision={vision}
+        notes={notes}
+        hasAttachments={hasAttachments}
+        attachments={attachments}
+        uploading={uploading}
+        uploadError={uploadError}
+        dragging={dragging}
+        fileInput={fileInput}
+        addFiles={addFiles}
+        removeAttachment={removeAttachment}
+        handlePaste={handlePaste}
+        handleDragOver={handleDragOver}
+        handleDragLeave={handleDragLeave}
+        handleDrop={handleDrop}
+        disclosure={disclosure}
+        setConsent={setConsent}
+        setVisionConsent={setVisionConsent}
+        permission={permission}
+        authorization={authorization}
+        setAuthorization={setAuthorization}
+        targets={targets}
+        localPrefs={localPrefs}
+        setLocalPrefs={setLocalPrefs}
+        engineModels={engineModels}
+        localModel={localModel}
+        localModelInvalid={localModelInvalid}
+        localEffort={localEffort}
+        showCustomModel={showCustomModel}
+        selectModelValue={selectModelValue}
+        setCustomModelOpen={setCustomModelOpen}
+        localModelsLoading={localModelsLoading}
+        localModelsError={localModelsError}
+        setLocalModelsReload={setLocalModelsReload}
+        busy={busy}
+        running={running}
+        disabled={disabled}
+        sendDisabled={sendDisabled}
+        route={Boolean(route)}
+        model={model}
+        available={available}
+        providers={providers}
+        modelEndpoint={modelEndpoint}
+        effectiveVision={effectiveVision}
+        scopeName={scopeName}
+        showInfo={showInfo}
+        setShowInfo={setShowInfo}
+        draft={draft}
+        setDraft={setDraft}
+        editor={editor}
+        onSend={send}
+        onStop={stop}
+        onClear={clear}
+        onChoiceSelect={(next) => {
+          clear()
+          setLocalMode('organize')
+          setShowInfo(false)
+          setChoice(next)
+        }}
+        onSettings={settings}
+      />
     </aside>
   )
 }
