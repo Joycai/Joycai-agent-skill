@@ -948,7 +948,7 @@
   .docs-layout {
     flex: none;
   }
-  .docs-list-pane {
+  .docs-list {
     max-height: 240px;
   }
   .docs-reader {

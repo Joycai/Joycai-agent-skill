@@ -398,7 +398,16 @@ export function DocumentsView({
     if (next === viewMode) return
     if (viewMode === 'edit' && next !== 'edit') {
       if (!(await confirmDiscardIfDirty())) return
+      if (activeDoc) {
+        setEditSession({
+          path: activeDoc.path,
+          baseContent: activeDoc.content ?? '',
+          baseMtimeMs: activeDoc.mtimeMs,
+        })
+        setDraftContent(activeDoc.content ?? '')
+      }
       setAiProposal(null)
+      setSaveConflict('')
     }
     if (next === 'edit' && activeDoc) {
       setEditSession({

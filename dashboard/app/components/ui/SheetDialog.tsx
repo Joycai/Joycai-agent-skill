@@ -96,6 +96,7 @@ export function ConfirmSheet({
   return (
     <dialog
       ref={ref}
+      className="confirm-sheet"
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault()

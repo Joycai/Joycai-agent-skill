@@ -11,7 +11,10 @@ import {
 } from 'lucide-react'
 import { engines, type Engine, type LocalStatus } from '../../../shared/agent'
 import { PROTOCOL_LABELS } from '../../../shared/model-presets'
-import type { ProviderState } from '../../../shared/providers'
+import {
+  getEffectiveVisionVerifiedAt,
+  type ProviderState,
+} from '../../../shared/providers'
 
 export function ModelMenu({
   value,
@@ -184,7 +187,7 @@ export function ModelMenu({
                 const prov = providers?.providers.find(
                   (p) => p.id === m.providerId,
                 )
-                const canSee = Boolean(m.visionVerifiedAt || m.supportsVision)
+                const canSee = Boolean(getEffectiveVisionVerifiedAt(m))
                 return (
                   <button
                     type="button"

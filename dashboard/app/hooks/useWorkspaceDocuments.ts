@@ -180,6 +180,8 @@ export function useWorkspaceDocuments({
         }
         docsRequestRef.current++
         docLoadReqRef.current++
+        setDocumentsLoading(false)
+        setLoadingDocPath(null)
         applyDocState(res.state)
         tell('文档已保存')
         return { ok: true }
@@ -229,6 +231,8 @@ export function useWorkspaceDocuments({
         if (activeProjectIdRef.current !== targetProjectId) return true
         docsRequestRef.current++
         docLoadReqRef.current++
+        setDocumentsLoading(false)
+        setLoadingDocPath(null)
         applyDocState(res)
         tell('已更新文档属性')
         return true
@@ -272,6 +276,8 @@ export function useWorkspaceDocuments({
         if (activeProjectIdRef.current !== targetProjectId) return true
         docsRequestRef.current++
         docLoadReqRef.current++
+        setDocumentsLoading(false)
+        setLoadingDocPath(null)
         applyDocState(res)
         tell(
           op.type === 'create'

@@ -301,10 +301,11 @@ export function TaskActivityButton({
                           <button
                             type="button"
                             className="btn ghost sm"
+                            disabled={task.canCancel === false}
                             onClick={() => onCancelTask(task.taskId)}
                           >
                             <Square size={10} fill="currentColor" />
-                            停止
+                            {task.canCancel === false ? '写入中…' : '停止'}
                           </button>
                         </>
                       )}

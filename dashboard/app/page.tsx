@@ -1168,6 +1168,7 @@ export default function Dashboard() {
         version: saved?.version ?? 0,
       })
       setVersion(result.version)
+      workspaceSeqRef.current++
       docsRequestRef.current++
       docLoadReqRef.current++
       setDocumentsLoading(false)
@@ -2166,9 +2167,12 @@ export default function Dashboard() {
                   reconnect.current = false
                   picker.current?.click()
                 }}
-                onOpenWorkspace={(r) =>
-                  r.id === project.id ? setModal(null) : void open(r)
-                }
+                onOpenWorkspace={(r) => {
+                  if (r.id === project.id) return setModal(null)
+                  void guardDocumentLeave().then((ok) => {
+                    if (ok) void open(r)
+                  })
+                }}
                 onTogglePin={(r) => void togglePinRecent(r)}
                 onRemove={(r) => void removeRecent(r)}
                 onDiagnoseRepair={() => void diagnoseRepair()}

@@ -564,6 +564,10 @@ export default function Assistant({
                     imagePlan: undefined,
                     proposal: res.proposal,
                     artwork: res.artwork,
+                    changes: res.changes ?? t.changes,
+                    deletions: res.deletions ?? t.deletions,
+                    imports: res.imports ?? t.imports,
+                    replacements: res.replacements ?? t.replacements,
                     text: res.text || t.text,
                   }
                 : t,
@@ -676,6 +680,8 @@ export default function Assistant({
               e instanceof HttpError &&
               (e.status === 404 || e.status === 401 || e.status === 403)
             ) {
+              if (active.current?.taskId === id) active.current = null
+              setRunning(false)
               setTurns((prev) =>
                 prev.map((t) =>
                   t.taskId === id
@@ -761,6 +767,7 @@ export default function Assistant({
     setTurns([])
     setConsent('')
     setVisionConsent('')
+    setAllowProjectRefs(false)
     setAuthorization('')
     thread.current = ''
   }
@@ -860,6 +867,7 @@ export default function Assistant({
     setRunning(true)
     setConsent('')
     setVisionConsent('')
+    setAllowProjectRefs(false)
     const sourceLabel = local
       ? engines[local] +
         (localModel ? ' · ' + localModel : '') +

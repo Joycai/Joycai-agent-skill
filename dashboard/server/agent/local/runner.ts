@@ -187,6 +187,7 @@ export async function localTurn(
   const registry = createToolRegistry(scope, input.notes, {
     ...context,
     allowInspectImages: mode === 'organize' && input.sendImages === true,
+    allowProjectRefs: input.allowProjectRefs === true,
   })
   if (extensions?.toolSources?.length) {
     await registry.applySources(extensions.toolSources)

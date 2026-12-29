@@ -38,7 +38,7 @@ export function createInspectTool(
         const s = resolveRef(rawRef)
         requireValid(s.sample_id && s.content_sha256)
         const ref = refFor(s)
-        if (!ref.in_scope && ctx.allowProjectRefs === false)
+        if (!ref.in_scope && ctx.allowProjectRefs !== true)
           throw new SyncError('未授权查看本次范围之外的项目参考图，未生成提案。')
         if (seen.has(s.sample_id))
           throw new SyncError('助手返回了越界目标或无效工具参数，未生成提案。')

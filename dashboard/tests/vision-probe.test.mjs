@@ -124,7 +124,7 @@ test('Wrong answer revokes visual evidence only, changed params invalidate both 
   correct = false
   await assert.rejects(probe(), /未正确识别/)
   const state = await act()
-  assert.equal(state.models[0].visionVerifiedAt, null)
+  assert.equal(state.models[0].visionVerifiedAt, 0)
   assert.ok(state.models[0].verifiedAt)
   assert.equal(state.defaultModelId, model.id)
   correct = true
