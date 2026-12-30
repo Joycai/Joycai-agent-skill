@@ -50,6 +50,12 @@
   gap: 7px;
   border-bottom: 1px solid var(--border-subtle);
 }
+:root[data-desktop='darwin'] .chat-title {
+  -webkit-app-region: drag;
+}
+:root[data-desktop='darwin'] .chat-title :is(button, a, [role='button']) {
+  -webkit-app-region: no-drag;
+}
 .chat-title > svg,
 .turn p svg,
 .suggestions svg {
@@ -376,7 +382,7 @@
   position: absolute;
   bottom: calc(100% + 8px);
   left: 0;
-  width: min(286px, 84vw);
+  width: min(286px, calc(100vw - 16px));
   max-height: 320px;
   overflow-y: auto;
   background: var(--mat-popover);

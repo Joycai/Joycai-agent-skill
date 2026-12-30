@@ -214,7 +214,7 @@
   right: 0;
   min-width: 100%;
   width: max-content;
-  max-width: min(300px, 86vw);
+  max-width: min(300px, calc(100vw - 16px));
   max-height: 280px;
   overflow-y: auto;
   padding: 5px;
@@ -866,9 +866,21 @@ dialog:modal {
   }
 }
 
-dialog.confirm-sheet[open] {
+dialog[open] {
   display: flex;
   flex-direction: column;
+}
+.ui-select-menu[popover] {
+  min-width: 0;
+}
+.ui-select-menu[popover],
+.model-menu[popover],
+.cat-sort-menu[popover],
+.cat-action-menu[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
 }
 .sheet-head {
   position: sticky;

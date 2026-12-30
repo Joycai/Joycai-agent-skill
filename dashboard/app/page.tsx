@@ -2177,8 +2177,8 @@ export default function Dashboard() {
         }}
       >
         {modal && (
-          <div className="dialog-body" key={modal}>
-            <div className="actions">
+          <>
+            <div className="sheet-head">
               <h2 id={dialogTitleId}>
                 {
                   {
@@ -2211,6 +2211,7 @@ export default function Dashboard() {
                 <X size={19} />
               </button>
             </div>
+            <div className="dialog-body" key={modal}>
             {modal === 'projects' && (
               <ProjectsModal
                 workspaces={workspaces}
@@ -2314,7 +2315,8 @@ export default function Dashboard() {
               onClose={() => setModal(null)}
             />
             {modalToast}
-          </div>
+            </div>
+          </>
         )}
       </dialog>
     </div>

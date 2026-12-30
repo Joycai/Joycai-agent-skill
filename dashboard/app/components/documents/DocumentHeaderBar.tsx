@@ -118,6 +118,7 @@ export function DocumentHeaderBar({
             <span className="docs-meta-label">类型</span>
             <SelectMenu
               size="sm"
+              align="left"
               ariaLabel="修改文档类型"
               disabled={metaSaving}
               value={doc.origin}
@@ -129,6 +130,7 @@ export function DocumentHeaderBar({
             <span className="docs-meta-label">分类</span>
             <SelectMenu
               size="sm"
+              align="left"
               ariaLabel="修改文档分类"
               disabled={metaSaving}
               value={doc.category}

@@ -85,7 +85,7 @@ export default function Settings({
     if (!el) return
     el.querySelector('h2')?.focus()
     el.scrollTo(0, 0)
-    el.querySelector<HTMLElement>('.sheet-body, fieldset')?.scrollTo(0, 0)
+    el.querySelector<HTMLElement>('.sheet-body')?.scrollTo(0, 0)
   }, [view])
 
   function go(next: SettingsView) {
@@ -314,7 +314,8 @@ export default function Settings({
           )}
         </div>
       ) : (
-        <fieldset disabled={busy}>
+        <div className="sheet-body">
+          <fieldset disabled={busy}>
           {state.warning && (
             <p role="alert" className="llm-warn">
               {state.warning}
@@ -419,7 +420,8 @@ export default function Settings({
               </div>
             </>
           )}
-        </fieldset>
+          </fieldset>
+        </div>
       )}
       {busy && (
         <div role="status" className="llm-status-bar">

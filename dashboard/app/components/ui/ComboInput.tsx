@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { useMenuPlacement } from './useMenuPlacement'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useFloatingMenu } from './useMenuPlacement'
 
 export function ComboInput({
   value,
@@ -32,12 +32,21 @@ export function ComboInput({
     const q = value.trim().toLowerCase()
     return suggestions.filter((s) => !q || s.toLowerCase().includes(q))
   }, [suggestions, value])
-  const placement = useMenuPlacement(open && filtered.length > 0, inputRef, {
-    preferredDirection: 'down',
-    preferredAlign: 'left',
-    preferredMaxHeight: 280,
-    estimatedWidth: 240,
-  })
+  const handleOutOfView = useCallback(() => setOpen(false), [])
+  const placement = useFloatingMenu(
+    open && !disabled && filtered.length > 0,
+    inputRef,
+    menuRef,
+    {
+      preferredDirection: 'down',
+      preferredAlign: 'left',
+      preferredMaxHeight: 280,
+      estimatedWidth: 240,
+      gap: 5,
+      matchTriggerWidth: true,
+      onOutOfView: handleOutOfView,
+    },
+  )
 
   function clearBlurTimer() {
     if (blurTimer.current !== null) {
@@ -144,12 +153,13 @@ export function ComboInput({
         <div
           id={listId}
           ref={menuRef}
+          popover="manual"
           className={
             'ui-select-menu' +
             (placement.align === 'left' ? ' left' : '') +
             (placement.direction === 'up' ? ' up' : '')
           }
-          style={{ maxHeight: placement.maxHeight }}
+          style={placement.style}
           role="listbox"
           onMouseDown={(e) => {
             if (e.button === 0) e.preventDefault()

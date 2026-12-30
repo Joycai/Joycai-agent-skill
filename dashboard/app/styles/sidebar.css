@@ -261,6 +261,8 @@
   top: calc(100% + 4px);
   right: 0;
   min-width: 144px;
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
   padding: 5px;
   border-radius: var(--r-md);
   z-index: 90;
@@ -271,11 +273,19 @@
   transform-origin: top right;
   animation: ui-pop-down 160ms var(--spring);
 }
+.cat-action-menu.left {
+  right: auto;
+  left: 0;
+  transform-origin: top left;
+}
 .cat-action-menu.up {
   top: auto;
   bottom: calc(100% + 4px);
   transform-origin: bottom right;
   animation-name: ui-pop-up;
+}
+.cat-action-menu.up.left {
+  transform-origin: bottom left;
 }
 .cat-action-menu .ui-menu-option.danger {
   color: var(--danger);

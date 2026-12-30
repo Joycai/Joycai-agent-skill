@@ -163,8 +163,8 @@ export function DocumentCategoryDialog({
       }}
     >
       {open && (
-        <div className="dialog-body">
-          <div className="actions">
+        <>
+          <div className="sheet-head">
             <h2 id={titleId}>管理文档分类</h2>
             <span className="grow" />
             <button
@@ -177,6 +177,7 @@ export function DocumentCategoryDialog({
               <X size={18} />
             </button>
           </div>
+          <div className="dialog-body">
 
           <form className="doc-cat-create" onSubmit={(e) => void handleCreate(e)}>
             <input
@@ -316,7 +317,8 @@ export function DocumentCategoryDialog({
               系统兜底分类不可重命名或删除；删除自定义分类后，受影响文档会自动回退到对应类型兜底分类。
             </p>
           </section>
-        </div>
+          </div>
+        </>
       )}
     </dialog>
   )

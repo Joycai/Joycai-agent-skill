@@ -1,8 +1,9 @@
 /* Dialog Content Helpers */
 .dialog-body {
   padding: 18px 20px 20px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  max-height: 88dvh;
   overflow-wrap: anywhere;
 }
 .dialog-body > .actions:first-child {

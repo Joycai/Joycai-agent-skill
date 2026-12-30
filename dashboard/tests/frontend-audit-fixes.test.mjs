@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   addSubcategory,
@@ -164,4 +165,37 @@ test('prototype-key category names work safely in addSubcategory and applyChange
     { path: 'a.png', patch: { category: '__proto__', subcategory: 'sub2' } },
   ])
   assert.deepEqual(getSubcategories(applied, '__proto__'), ['sub2'])
+})
+
+test('settings dialog wraps fieldset in .sheet-body instead of scrolling fieldset directly', () => {
+  const settingsTsx = readFileSync('app/settings.tsx', 'utf8')
+  const settingsCss = readFileSync('app/styles/settings.css', 'utf8')
+  assert.match(settingsTsx, /<div className="sheet-body">\s*<fieldset disabled=\{busy\}>/)
+  const fieldsetBlock = settingsCss.match(/\.llm-settings fieldset\s*\{[^}]*\}/)?.[0] ?? ''
+  assert.equal(fieldsetBlock.includes('overflow-y'), false)
+  assert.equal(fieldsetBlock.includes('flex: 1'), false)
+})
+
+test('ui.css scopes dialog flex column to dialog[open] and resets popover defaults', () => {
+  const uiCss = readFileSync('app/styles/ui.css', 'utf8')
+  assert.match(uiCss, /dialog\[open\]\s*\{\s*display:\s*flex;\s*flex-direction:\s*column;\s*\}/)
+  assert.doesNotMatch(uiCss, /(^|\n)dialog\s*\{[^}]*display:\s*flex/)
+  assert.match(uiCss, /\.ui-select-menu\[popover\]/)
+  assert.match(uiCss, /\.model-menu\[popover\]/)
+  assert.match(uiCss, /\.cat-action-menu\[popover\]/)
+})
+
+test('all dropdown menus use top-layer popover="manual" with useFloatingMenu', () => {
+  for (const rel of [
+    'app/components/ui/SelectMenu.tsx',
+    'app/components/ui/ComboInput.tsx',
+    'app/components/assistant/ModelPicker.tsx',
+    'app/components/workspace/CategoryTreeSection.tsx',
+  ]) {
+    const src = readFileSync(rel, 'utf8')
+    assert.match(src, /useFloatingMenu/, `${rel} should use useFloatingMenu`)
+    assert.match(src, /popover="manual"/, `${rel} should set popover="manual"`)
+  }
+  const sheetDialogSrc = readFileSync('app/components/ui/SheetDialog.tsx', 'utf8')
+  assert.match(sheetDialogSrc, /target\?\.closest\('\[popover\]'\)/)
 })
