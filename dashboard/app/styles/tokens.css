@@ -528,8 +528,40 @@ small {
   .picture:hover .art,
   dialog,
   .proposal,
-  .task-popover {
+  .task-popover,
+  .task-pill,
+  .doc-ai-proposal,
+  .attachment-chip,
+  .recovery-preview {
     transform: none !important;
+  }
+  .task-pill {
+    transition-property: opacity, background-color, border-color, color !important;
+    transition-duration: 120ms !important;
+  }
+  .doc-ai-proposal {
+    transition-property: opacity !important;
+    transition-duration: 120ms !important;
+  }
+  .docs-index-bar {
+    transition-property: background-color !important;
+    transition-duration: 120ms !important;
+  }
+  .attachment-chip {
+    transition-property: opacity !important;
+    transition-duration: 100ms !important;
+  }
+  .compose {
+    transition-property: background-color, border-color !important;
+    transition-duration: 100ms !important;
+  }
+  .recovery-preview {
+    transition-property: opacity !important;
+    transition-duration: 120ms !important;
+  }
+  .recovery-card {
+    transition-property: border-color !important;
+    transition-duration: 120ms !important;
   }
   .selection-island,
   .toast {
@@ -558,6 +590,20 @@ small {
   }
   .chat-slot.is-open {
     opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) and (min-width: 1150px) {
+  .app {
+    transition-duration: 0s !important;
+  }
+  .chat-slot > .assistant,
+  .chat-slot:not(.is-open) > .assistant {
+    transform: none !important;
+    transition-property: opacity !important;
+    transition-duration: 120ms !important;
+  }
+  .chat-slot:not(.is-open) {
+    transition: visibility 0s linear 120ms !important;
   }
 }
 @media (prefers-reduced-motion: reduce) and (max-width: 830px) {

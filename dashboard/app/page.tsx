@@ -176,6 +176,33 @@ export default function Dashboard() {
     if (!confirmLeaveDocRef.current) return true
     return confirmLeaveDocRef.current()
   }
+  const desktopOpenProjectRef = useRef<() => void>(() => {})
+  desktopOpenProjectRef.current = () => {
+    if (document.querySelector('dialog[open]')) return
+    void guardDocumentLeave().then((ok) => {
+      if (ok) void loadLive('choose')
+    })
+  }
+  useEffect(() => {
+    const desktop = (
+      window as Window & {
+        framebaseDesktop?: {
+          platform?: string
+          isDesktop?: boolean
+          onOpenProject?: (cb: () => void) => () => void
+        }
+      }
+    ).framebaseDesktop
+    if (!desktop?.platform) return
+    document.documentElement.dataset.desktop = desktop.platform
+    const unsubscribe = desktop.onOpenProject?.(() =>
+      desktopOpenProjectRef.current(),
+    )
+    return () => {
+      unsubscribe?.()
+      delete document.documentElement.dataset.desktop
+    }
+  }, [])
   const providersAutoLoadedRef = useRef(false)
   const providersSeqRef = useRef(0)
   const [providers, setProviders] = useState<ProviderState | null>(null)

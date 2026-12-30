@@ -4,8 +4,8 @@ import { basename, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   chooseDirectory,
+  getSkillPath,
   run,
-  skill,
   verify,
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
@@ -112,7 +112,7 @@ async function runRepairCli(root: string, apply: boolean): Promise<RepairReport>
     '-B',
     '-X',
     'utf8',
-    skill,
+    getSkillPath(),
     'repair',
     root,
     '--json',

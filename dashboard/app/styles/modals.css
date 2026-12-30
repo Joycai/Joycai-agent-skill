@@ -356,6 +356,7 @@
 .recovery-card {
   position: relative;
   overflow: visible;
+  transition: border-color 200ms var(--ease-out);
 }
 .recovery-card.is-running {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border-subtle));
@@ -465,6 +466,15 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 220ms var(--spring);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
 }
 .recovery-preview-head {
   display: flex;

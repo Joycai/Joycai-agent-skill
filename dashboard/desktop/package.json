@@ -1,0 +1,19 @@
+{
+  "name": "framebase-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/main.mjs",
+  "description": "Framebase native desktop shell (Electron + Next.js standalone)",
+  "scripts": {
+    "icons": "node scripts/build-icons.mjs",
+    "prepare-runtime": "node scripts/prepare-runtime.mjs",
+    "dev": "electron .",
+    "pack:mac": "node scripts/build-icons.mjs && node scripts/prepare-runtime.mjs && electron-builder --mac dir --config electron-builder.yml",
+    "dist:mac": "node scripts/build-icons.mjs && node scripts/prepare-runtime.mjs && electron-builder --mac dmg dir --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}
