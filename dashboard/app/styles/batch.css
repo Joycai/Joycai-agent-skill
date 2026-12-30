@@ -2,7 +2,7 @@
 
 .batch-panel {
   flex: 1;
-  min-height: 160px;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
   font-size: 0.8125rem;

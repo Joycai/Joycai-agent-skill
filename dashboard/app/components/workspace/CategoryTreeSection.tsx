@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
   ArrowUpDown,
   Check,
@@ -16,7 +16,7 @@ import {
   type Meta,
 } from '../../../shared/library'
 import { Dot } from '../../shared'
-import { useMenuPlacement } from '../ui/useMenuPlacement'
+import { useFloatingMenu } from '../ui/useMenuPlacement'
 
 export type CategorySortMode = 'custom' | 'name' | 'count'
 
@@ -109,17 +109,35 @@ export function CategoryTreeSection({
   onDeleteSubcategory: (cat: string, name: string) => void
 }) {
   const [sortMenuOpen, setSortMenuOpen] = useState(false)
-  const [openMenu, setOpenMenu] = useState<{ key: string; up: boolean } | null>(
-    null,
-  )
+  const [openMenu, setOpenMenu] = useState<{ key: string } | null>(null)
   const sortWrapRef = useRef<HTMLDivElement>(null)
   const sortTriggerRef = useRef<HTMLButtonElement>(null)
-  const sortPlacement = useMenuPlacement(sortMenuOpen, sortTriggerRef, {
+  const sortMenuRef = useRef<HTMLDivElement>(null)
+  const actionTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const actionMenuRef = useRef<HTMLDivElement>(null)
+  const closeSortMenu = useCallback(() => setSortMenuOpen(false), [])
+  const closeActionMenu = useCallback(() => setOpenMenu(null), [])
+  const sortPlacement = useFloatingMenu(sortMenuOpen, sortTriggerRef, sortMenuRef, {
     preferredDirection: 'down',
     preferredAlign: 'right',
     preferredMaxHeight: 240,
     estimatedWidth: 168,
+    gap: 5,
+    onOutOfView: closeSortMenu,
   })
+  const actionPlacement = useFloatingMenu(
+    Boolean(openMenu),
+    actionTriggerRef,
+    actionMenuRef,
+    {
+      preferredDirection: 'down',
+      preferredAlign: 'right',
+      preferredMaxHeight: 260,
+      estimatedWidth: 152,
+      gap: 4,
+      onOutOfView: closeActionMenu,
+    },
+  )
   const [drag, setDrag] = useState<DragItem | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
 
@@ -127,10 +145,18 @@ export function CategoryTreeSection({
     if (!sortMenuOpen && !openMenu) return
     function onDocClick(e: MouseEvent) {
       const target = e.target as Element | null
-      if (sortMenuOpen && !sortWrapRef.current?.contains(target)) {
+      if (
+        sortMenuOpen &&
+        !sortWrapRef.current?.contains(target) &&
+        !sortMenuRef.current?.contains(target)
+      ) {
         setSortMenuOpen(false)
       }
-      if (openMenu && !target?.closest('.cat-action-wrap')) {
+      if (
+        openMenu &&
+        !target?.closest('.cat-action-wrap') &&
+        !actionMenuRef.current?.contains(target)
+      ) {
         setOpenMenu(null)
       }
     }
@@ -158,14 +184,8 @@ export function CategoryTreeSection({
 
   function toggleActionMenu(key: string, buttonEl: HTMLButtonElement) {
     setSortMenuOpen(false)
-    setOpenMenu((prev) => {
-      if (prev?.key === key) return null
-      const btnRect = buttonEl.getBoundingClientRect()
-      const containerRect = scrollerRef.current?.getBoundingClientRect()
-      const spaceBelow =
-        (containerRect?.bottom ?? window.innerHeight) - btnRect.bottom
-      return { key, up: spaceBelow < 140 }
-    })
+    actionTriggerRef.current = buttonEl
+    setOpenMenu((prev) => (prev?.key === key ? null : { key }))
   }
 
   const collator = useMemo(() => new Intl.Collator('zh-CN'), [])
@@ -239,12 +259,14 @@ export function CategoryTreeSection({
             </button>
             {sortMenuOpen && (
               <div
+                ref={sortMenuRef}
+                popover="manual"
                 className={
                   'cat-sort-menu' +
                   (sortPlacement.direction === 'up' ? ' up' : '') +
                   (sortPlacement.align === 'left' ? ' left' : '')
                 }
-                style={{ maxHeight: sortPlacement.maxHeight }}
+                style={sortPlacement.style}
                 role="menu"
               >
                 {(['custom', 'name', 'count'] as const).map((mode) => (
@@ -498,9 +520,14 @@ export function CategoryTreeSection({
                     </button>
                     {catMenuOpen && (
                       <div
+                        ref={actionMenuRef}
+                        popover="manual"
                         className={
-                          'cat-action-menu' + (openMenu.up ? ' up' : '')
+                          'cat-action-menu' +
+                          (actionPlacement.direction === 'up' ? ' up' : '') +
+                          (actionPlacement.align === 'left' ? ' left' : '')
                         }
+                        style={actionPlacement.style}
                         role="menu"
                       >
                         <button
@@ -754,9 +781,14 @@ export function CategoryTreeSection({
                             </button>
                             {subMenuOpen && (
                               <div
+                                ref={actionMenuRef}
+                                popover="manual"
                                 className={
-                                  'cat-action-menu' + (openMenu.up ? ' up' : '')
+                                  'cat-action-menu' +
+                                  (actionPlacement.direction === 'up' ? ' up' : '') +
+                                  (actionPlacement.align === 'left' ? ' left' : '')
                                 }
+                                style={actionPlacement.style}
                                 role="menu"
                               >
                                 <button

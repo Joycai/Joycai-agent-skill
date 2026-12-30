@@ -335,7 +335,7 @@ article:hover .tick,
   background: var(--bg-media);
   border: 1px solid var(--border-subtle);
   padding: 14px;
-  height: clamp(280px, 48vh, 600px);
+  height: clamp(200px, 46dvh, 600px);
 }
 .frame .art {
   object-fit: contain;
@@ -348,7 +348,7 @@ article:hover .tick,
   height: auto;
   flex: 1;
   aspect-ratio: 1;
-  max-width: min(calc(100% - 76px), clamp(248px, 48vh - 28px, 572px));
+  max-width: min(calc(100% - 76px), clamp(180px, 46dvh - 28px, 572px));
 }
 .frame .icon {
   width: 34px;

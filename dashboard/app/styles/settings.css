@@ -12,7 +12,8 @@ dialog.llm-settings .llm-head {
   flex: none;
 }
 dialog.llm-settings .sheet-body {
-  flex: 1;
+  padding: 18px 20px 22px;
+  flex: 1 1 auto;
   min-height: 0;
   max-height: none;
   overflow-y: auto;
@@ -170,11 +171,8 @@ dialog.llm-settings .llm-status-bar {
 .llm-settings fieldset {
   margin: 0;
   border: none;
-  padding: 18px 20px 22px;
+  padding: 0;
   min-width: 0;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
 }
 .llm-settings form {
   margin: 0;
@@ -468,7 +466,7 @@ dialog.llm-settings .llm-status-bar {
   .theme-cards {
     grid-template-columns: 1fr;
   }
-  .llm-settings fieldset {
+  dialog.llm-settings .sheet-body {
     padding: 14px;
   }
   .llm-model {

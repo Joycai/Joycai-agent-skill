@@ -34,10 +34,20 @@ export function useSafeDialogDismiss(
         outsidePointerId = null
         return
       }
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest('[popover]')) {
+        outsidePointerId = null
+        return
+      }
       outsidePointerId =
         dialog.open && isPointerOutside(e, dialog) ? e.pointerId : null
     }
     const onUp = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest('[popover]')) {
+        outsidePointerId = null
+        return
+      }
       if (
         outsidePointerId === e.pointerId &&
         dialog.open &&

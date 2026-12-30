@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { useMenuPlacement } from '../ui/useMenuPlacement'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useFloatingMenu } from '../ui/useMenuPlacement'
 import {
   Check,
   ChevronDown,
@@ -40,11 +40,14 @@ export function ModelMenu({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const listId = useId()
-  const placement = useMenuPlacement(open, triggerRef, {
+  const handleOutOfView = useCallback(() => setOpen(false), [])
+  const placement = useFloatingMenu(open, triggerRef, menuRef, {
     preferredDirection: 'up',
     preferredAlign: 'left',
     preferredMaxHeight: 320,
     estimatedWidth: 286,
+    gap: 8,
+    onOutOfView: handleOutOfView,
   })
   useEffect(() => {
     if (disabled) setOpen(false)
@@ -52,10 +55,14 @@ export function ModelMenu({
   useEffect(() => {
     if (!open) return
     function onPointer(e: PointerEvent) {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node | null
+      if (!wrap.current?.contains(target) && !menuRef.current?.contains(target))
+        setOpen(false)
     }
     function onFocusIn(e: FocusEvent) {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node | null
+      if (!wrap.current?.contains(target) && !menuRef.current?.contains(target))
+        setOpen(false)
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
@@ -126,12 +133,13 @@ export function ModelMenu({
       {open && (
         <div
           ref={menuRef}
+          popover="manual"
           className={
             'model-menu' +
             (placement.direction === 'down' ? ' down' : '') +
             (placement.align === 'right' ? ' right' : '')
           }
-          style={{ maxHeight: placement.maxHeight }}
+          style={placement.style}
         >
           <div id={listId} role="listbox" aria-label="选择助手模型">
           <div className="model-group">

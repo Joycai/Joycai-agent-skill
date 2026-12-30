@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
-import { useMenuPlacement } from './useMenuPlacement'
+import { useFloatingMenu } from './useMenuPlacement'
 
 export type SelectOption = {
   value: string
@@ -66,11 +66,15 @@ export function SelectMenu({
     [options],
   )
   const current = flatOptions.find((o) => o.value === value)
-  const menuPlacement = useMenuPlacement(open, triggerRef, {
+  const handleOutOfView = useCallback(() => setOpen(false), [])
+  const menuPlacement = useFloatingMenu(open, triggerRef, menuRef, {
     preferredDirection: placement,
     preferredAlign: align,
     preferredMaxHeight: 280,
-    estimatedWidth: 260,
+    estimatedWidth: 220,
+    gap: 5,
+    matchTriggerWidth: true,
+    onOutOfView: handleOutOfView,
   })
 
   useEffect(() => {
@@ -93,10 +97,22 @@ export function SelectMenu({
   useEffect(() => {
     if (!open) return
     function onPointer(e: PointerEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node | null
+      if (
+        !wrapRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
+        setOpen(false)
+      }
     }
     function onFocusIn(e: FocusEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node | null
+      if (
+        !wrapRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
+        setOpen(false)
+      }
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
@@ -202,12 +218,13 @@ export function SelectMenu({
       {open && (
         <div
           ref={menuRef}
+          popover="manual"
           className={
             'ui-select-menu' +
             (menuPlacement.align === 'left' ? ' left' : '') +
             (menuPlacement.direction === 'up' ? ' up' : '')
           }
-          style={{ maxHeight: menuPlacement.maxHeight }}
+          style={menuPlacement.style}
         >
           <div id={listId} role="listbox" aria-label={ariaLabel}>
             {options.map((entry, gi) => {
