@@ -590,6 +590,7 @@
   border-bottom: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--accent-tint) 65%, var(--bg-surface));
   flex: none;
+  transition: background-color 200ms var(--ease-out);
 }
 
 .docs-index-bar.is-stale {
@@ -602,6 +603,10 @@
 
 .docs-index-bar.is-review {
   background: color-mix(in srgb, var(--ok-tint) 62%, var(--bg-surface));
+}
+
+.docs-index-bar .docs-index-info svg {
+  transition: color 180ms var(--ease-out);
 }
 
 .docs-index-info {
@@ -719,6 +724,15 @@
   flex-direction: column;
   gap: 8px;
   flex: none;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 220ms var(--spring);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
 }
 
 .doc-ai-proposal-head {

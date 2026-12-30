@@ -1,0 +1,50 @@
+appId: com.framebase.desktop
+productName: Framebase
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - src/**/*
+  - package.json
+
+extraResources:
+  - from: runtime
+    to: runtime
+    filter:
+      - "**/*"
+
+mac:
+  category: public.app-category.graphics-design
+  icon: build/icon.icns
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: dir
+      arch:
+        - arm64
+  # Local ad-hoc unsigned build. For public distribution, remove `identity: null`,
+  # configure Developer ID Application signing + hardenedRuntime + notarization.
+  identity: null
+
+dmg:
+  title: Framebase
+  contents:
+    - x: 140
+      y: 190
+    - x: 400
+      y: 190
+      type: link
+      path: /Applications
+
+win:
+  icon: build/icon.ico
+  target:
+    - nsis
+
+linux:
+  icon: build/icon.png
+  target:
+    - AppImage

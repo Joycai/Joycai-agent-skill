@@ -2,17 +2,17 @@
 
 .app {
   display: grid;
-  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-columns: var(--rail) minmax(0, 1fr) 0px;
   grid-template-rows: minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
-  transition: grid-template-columns 300ms var(--spring);
+  transition: grid-template-columns 280ms var(--ease-drawer);
 }
 .app.with-chat {
   grid-template-columns: var(--rail) minmax(0, 1fr) var(--chat);
 }
 .app.rail-collapsed {
-  grid-template-columns: 0px minmax(0, 1fr);
+  grid-template-columns: 0px minmax(0, 1fr) 0px;
 }
 .app.rail-collapsed.with-chat {
   grid-template-columns: 0px minmax(0, 1fr) var(--chat);
@@ -69,6 +69,26 @@ main {
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   border-bottom: 1px solid var(--border-subtle);
   box-shadow: inset 0 1px 0 var(--mat-spec);
+}
+:root[data-desktop='darwin'] .toolbar {
+  -webkit-app-region: drag;
+}
+:root[data-desktop='darwin']
+  .toolbar
+  :is(
+    button,
+    input,
+    select,
+    a,
+    [role='button'],
+    [role='radiogroup'],
+    [role='menu'],
+    .sync
+  ) {
+  -webkit-app-region: no-drag;
+}
+:root[data-desktop='darwin'] .app.rail-collapsed .toolbar {
+  padding-left: 82px;
 }
 .toolbar-title {
   display: flex;
@@ -127,6 +147,18 @@ main {
   border: 1px solid var(--border-subtle);
   background: var(--bg-input);
   color: var(--ink-1);
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 200ms var(--ease-out),
+    background-color 200ms var(--ease-out),
+    border-color 200ms var(--ease-out),
+    color 200ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.95);
+  }
 }
 
 .task-pill.is-running {
@@ -141,9 +173,14 @@ main {
   color: var(--ok);
 }
 
-.task-pill.is-open,
-.task-pill:hover {
+.task-pill.is-open {
   filter: brightness(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .task-pill:hover {
+    filter: brightness(0.96);
+  }
 }
 
 .task-pill-count {

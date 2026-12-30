@@ -12,7 +12,11 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1 -p 3210",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "desktop:icons": "pnpm --dir desktop icons",
+    "desktop:dev": "pnpm --dir desktop dev",
+    "desktop:pack": "pnpm --dir desktop pack:mac",
+    "desktop:dist": "pnpm --dir desktop dist:mac"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

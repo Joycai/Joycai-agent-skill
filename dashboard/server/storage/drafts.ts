@@ -11,13 +11,10 @@ function hasDraftColumn(db: DatabaseSync, column: string): boolean {
 }
 
 export function connectDrafts(dir?: string): DatabaseSync {
+  const baseDir = process.env.FRAMEBASE_DATA_DIR || join(process.cwd(), '.local')
   const targetDir =
     dir ||
-    join(
-      process.cwd(),
-      '.local',
-      process.env.FRAMEBASE_TEST === '1' ? 'test' : '',
-    )
+    (process.env.FRAMEBASE_TEST === '1' ? join(baseDir, 'test') : baseDir)
   mkdirSync(targetDir, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(join(targetDir, 'prototype.sqlite'))
   db.exec(`PRAGMA journal_mode=WAL;

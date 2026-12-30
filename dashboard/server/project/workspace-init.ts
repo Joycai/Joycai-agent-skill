@@ -12,7 +12,13 @@ import {
 } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import { cli, metrics, run, skill } from '../bridge/python-cli.ts'
+import {
+  cli,
+  getSkillPath,
+  metrics,
+  resolvePluginsDir,
+  run,
+} from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
 import type { CatalogQuery } from '../../shared/catalog.ts'
 import type {
@@ -43,10 +49,14 @@ const MAX_MARKDOWN_EXCERPT_BYTES = 8 * 1024
 const MAX_TOTAL_MARKDOWN_BYTES = 48 * 1024
 const MAX_STUDIO_RAW_BYTES = 24 * 1024
 
-export const workspaceAssetsDir = resolve(
-  process.cwd(),
-  '../plugins/reference-image-studio/skills/reference-image-workspace/assets',
-)
+export function getWorkspaceAssetsDir(): string {
+  return join(
+    resolvePluginsDir(),
+    'reference-image-studio/skills/reference-image-workspace/assets',
+  )
+}
+
+export const workspaceAssetsDir = getWorkspaceAssetsDir()
 
 export class WorkspaceInitValidationError extends Error {
   constructor(message: string) {
@@ -466,7 +476,7 @@ export async function collectWorkspaceSurveyForAi(
         '-B',
         '-X',
         'utf8',
-        skill,
+        getSkillPath(),
         'repair',
         root,
         '--json',
@@ -555,7 +565,7 @@ async function runPythonProjectValidation(
 
   const output = await run(
     process.env.FRAMEBASE_PYTHON || 'python3',
-    ['-I', '-B', '-X', 'utf8', '-c', loader, skill, root],
+    ['-I', '-B', '-X', 'utf8', '-c', loader, getSkillPath(), root],
     JSON.stringify({ project }),
   )
   const parsed = JSON.parse(output)
@@ -1097,14 +1107,15 @@ export async function applyWorkspaceInitPlan(
     }
 
     // Read skill template assets (best-effort safe fallback if missing)
+    const assetsDir = getWorkspaceAssetsDir()
     const [templateAgents, templateIndex] = await Promise.all([
-      readFile(join(workspaceAssetsDir, 'AGENTS.md')).catch(() =>
+      readFile(join(assetsDir, 'AGENTS.md')).catch(() =>
         Buffer.from(
           '# 参考工作区规则\n\n- 原图与参考文档保持原位，不随意覆盖。\n- 通过 Framebase 或 reference-image-dashboard 维护 `.studio/project.json` 与 `.studio/meta.json`。\n',
           'utf8',
         ),
       ),
-      readFile(join(workspaceAssetsDir, 'INDEX.md')).catch(() =>
+      readFile(join(assetsDir, 'INDEX.md')).catch(() =>
         Buffer.from('# 参考索引\n\n- 待补充参考条目与分类映射。\n', 'utf8'),
       ),
     ])
@@ -1164,7 +1175,7 @@ export async function applyWorkspaceInitPlan(
       '-B',
       '-X',
       'utf8',
-      skill,
+      getSkillPath(),
       'build',
       root,
       '--json',
@@ -1258,7 +1269,7 @@ export async function applyWorkspaceInitPlan(
             '-B',
             '-X',
             'utf8',
-            skill,
+            getSkillPath(),
             'build',
             root,
             '--json',

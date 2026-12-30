@@ -110,10 +110,20 @@ export type Snapshot = {
   incremental?: boolean
 }
 
-export const skill = resolve(
-  process.cwd(),
-  '../plugins/reference-image-studio/skills/reference-image-dashboard/scripts/dashboard.py',
-)
+export function resolvePluginsDir(): string {
+  return process.env.FRAMEBASE_PLUGINS_DIR
+    ? resolve(process.env.FRAMEBASE_PLUGINS_DIR)
+    : resolve(process.cwd(), '../plugins')
+}
+
+export function getSkillPath(): string {
+  return join(
+    resolvePluginsDir(),
+    'reference-image-studio/skills/reference-image-dashboard/scripts/dashboard.py',
+  )
+}
+
+export const skill = getSkillPath()
 
 export function run(
   program: string,
@@ -159,7 +169,57 @@ export function run(
   })
 }
 
+async function chooseDirectoryViaDesktop(
+  pickerUrl: string,
+  pickerToken: string,
+): Promise<string> {
+  let parsed: URL
+  try {
+    parsed = new URL(pickerUrl)
+  } catch {
+    throw new SyncError('桌面目录选择器地址无效。', 503)
+  }
+  if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' || !parsed.port) {
+    throw new SyncError('桌面目录选择器仅允许本机回环地址。', 503)
+  }
+  let res: Response
+  try {
+    res = await fetch(parsed.href, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${pickerToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ prompt: '选择 Reference Image Studio 项目根目录' }),
+      signal: AbortSignal.timeout(300_000),
+    })
+  } catch {
+    throw new SyncError('无法打开桌面目录选择器。', 503)
+  }
+  if (!res.ok) {
+    throw new SyncError('无法打开桌面目录选择器。', 503)
+  }
+  let data: { canceled?: boolean; path?: string }
+  try {
+    data = (await res.json()) as { canceled?: boolean; path?: string }
+  } catch {
+    throw new SyncError('桌面目录选择器返回格式无效。', 503)
+  }
+  if (data.canceled || typeof data.path !== 'string' || !data.path) {
+    throw new SyncError('未选择项目目录。', 400)
+  }
+  if (!isAbsolute(data.path)) {
+    throw new SyncError('未选择项目目录。', 400)
+  }
+  return data.path
+}
+
 export async function chooseDirectory() {
+  const pickerUrl = process.env.FRAMEBASE_PICKER_URL
+  const pickerToken = process.env.FRAMEBASE_PICKER_TOKEN
+  if (pickerUrl && pickerToken) {
+    return chooseDirectoryViaDesktop(pickerUrl, pickerToken)
+  }
   try {
     const result =
       process.platform === 'darwin'
@@ -224,7 +284,7 @@ export async function cli(
       '-B',
       '-X',
       'utf8',
-      skill,
+      getSkillPath(),
       action,
       root,
       '--json',
@@ -304,7 +364,7 @@ export async function runDeleteCli(
   await verify(root)
   await run(
     process.env.FRAMEBASE_PYTHON || 'python3',
-    ['-I', '-B', '-X', 'utf8', skill, 'delete', root, '--json', '--stdin-json'],
+    ['-I', '-B', '-X', 'utf8', getSkillPath(), 'delete', root, '--json', '--stdin-json'],
     JSON.stringify({
       paths,
       reason,

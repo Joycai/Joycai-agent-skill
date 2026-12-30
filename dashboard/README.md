@@ -15,6 +15,17 @@ pnpm dev
 
 打开 [http://127.0.0.1:3210](http://127.0.0.1:3210)。生产模式运行 `pnpm build` 和 `pnpm start`。两个模式共用端口，运行一个即可。Node 的内置 SQLite 可能提示实验特性。服务只监听回环地址，限可信本机使用。
 
+### 桌面应用（Electron · macOS）
+
+脱离 `pnpm dev` 双击打开使用：
+
+```sh
+pnpm --dir desktop install
+pnpm desktop:dist
+```
+
+产物位于 `dashboard/desktop/dist/`（`Framebase.app` 与 `.dmg`）。桌面版使用内置 Next.js standalone 服务、原生目录选择器与打包的 Skill 脚本，并将数据独立保存在 `~/Library/Application Support/Framebase/data`。重新生成全套图标可运行 `pnpm desktop:icons`。
+
 ## 连接与同步
 
 1. 点击“打开项目 → 连接本机项目”，选择包含 `.studio/project.json` 的项目根目录。选择器使用 macOS 系统对话框、Windows PowerShell 或 Linux zenity。也可以在本目录运行 `pnpm connect "/项目根目录"`，再刷新应用。命令校验项目并在本机建立索引，不写入项目目录。

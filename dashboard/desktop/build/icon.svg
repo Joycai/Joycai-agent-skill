@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- Soft macOS dock drop shadow -->
+    <filter id="dockShadow" x="-15%" y="-10%" width="130%" height="135%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#05050a" flood-opacity="0.46"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#05050a" flood-opacity="0.28"/>
+    </filter>
+
+    <!-- Soft drop shadow beneath stacked planes -->
+    <filter id="stackShadow" x="-25%" y="-20%" width="150%" height="160%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="28" stdDeviation="28" flood-color="#09071a" flood-opacity="0.65"/>
+    </filter>
+
+    <!-- Subtle shadow for individual upper layers -->
+    <filter id="layerShadow" x="-20%" y="-20%" width="140%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#140c3d" flood-opacity="0.48"/>
+    </filter>
+
+    <!-- Base obsidian-slate background gradient -->
+    <linearGradient id="bgBase" x1="120" y1="90" x2="900" y2="930" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#242333"/>
+      <stop offset="48%" stop-color="#171620"/>
+      <stop offset="100%" stop-color="#0f0e15"/>
+    </linearGradient>
+
+    <!-- Ambient indigo-violet glow from lower center -->
+    <radialGradient id="ambientGlow" cx="512" cy="690" r="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7c63ff" stop-opacity="0.38"/>
+      <stop offset="50%" stop-color="#5b46e8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#171620" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Soft floor glow blur -->
+    <filter id="floorGlow" x="-40%" y="-60%" width="180%" height="220%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="32"/>
+    </filter>
+
+    <!-- Secondary cool top specular glow -->
+    <radialGradient id="topGlow" cx="512" cy="140" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#8f7eff" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#8f7eff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle outer rim highlight -->
+    <linearGradient id="rimStroke" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24"/>
+      <stop offset="22%" stop-color="#c4b5fd" stop-opacity="0.12"/>
+      <stop offset="70%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.25"/>
+    </linearGradient>
+
+    <!-- Isometric layer gradients -->
+    <linearGradient id="planeBottom" x1="250" y1="560" x2="774" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#614ce8"/>
+      <stop offset="55%" stop-color="#4e38d6"/>
+      <stop offset="100%" stop-color="#3c29b3"/>
+    </linearGradient>
+
+    <linearGradient id="planeBottomEdge" x1="250" y1="670" x2="774" y2="790" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#422fc2"/>
+      <stop offset="100%" stop-color="#2c1d8c"/>
+    </linearGradient>
+
+    <linearGradient id="planeMid" x1="250" y1="430" x2="774" y2="660" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#927dff"/>
+      <stop offset="50%" stop-color="#7559f0"/>
+      <stop offset="100%" stop-color="#5d44e2"/>
+    </linearGradient>
+
+    <linearGradient id="planeMidEdge" x1="250" y1="520" x2="774" y2="640" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5b43d6"/>
+      <stop offset="100%" stop-color="#422db5"/>
+    </linearGradient>
+
+    <linearGradient id="planeTop" x1="270" y1="260" x2="754" y2="510" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#dfd7ff"/>
+      <stop offset="32%" stop-color="#bcb0ff"/>
+      <stop offset="72%" stop-color="#9682fc"/>
+      <stop offset="100%" stop-color="#7e66f5"/>
+    </linearGradient>
+
+    <linearGradient id="planeTopEdge" x1="250" y1="395" x2="774" y2="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7a60f2"/>
+      <stop offset="100%" stop-color="#5c44d8"/>
+    </linearGradient>
+
+    <linearGradient id="topStroke" x1="512" y1="242" x2="512" y2="528" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="48%" stop-color="#e5deff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#8b72ff" stop-opacity="0.1"/>
+    </linearGradient>
+
+    <!-- Inner glass frame sheen -->
+    <linearGradient id="innerFrame" x1="370" y1="310" x2="650" y2="465" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.18"/>
+    </linearGradient>
+
+    <clipPath id="tileClip">
+      <rect x="100" y="100" width="824" height="824" rx="186" ry="186"/>
+    </clipPath>
+  </defs>
+
+  <!-- Squircle Icon Tile with macOS optical margin -->
+  <g filter="url(#dockShadow)">
+    <g clip-path="url(#tileClip)">
+      <rect x="100" y="100" width="824" height="824" fill="url(#bgBase)"/>
+      <rect x="100" y="100" width="824" height="824" fill="url(#ambientGlow)"/>
+      <rect x="100" y="100" width="824" height="824" fill="url(#topGlow)"/>
+      <!-- Soft floor ambient pool -->
+      <ellipse cx="512" cy="770" rx="250" ry="70" fill="#7b61f2" fill-opacity="0.32" filter="url(#floorGlow)"/>
+    </g>
+    <!-- Crisp inner specular rim -->
+    <rect x="101" y="101" width="822" height="822" rx="185" ry="185" fill="none" stroke="url(#rimStroke)" stroke-width="2.5"/>
+  </g>
+
+  <!-- Sculpted 3-layer isometric Framebase emblem -->
+  <g filter="url(#stackShadow)">
+    <!-- Layer 3: Bottom Indigo Frame -->
+    <g>
+      <!-- Left/Right beveled thickness -->
+      <path d="M 244 624 L 512 758 L 512 790 L 244 656 Z" fill="url(#planeBottomEdge)"/>
+      <path d="M 780 624 L 512 758 L 512 790 L 780 656 Z" fill="#2c1d88"/>
+      <!-- Top face -->
+      <path d="M 512 490 L 780 624 L 512 758 L 244 624 Z" fill="url(#planeBottom)"/>
+      <path d="M 512 490 L 780 624 L 512 758 L 244 624 Z" fill="none" stroke="#9e8cff" stroke-opacity="0.22" stroke-width="2"/>
+    </g>
+
+    <!-- Layer 2: Middle Violet Frame -->
+    <g filter="url(#layerShadow)">
+      <!-- Beveled thickness -->
+      <path d="M 244 504 L 512 638 L 512 670 L 244 536 Z" fill="url(#planeMidEdge)"/>
+      <path d="M 780 504 L 512 638 L 512 670 L 780 536 Z" fill="#3a27a8"/>
+      <!-- Top face -->
+      <path d="M 512 370 L 780 504 L 512 638 L 244 504 Z" fill="url(#planeMid)"/>
+      <path d="M 512 370 L 780 504 L 512 638 L 244 504 Z" fill="none" stroke="#d9d0ff" stroke-opacity="0.34" stroke-width="2"/>
+    </g>
+
+    <!-- Layer 1: Top Translucent Lavender Glass Frame with minimalist viewfinder accent -->
+    <g filter="url(#layerShadow)">
+      <!-- Beveled thickness -->
+      <path d="M 244 384 L 512 518 L 512 548 L 244 414 Z" fill="url(#planeTopEdge)"/>
+      <path d="M 780 384 L 512 518 L 512 548 L 780 414 Z" fill="#5139c7"/>
+      <!-- Top face -->
+      <path d="M 512 250 L 780 384 L 512 518 L 244 384 Z" fill="url(#planeTop)"/>
+      <!-- Crisp top glass rim -->
+      <path d="M 512 250 L 780 384 L 512 518 L 244 384 Z" fill="none" stroke="url(#topStroke)" stroke-width="3"/>
+
+      <!-- Minimal inner photographic aperture / frame diamond -->
+      <path d="M 512 310 L 660 384 L 512 458 L 364 384 Z"
+            fill="#ffffff" fill-opacity="0.14"
+            stroke="url(#innerFrame)" stroke-width="4" stroke-linejoin="round"/>
+      <!-- Tiny luminous keystone accent dot (studio reference focus) -->
+      <ellipse cx="512" cy="384" rx="26" ry="15" fill="#ffffff" fill-opacity="0.94"/>
+      <ellipse cx="512" cy="384" rx="12" ry="7" fill="#6852ed"/>
+    </g>
+  </g>
+</svg>

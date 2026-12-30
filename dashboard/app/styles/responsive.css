@@ -10,9 +10,11 @@
   }
 }
 @media (width < 1150px) {
+  .app,
   .app.with-chat {
     grid-template-columns: var(--rail) minmax(0, 1fr);
   }
+  .app.rail-collapsed,
   .app.rail-collapsed.with-chat {
     grid-template-columns: 0px minmax(0, 1fr);
   }
@@ -119,6 +121,9 @@
   .toolbar {
     padding: 0 10px;
     gap: 5px;
+  }
+  :root[data-desktop='darwin'] .toolbar {
+    padding-left: 82px;
   }
   .toolbar-title h1 {
     font-size: 0.875rem;

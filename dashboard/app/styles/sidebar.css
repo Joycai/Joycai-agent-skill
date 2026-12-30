@@ -16,6 +16,9 @@
   padding: 12px 10px 14px;
   overflow-y: auto;
 }
+:root[data-desktop='darwin'] .rail-inner {
+  padding-top: 46px;
+}
 .brand {
   font-size: 0.9375rem;
   font-weight: 660;
@@ -23,6 +26,9 @@
   padding: 4px 8px 12px;
   gap: 8px;
   color: var(--ink-1);
+}
+:root[data-desktop='darwin'] .brand {
+  -webkit-app-region: drag;
 }
 .project-pill {
   width: 100%;
