@@ -523,11 +523,19 @@ export function startAssistantTask(
 export function startImagePlanTask(
   db: DatabaseSync,
   key: Proposal,
-  local: LocalRoute,
+  local?: LocalRoute,
+  remoteImageModelId?: string,
 ): AiTaskRecord {
   pruneTasks()
   validateRunKey(key)
-  const validLocal = validateLocalRoute(local, { requireMode: false })
+  const validLocal = remoteImageModelId
+    ? undefined
+    : local
+      ? validateLocalRoute(local, { requireMode: false })
+      : undefined
+  if (!remoteImageModelId && !validLocal) {
+    throw new SyncError('请选择本机 CLI 引擎或远程生图模型。', 400)
+  }
   ensureAgentSchema(db)
   const pendingRow = db
     .prepare(
@@ -564,15 +572,16 @@ export function startImagePlanTask(
   const now = Date.now()
   const taskId = randomUUID()
   const stop = new AbortController()
-  const detail =
-    engines[validLocal.engine] +
-    (validLocal.model ? ' · ' + validLocal.model : '')
+  const detail = remoteImageModelId
+    ? '远程生图模型'
+    : engines[validLocal!.engine] +
+      (validLocal!.model ? ' · ' + validLocal!.model : '')
   const entry: ServerAiTaskEntry = {
     taskId,
     projectId: key.id,
     projectTitle: lookupProjectTitle(db, key.id),
     kind: 'image_plan',
-    title: validLocal.mode === 'edit' ? '执行改图方案' : '执行生图方案',
+    title: pendingData.imagePlan.mode === 'edit' ? '执行改图方案' : '执行生图方案',
     subtitle: detail,
     status: 'running',
     progress: { stage: '正在按方案生成图片…', detail },
@@ -588,7 +597,13 @@ export function startImagePlanTask(
     let taskDb: ReturnType<typeof connect> | undefined
     try {
       taskDb = connect()
-      const res = await executePlan(taskDb, key, validLocal, stop.signal)
+      const res = await executePlan(
+        taskDb,
+        key,
+        validLocal,
+        stop.signal,
+        remoteImageModelId,
+      )
       if (stop.signal.aborted || entry.status !== 'running') return
       const doneAt = Date.now()
       for (const other of map.values()) {

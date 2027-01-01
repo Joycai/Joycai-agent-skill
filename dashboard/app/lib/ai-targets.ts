@@ -38,7 +38,7 @@ export function buildAiIndexTargets(
   if (providers) {
     const providerMap = new Map(providers.providers.map((p) => [p.id, p]))
     for (const m of providers.models) {
-      if (!m.verifiedAt) continue
+      if (!m.verifiedAt || m.category === 'image') continue
       const p = providerMap.get(m.providerId)
       if (!p) continue
       targets.push({

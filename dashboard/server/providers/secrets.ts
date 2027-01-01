@@ -1,8 +1,12 @@
 import childProcess from 'node:child_process'
 import type { Provider } from '../../shared/providers.ts'
 import {
+  IMAGE_PROTOCOLS,
+  LLM_PROTOCOLS,
+  MODEL_CATEGORIES,
   PROTOCOLS,
   resolveProtocolEndpoint,
+  type ModelCategory,
   type Protocol,
 } from '../../shared/model-presets.ts'
 import { SyncError } from '../core/errors.ts'
@@ -27,12 +31,31 @@ export function deriveBaseUrl(row: { baseUrl: string | null; endpoint: string })
   }
 }
 
-export function normalizeProtocol(value: unknown): Protocol {
-  if (value === undefined || value === null || value === '')
-    return 'chat-completions'
-  if ((PROTOCOLS as readonly string[]).includes(String(value)))
-    return value as Protocol
-  throw new SyncError('不支持的协议类型。')
+export function normalizeCategory(value: unknown): ModelCategory {
+  if (value === undefined || value === null || value === '') return 'llm'
+  if ((MODEL_CATEGORIES as readonly string[]).includes(String(value)))
+    return value as ModelCategory
+  throw new SyncError('不支持的模型分类。')
+}
+
+export function normalizeProtocol(
+  value: unknown,
+  category?: ModelCategory,
+): Protocol {
+  const defaultProto: Protocol =
+    category === 'image' ? 'openai-images' : 'chat-completions'
+  if (value === undefined || value === null || value === '') return defaultProto
+  const proto = String(value)
+  if (!(PROTOCOLS as readonly string[]).includes(proto))
+    throw new SyncError('不支持的协议类型。')
+  if (category === 'llm' && !(LLM_PROTOCOLS as readonly string[]).includes(proto))
+    throw new SyncError('LLM 对话模型只能使用 LLM 协议。')
+  if (
+    category === 'image' &&
+    !(IMAGE_PROTOCOLS as readonly string[]).includes(proto)
+  )
+    throw new SyncError('生图模型只能使用生图协议。')
+  return proto as Protocol
 }
 
 export function normalizePath(value: unknown, label: string): string | null {
@@ -120,6 +143,14 @@ export function normalizeProviderRoute(req: Record<string, unknown>) {
     'Responses 路径',
   )
   const geminiPath: string | null = normalizePath(req.geminiPath, 'Gemini 路径')
+  const messagesPath: string | null = normalizePath(
+    req.messagesPath,
+    'Claude Messages 路径',
+  )
+  const imagesPath: string | null = normalizePath(
+    req.imagesPath,
+    'OpenAI Images 路径',
+  )
 
   if (hasBaseUrl) {
     const raw = requireField(req.baseUrl, '渠道域名', 2048)
@@ -145,10 +176,21 @@ export function normalizeProviderRoute(req: Record<string, unknown>) {
       chatPath: chatPath ?? undefined,
       responsesPath: responsesPath ?? undefined,
       geminiPath: geminiPath ?? undefined,
+      messagesPath: messagesPath ?? undefined,
+      imagesPath: imagesPath ?? undefined,
     },
     'chat-completions',
   )
-  return { baseUrl, chatPath, responsesPath, geminiPath, endpoint, auth } as const
+  return {
+    baseUrl,
+    chatPath,
+    responsesPath,
+    geminiPath,
+    messagesPath,
+    imagesPath,
+    endpoint,
+    auth,
+  } as const
 }
 
 export function address(endpoint: unknown, auth: unknown) {

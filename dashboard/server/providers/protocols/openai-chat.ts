@@ -6,6 +6,7 @@ import {
   fragment,
   object,
   parse,
+  readJsonBodyStream,
   type Call,
   type ChatMessage,
   type ChatRoute,
@@ -148,23 +149,106 @@ export async function readChatCompletionsTurn(
   return { message, text, calls, usage }
 }
 
+export async function readChatCompletionsJsonTurn(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onText: (delta: string) => void,
+): Promise<Reply> {
+  const frame = await readJsonBodyStream(body, signal)
+  signal.throwIfAborted()
+  const code = (frame.base_resp as ChatMessage | undefined)?.status_code
+  check(
+    frame.error == null &&
+      frame.type !== 'error' &&
+      (code == null || code === 0 || code === '0'),
+    '供应商返回业务错误，请检查模型、凭据与额度。',
+  )
+  const usage: Reply['usage'] = {}
+  if (frame.usage) collectUsage(usage, object(frame.usage))
+  check(
+    Array.isArray(frame.choices) && frame.choices.length === 1,
+    '模型返回的 JSON 响应格式不正确。',
+  )
+  const choice = object(frame.choices[0])
+  check(choice.error == null, '供应商返回业务错误，请检查模型、凭据与额度。')
+  const finish = choice.finish_reason
+  if (finish === 'length' || finish === 'model_context_window_exceeded')
+    throw new ChatError('模型输出被截断，请提高输出上限或缩小范围。')
+  check(
+    finish == null || finish === 'stop' || finish === 'tool_calls',
+    '模型响应被拦截或异常终止。',
+  )
+  const rawMsg = object(choice.message ?? {})
+  check(
+    rawMsg.function_call == null &&
+      rawMsg.refusal == null &&
+      rawMsg.error == null,
+    '模型拒绝了请求或返回了不支持的工具格式。',
+  )
+  const text = Array.isArray(rawMsg.content)
+    ? rawMsg.content.map((part) => fragment(object(part).text)).join('')
+    : fragment(rawMsg.content)
+  if (text) onText(text)
+  const message: ChatMessage = { role: 'assistant', content: text || null }
+  for (const key of [
+    'reasoning_content',
+    'reasoning',
+    'encrypted_content',
+    'signature',
+    'reasoning_details',
+    'extra_content',
+  ]) {
+    if (rawMsg[key] != null) message[key] = rawMsg[key]
+  }
+  const calls: Call[] = []
+  if (rawMsg.tool_calls != null) {
+    check(Array.isArray(rawMsg.tool_calls))
+    const ids = new Set<string>()
+    message.tool_calls = rawMsg.tool_calls.map((item) => {
+      const obj = object(item)
+      const id = fragment(obj.id)
+      const fn = object(obj.function ?? {})
+      const name = fragment(fn.name)
+      const args = fragment(fn.arguments)
+      check(
+        id.trim() && !ids.has(id) && name.trim(),
+        '模型返回了缺失或重复的工具调用。',
+      )
+      parse(args)
+      ids.add(id)
+      calls.push({ id, name, arguments: args })
+      return {
+        id,
+        type: 'function',
+        function: { name, arguments: args },
+        ...(obj.extra_content != null && { extra_content: obj.extra_content }),
+      }
+    })
+  }
+  check(calls.length || text.trim(), '模型没有返回文本或工具调用。')
+  return { message, text, calls, usage }
+}
+
 export const openaiChatAdapter: ProtocolAdapter = {
   id: 'chat-completions',
   buildRequest(route: ChatRoute, url: URL, messages: ChatMessage[], tools: ChatMessage[]) {
+    const stream = route.streaming !== false
     return {
       url,
       headers: {
         'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
+        Accept: stream ? 'text/event-stream' : 'application/json',
         ...(route.apiKey && { Authorization: 'Bearer ' + route.apiKey }),
       },
       body: {
         model: route.model,
         messages,
         ...(tools.length && { tools }),
-        stream: true,
-        stream_options: { include_usage: true },
-        temperature: route.temperature,
+        stream,
+        ...(stream && { stream_options: { include_usage: true } }),
+        ...(route.temperature !== undefined && {
+          temperature: route.temperature,
+        }),
         max_tokens: route.maxTokens,
         ...(route.reasoningEffort && {
           reasoning_effort: route.reasoningEffort,
@@ -173,4 +257,5 @@ export const openaiChatAdapter: ProtocolAdapter = {
     }
   },
   readTurn: readChatCompletionsTurn,
+  readJsonTurn: readChatCompletionsJsonTurn,
 }

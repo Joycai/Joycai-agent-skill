@@ -120,7 +120,10 @@ export async function POST(req: NextRequest) {
         task: startImagePlanTask(
           db,
           params.key as Proposal,
-          params.local as LocalRoute,
+          params.local as LocalRoute | undefined,
+          typeof params.imageModelId === 'string' && params.imageModelId
+            ? params.imageModelId
+            : undefined,
         ),
       })
     }
@@ -150,8 +153,11 @@ export async function POST(req: NextRequest) {
         await executePlan(
           db,
           params.key as Proposal,
-          params.local as LocalRoute,
+          params.local as LocalRoute | undefined,
           req.signal,
+          typeof params.imageModelId === 'string' && params.imageModelId
+            ? params.imageModelId
+            : undefined,
         ),
       )
     }

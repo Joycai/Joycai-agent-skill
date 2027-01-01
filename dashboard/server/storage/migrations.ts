@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-export const CURRENT_SCHEMA_VERSION = 3
+export const CURRENT_SCHEMA_VERSION = 5
 
 function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
   return !!db
@@ -152,31 +152,53 @@ function migrateV1(db: DatabaseSync) {
       endpoint TEXT NOT NULL, auth TEXT NOT NULL, env TEXT, keyRef TEXT,
       version TEXT NOT NULL,
       protocol TEXT NOT NULL DEFAULT 'chat-completions-stream',
-      baseUrl TEXT, chatPath TEXT, responsesPath TEXT, geminiPath TEXT
+      baseUrl TEXT, chatPath TEXT, responsesPath TEXT, geminiPath TEXT,
+      messagesPath TEXT, imagesPath TEXT
     );
     CREATE TABLE IF NOT EXISTS models (
       id TEXT PRIMARY KEY, providerId TEXT NOT NULL REFERENCES provider_routes(id) ON DELETE CASCADE,
       name TEXT NOT NULL, model TEXT NOT NULL, temperature REAL, maxTokens INTEGER NOT NULL,
       stamp TEXT NOT NULL, verifiedAt INTEGER, chosen INTEGER NOT NULL DEFAULT 0,
       visionVerifiedAt INTEGER,
+      category TEXT NOT NULL DEFAULT 'llm',
       protocol TEXT NOT NULL DEFAULT 'chat-completions',
+      streaming INTEGER NOT NULL DEFAULT 1,
       supportsVision INTEGER NOT NULL DEFAULT 0,
+      supportsImageEdit INTEGER NOT NULL DEFAULT 0,
+      defaultAspectRatio TEXT,
+      defaultImageQuality TEXT,
+      defaultImageResolution TEXT,
+      defaultImageFormat TEXT,
+      defaultImageBackground TEXT,
+      chosenImage INTEGER NOT NULL DEFAULT 0,
       contextWindow INTEGER NOT NULL DEFAULT 262144,
       reasoningEfforts TEXT NOT NULL DEFAULT '[]',
       defaultEffort TEXT
     );
     CREATE UNIQUE INDEX IF NOT EXISTS default_model ON models(chosen) WHERE chosen=1;
+    CREATE UNIQUE INDEX IF NOT EXISTS default_image_model ON models(chosenImage) WHERE chosenImage=1;
   `)
   addMissingColumns(db, 'provider_routes', [
     ['baseUrl', 'TEXT'],
     ['chatPath', 'TEXT'],
     ['responsesPath', 'TEXT'],
     ['geminiPath', 'TEXT'],
+    ['messagesPath', 'TEXT'],
+    ['imagesPath', 'TEXT'],
   ])
   addMissingColumns(db, 'models', [
     ['visionVerifiedAt', 'INTEGER'],
+    ['category', "TEXT NOT NULL DEFAULT 'llm'"],
     ['protocol', "TEXT NOT NULL DEFAULT 'chat-completions'"],
+    ['streaming', 'INTEGER NOT NULL DEFAULT 1'],
     ['supportsVision', 'INTEGER NOT NULL DEFAULT 0'],
+    ['supportsImageEdit', 'INTEGER NOT NULL DEFAULT 0'],
+    ['defaultAspectRatio', 'TEXT'],
+    ['defaultImageQuality', 'TEXT'],
+    ['defaultImageResolution', 'TEXT'],
+    ['defaultImageFormat', 'TEXT'],
+    ['defaultImageBackground', 'TEXT'],
+    ['chosenImage', 'INTEGER NOT NULL DEFAULT 0'],
     ['contextWindow', 'INTEGER NOT NULL DEFAULT 262144'],
     ['reasoningEfforts', "TEXT NOT NULL DEFAULT '[]'"],
     ['defaultEffort', 'TEXT'],
@@ -196,15 +218,29 @@ export function ensureProviderColumns(db: DatabaseSync) {
     ['chatPath', 'TEXT'],
     ['responsesPath', 'TEXT'],
     ['geminiPath', 'TEXT'],
+    ['messagesPath', 'TEXT'],
+    ['imagesPath', 'TEXT'],
   ])
   addMissingColumns(db, 'models', [
     ['visionVerifiedAt', 'INTEGER'],
+    ['category', "TEXT NOT NULL DEFAULT 'llm'"],
     ['protocol', "TEXT NOT NULL DEFAULT 'chat-completions'"],
+    ['streaming', 'INTEGER NOT NULL DEFAULT 1'],
     ['supportsVision', 'INTEGER NOT NULL DEFAULT 0'],
+    ['supportsImageEdit', 'INTEGER NOT NULL DEFAULT 0'],
+    ['defaultAspectRatio', 'TEXT'],
+    ['defaultImageQuality', 'TEXT'],
+    ['defaultImageResolution', 'TEXT'],
+    ['defaultImageFormat', 'TEXT'],
+    ['defaultImageBackground', 'TEXT'],
+    ['chosenImage', 'INTEGER NOT NULL DEFAULT 0'],
     ['contextWindow', 'INTEGER NOT NULL DEFAULT 262144'],
     ['reasoningEfforts', "TEXT NOT NULL DEFAULT '[]'"],
     ['defaultEffort', 'TEXT'],
   ])
+  db.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS default_image_model ON models(chosenImage) WHERE chosenImage=1',
+  )
 }
 
 export function ensureBatchColumns(db: DatabaseSync) {
@@ -226,12 +262,9 @@ export function runMigrations(db: DatabaseSync) {
     ensureProjectColumns(db)
     ensureBatchColumns(db)
     db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
-  } else if (version < 2) {
+  } else if (version < CURRENT_SCHEMA_VERSION) {
     ensureProjectColumns(db)
     ensureProviderColumns(db)
-    ensureBatchColumns(db)
-    db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
-  } else {
     ensureBatchColumns(db)
     db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
   }

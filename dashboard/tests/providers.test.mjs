@@ -52,6 +52,7 @@ test('Custom routes isolate evidence, default choice and upstream parameters by 
     model: model.model,
     maxTokens: model.maxTokens,
     protocol: 'chat-completions',
+    streaming: true,
     contextWindow: 262144,
   })
   markVerified(db, first.id, stamp)

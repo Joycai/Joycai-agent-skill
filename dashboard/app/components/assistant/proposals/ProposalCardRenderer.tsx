@@ -2,16 +2,19 @@ import { Fragment, type ReactNode } from 'react'
 import type {
   Artwork,
   Engine,
-  LocalEffort,
   LocalStatus,
   Proposal,
 } from '../../../../shared/agent'
 import type { Change } from '../../../../shared/library'
+import type { Model, ProviderState } from '../../../../shared/providers'
 import type { Snapshot } from '../../../sync'
 import type { LocalCliPrefs, Turn } from '../types'
 import { HoldConfirmButton } from '../../ui'
 import { ArtworkPreviewCard } from './ArtworkPreviewCard'
-import { ImagePlanCard } from './ImagePlanCard'
+import {
+  ImagePlanCard,
+  type ImagePlanExecutionTarget,
+} from './ImagePlanCard'
 import {
   DeleteProposalCard,
   ImportProposalCards,
@@ -27,6 +30,8 @@ export type ProposalCardContext = {
   snapshot: Snapshot | null
   localStatus?: LocalStatus
   defaultEngine?: Engine
+  providers?: ProviderState | null
+  availableImageModels?: Model[]
   localPrefs: LocalCliPrefs
   busy: boolean
   running: boolean
@@ -35,12 +40,7 @@ export type ProposalCardContext = {
   onPreviewReady: (runId?: string) => void
   onCancel: () => void
   onCancelPlan?: () => void
-  onExecutePlan: (
-    engine: Engine,
-    stamp: string,
-    model?: string,
-    effort?: LocalEffort,
-  ) => Promise<void>
+  onExecutePlan: (target: ImagePlanExecutionTarget) => Promise<void>
 }
 
 export type ProposalCardEntry = {
@@ -99,6 +99,8 @@ export function ProposalCardRenderer({
   snapshot,
   localStatus,
   defaultEngine,
+  providers,
+  availableImageModels,
   localPrefs,
   busy,
   running,
@@ -116,6 +118,8 @@ export function ProposalCardRenderer({
   snapshot: Snapshot | null
   localStatus?: LocalStatus
   defaultEngine?: Engine
+  providers?: ProviderState | null
+  availableImageModels?: Model[]
   localPrefs: LocalCliPrefs
   busy: boolean
   running: boolean
@@ -124,12 +128,7 @@ export function ProposalCardRenderer({
   onCancel: () => void
   onCancelPlan?: () => void
   onApprove: (effectiveChanges: Change[]) => Promise<void>
-  onExecutePlan: (
-    engine: Engine,
-    stamp: string,
-    model?: string,
-    effort?: LocalEffort,
-  ) => Promise<void>
+  onExecutePlan: (target: ImagePlanExecutionTarget) => Promise<void>
 }) {
   const delPaths = new Set((turn.deletions ?? []).map((d) => d.path))
   const effectiveChanges = delPaths.size
@@ -151,6 +150,8 @@ export function ProposalCardRenderer({
     snapshot,
     localStatus,
     defaultEngine,
+    providers,
+    availableImageModels,
     localPrefs,
     busy,
     running,
@@ -216,6 +217,8 @@ export function ProposalCardRenderer({
             snapshot={snapshot}
             localStatus={localStatus}
             defaultEngine={defaultEngine}
+            providers={providers}
+            availableImageModels={availableImageModels}
             localPrefs={localPrefs}
             disabled={busy || running}
             expired={expired}

@@ -38,7 +38,7 @@ export type Row = {
 
 export type ImageImport = {
   run: string
-  engine: 'agy' | 'codex'
+  engine: 'agy' | 'codex' | 'remote'
   mode?: 'generate' | 'edit'
   source?: string
   sources?: string[]

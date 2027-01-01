@@ -1,19 +1,30 @@
 import type { Artwork, LocalRoute } from '../../../shared/agent.ts'
+import type { ImageProtocol, ReasoningEffort } from '../../../shared/model-presets.ts'
 import type { Sample } from '../../../shared/library.ts'
 import type { DatabaseSync } from 'node:sqlite'
+
+export type RemoteImageRoute = {
+  kind: 'remote'
+  modelId: string
+  endpoint: string
+  model: string
+  protocol: ImageProtocol
+  mode: 'generate' | 'edit'
+  apiKey?: string
+  aspectRatio?: string
+  quality?: string
+  resolution?: string
+  outputFormat?: string
+  background?: string
+  reasoningEffort?: ReasoningEffort
+  modelLabel?: string
+  params?: Record<string, unknown>
+}
 
 export type ImageGenerationRoute =
   | LocalRoute
   | ({ kind: 'local' } & LocalRoute)
-  | {
-      kind: 'remote'
-      modelId: string
-      endpoint: string
-      model: string
-      mode: 'generate' | 'edit'
-      apiKey?: string
-      params?: Record<string, unknown>
-    }
+  | RemoteImageRoute
 
 export type ImageGenerationRequest = {
   db: DatabaseSync

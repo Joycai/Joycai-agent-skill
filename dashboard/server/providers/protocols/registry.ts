@@ -1,3 +1,4 @@
+import { anthropicMessagesAdapter } from './anthropic-messages.ts'
 import { geminiAdapter } from './gemini.ts'
 import { openaiChatAdapter } from './openai-chat.ts'
 import { openaiResponsesAdapter } from './openai-responses.ts'
@@ -37,6 +38,7 @@ export function listProtocols(): ProtocolAdapter[] {
 registerProtocol(openaiChatAdapter)
 registerProtocol(openaiResponsesAdapter)
 registerProtocol(geminiAdapter)
+registerProtocol(anthropicMessagesAdapter)
 
 export async function chat(
   route: ChatRoute,
@@ -68,6 +70,9 @@ export async function chat(
           response.status +
           '），请检查线路、凭据与额度。',
       )
+    }
+    if (route.streaming === false && adapter.readJsonTurn) {
+      return await adapter.readJsonTurn(response.body, signal, onText)
     }
     return await adapter.readTurn(response.body, signal, onText)
   } catch (error) {

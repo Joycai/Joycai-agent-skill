@@ -85,7 +85,8 @@ export type Artwork = {
   width: number
   height: number
   bytes: number
-  engine: Engine
+  engine: Engine | 'remote'
+  modelLabel?: string
   mode: 'generate' | 'edit'
   referenceCount?: number
   targetCategory?: string

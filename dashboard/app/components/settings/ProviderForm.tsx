@@ -24,13 +24,17 @@ export function ProviderForm({
     provider?.responsesPath ?? '',
   )
   const [geminiPath, setGeminiPath] = useState(provider?.geminiPath ?? '')
+  const [messagesPath, setMessagesPath] = useState(provider?.messagesPath ?? '')
+  const [imagesPath, setImagesPath] = useState(provider?.imagesPath ?? '')
   const normalizedBase = baseUrl.trim().replace(/\/+$/, '')
   const changed =
     !!provider &&
     (normalizedBase !== provider.baseUrl ||
       (chatPath.trim() || undefined) !== provider.chatPath ||
       (responsesPath.trim() || undefined) !== provider.responsesPath ||
-      (geminiPath.trim() || undefined) !== provider.geminiPath)
+      (geminiPath.trim() || undefined) !== provider.geminiPath ||
+      (messagesPath.trim() || undefined) !== provider.messagesPath ||
+      (imagesPath.trim() || undefined) !== provider.imagesPath)
   const originChanged = !!provider && normalizedBase !== provider.baseUrl
   const reuseKey =
     provider?.auth === 'keychain' &&
@@ -53,6 +57,8 @@ export function ProviderForm({
             ? { responsesPath: responsesPath.trim() }
             : {}),
           ...(geminiPath.trim() ? { geminiPath: geminiPath.trim() } : {}),
+          ...(messagesPath.trim() ? { messagesPath: messagesPath.trim() } : {}),
+          ...(imagesPath.trim() ? { imagesPath: imagesPath.trim() } : {}),
           name: String(data.get('name')).trim(),
           ...(auth === 'env' ? { env: String(data.get('env')).trim() } : {}),
           ...(auth === 'keychain' && key ? { apiKey: String(key) } : {}),
@@ -61,7 +67,8 @@ export function ProviderForm({
     >
       <p className="llm-info">
         <Server size={17} />
-        支持 Chat Completions · Responses · Gemini 三种流式协议
+        支持 Chat Completions · Responses · Gemini · Claude Messages 及 OpenAI /
+        Gemini 生图
       </p>
       <label>
         渠道名称
@@ -71,7 +78,7 @@ export function ProviderForm({
           defaultValue={provider?.name}
           required
           maxLength={80}
-          placeholder="例如，OpenAI / Gemini / 工作室网关"
+          placeholder="例如，Google / OpenAI / Anthropic / 工作室网关"
         />
       </label>
       <label>
@@ -88,18 +95,23 @@ export function ProviderForm({
           placeholder="https://api.openai.com"
         />
         <small>
-          只需填写域名（如 https://api.openai.com 或
+          只需填写域名（如 https://api.openai.com、https://api.anthropic.com 或
           https://generativelanguage.googleapis.com）。本机回环地址可用 HTTP。
         </small>
       </label>
       <Disclosure
         className="llm-paths"
         defaultOpen={Boolean(
-          provider?.chatPath || provider?.responsesPath || provider?.geminiPath,
+          provider?.chatPath ||
+            provider?.responsesPath ||
+            provider?.geminiPath ||
+            provider?.messagesPath ||
+            provider?.imagesPath,
         )}
         summary="协议路径（可选，留空使用默认值）"
       >
         <div className="llm-paths-body">
+          <div className="llm-path-section">LLM 协议路径</div>
           <label>
             Chat Completions 路径
             <input
@@ -135,7 +147,40 @@ export function ProviderForm({
               maxLength={512}
               placeholder={DEFAULT_PATHS.gemini}
             />
-            <small>支持使用 {'{model}'} 占位符自动替换模型 ID。</small>
+            <small>
+              支持 {'{model}'} 占位符。模型开启流式传输时自动切换为{' '}
+              <code>:streamGenerateContent?alt=sse</code>，关闭时使用{' '}
+              <code>:generateContent</code>。
+            </small>
+          </label>
+          <label>
+            Claude Messages 路径
+            <input
+              className="ui-input"
+              name="messagesPath"
+              value={messagesPath}
+              onChange={(e) => setMessagesPath(e.target.value)}
+              spellCheck={false}
+              maxLength={512}
+              placeholder={DEFAULT_PATHS['anthropic-messages']}
+            />
+          </label>
+          <div className="llm-path-section">生图协议路径</div>
+          <label>
+            OpenAI Images 路径
+            <input
+              className="ui-input"
+              name="imagesPath"
+              value={imagesPath}
+              onChange={(e) => setImagesPath(e.target.value)}
+              spellCheck={false}
+              maxLength={512}
+              placeholder={DEFAULT_PATHS['openai-images']}
+            />
+            <small>
+              参考图编辑自动映射至 <code>/edits</code>；Gemini 生图（Nano
+              Banana）复用上方 Gemini 路径。
+            </small>
           </label>
         </div>
       </Disclosure>

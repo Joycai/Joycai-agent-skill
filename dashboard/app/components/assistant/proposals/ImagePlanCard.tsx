@@ -10,10 +10,24 @@ import {
   type LocalEffort,
   type LocalStatus,
 } from '../../../../shared/agent'
+import type { Model, ProviderState } from '../../../../shared/providers'
 import { previewUrl } from '../../../browser-library'
 import type { Snapshot } from '../../../sync'
 import { SelectMenu } from '../../ui'
 import type { LocalCliPrefs, Turn } from '../types'
+
+export type ImagePlanExecutionTarget =
+  | {
+      kind: 'local'
+      engine: Engine
+      stamp: string
+      model?: string
+      effort?: LocalEffort
+    }
+  | {
+      kind: 'remote'
+      modelId: string
+    }
 
 export function ImagePlanCard({
   plan,
@@ -21,6 +35,8 @@ export function ImagePlanCard({
   snapshot,
   localStatus,
   defaultEngine,
+  providers,
+  availableImageModels = [],
   localPrefs,
   disabled,
   expired,
@@ -33,58 +49,118 @@ export function ImagePlanCard({
   snapshot: Snapshot | null
   localStatus?: LocalStatus
   defaultEngine?: Engine
+  providers?: ProviderState | null
+  availableImageModels?: Model[]
   localPrefs: LocalCliPrefs
   disabled: boolean
   expired: boolean
   onCancel: () => void
   onCancelPlan?: () => void
-  onExecute: (
-    engine: Engine,
-    stamp: string,
-    model?: string,
-    effort?: LocalEffort,
-  ) => Promise<void>
+  onExecute: (target: ImagePlanExecutionTarget) => Promise<void>
 }) {
-  const initialEngine: Engine =
-    defaultEngine && localStatus?.[defaultEngine]
+  const defaultRemote =
+    providers?.defaultImageModelId &&
+    availableImageModels.find((m) => m.id === providers.defaultImageModelId)
+      ? providers.defaultImageModelId
+      : undefined
+  const initialSelection = defaultRemote
+    ? 'remote:' + defaultRemote
+    : defaultEngine && localStatus?.[defaultEngine]
       ? defaultEngine
       : localStatus?.agy
         ? 'agy'
         : localStatus?.codex
           ? 'codex'
-          : (defaultEngine ?? 'agy')
-  const [engine, setEngine] = useState<Engine>(initialEngine)
-  const [engineTouched, setEngineTouched] = useState(false)
+          : availableImageModels[0]
+            ? 'remote:' + availableImageModels[0].id
+            : (defaultEngine ?? 'agy')
+
+  const [selection, setSelection] = useState<string>(initialSelection)
+  const [selectionTouched, setSelectionTouched] = useState(false)
+  const isRemote = selection.startsWith('remote:')
+  const remoteModelId = isRemote ? selection.slice('remote:'.length) : ''
+  const remoteModel = isRemote
+    ? availableImageModels.find((m) => m.id === remoteModelId)
+    : undefined
+  const engine: Engine =
+    !isRemote && (selection === 'agy' || selection === 'codex')
+      ? selection
+      : (defaultEngine ?? 'agy')
+
   const [model, setModel] = useState<string>(
-    localPrefs.models[initialEngine] ?? '',
+    localPrefs.models[engine] ?? '',
   )
   const [effort, setEffort] = useState<LocalEffort | ''>(
-    localPrefs.efforts[initialEngine] ?? '',
+    localPrefs.efforts[engine] ?? '',
   )
   useEffect(() => {
-    if (engineTouched || localStatus?.[engine]) return
-    const next: Engine | undefined =
-      defaultEngine && localStatus?.[defaultEngine]
+    if (selectionTouched) return
+    if (isRemote && remoteModel) return
+    if (!isRemote && localStatus?.[engine]) return
+    const next = defaultRemote
+      ? 'remote:' + defaultRemote
+      : defaultEngine && localStatus?.[defaultEngine]
         ? defaultEngine
         : localStatus?.agy
           ? 'agy'
           : localStatus?.codex
             ? 'codex'
-            : undefined
-    if (next && next !== engine) {
-      setEngine(next)
-      setModel(localPrefs.models[next] ?? '')
-      setEffort(localPrefs.efforts[next] ?? '')
+            : availableImageModels[0]
+              ? 'remote:' + availableImageModels[0].id
+              : undefined
+    if (next && next !== selection) {
+      setSelection(next)
+      if (!next.startsWith('remote:')) {
+        const nextEngine = next as Engine
+        setModel(localPrefs.models[nextEngine] ?? '')
+        setEffort(localPrefs.efforts[nextEngine] ?? '')
+      }
     }
-  }, [localStatus, defaultEngine, engine, engineTouched, localPrefs])
-  const stamp = localStatus?.[engine]
-  const invalidModel = !!model.trim() && !localModelPattern.test(model.trim())
+  }, [
+    localStatus,
+    defaultEngine,
+    defaultRemote,
+    availableImageModels,
+    selection,
+    selectionTouched,
+    isRemote,
+    remoteModel,
+    engine,
+    localPrefs,
+  ])
+
+  const stamp = isRemote ? undefined : localStatus?.[engine]
+  const editUnsupported =
+    isRemote &&
+    plan.mode === 'edit' &&
+    remoteModel?.supportsImageEdit === false
+  const invalidModel =
+    !isRemote && !!model.trim() && !localModelPattern.test(model.trim())
+  const canSubmit = isRemote
+    ? Boolean(remoteModel && !editUnsupported)
+    : Boolean(stamp && !invalidModel)
+
   const modeLabel =
     plan.mode === 'edit'
       ? '改图'
       : plan.referencePaths.length > 0
         ? '基于参考图生成'
         : '文生图'
+
+  const options = [
+    ...availableImageModels.map((m) => {
+      const prov = providers?.providers.find((p) => p.id === m.providerId)
+      return {
+        value: 'remote:' + m.id,
+        label: `${prov ? prov.name + ' · ' : ''}${m.name}（远程生图）`,
+      }
+    }),
+    ...(Object.keys(engines) as Engine[]).map((k) => ({
+      value: k,
+      label: engines[k] + (localStatus && !localStatus[k] ? '（未安装）' : ''),
+    })),
+  ]
+
   return (
     <div className="plan-card">
       <div className="plan-card-head">
@@ -131,50 +207,57 @@ export function ImagePlanCard({
               placement="up"
               ariaLabel="生图引擎"
               disabled={disabled || turn.planRunning}
-              value={engine}
-              options={(Object.keys(engines) as Engine[]).map((k) => ({
-                value: k,
-                label:
-                  engines[k] + (localStatus && !localStatus[k] ? '（未安装）' : ''),
-              }))}
+              value={selection}
+              options={options}
               onChange={(val) => {
-                const next = val as Engine
-                setEngineTouched(true)
-                setEngine(next)
-                setModel(localPrefs.models[next] ?? '')
-                setEffort(localPrefs.efforts[next] ?? '')
+                setSelectionTouched(true)
+                setSelection(val)
+                if (!val.startsWith('remote:')) {
+                  const next = val as Engine
+                  setModel(localPrefs.models[next] ?? '')
+                  setEffort(localPrefs.efforts[next] ?? '')
+                }
               }}
             />
-            <SelectMenu
-              size="sm"
-              fullWidth
-              align="right"
-              placement="up"
-              ariaLabel="生图思考强度"
-              disabled={disabled || turn.planRunning}
-              value={effort}
-              options={[
-                { value: '', label: '强度：默认' },
-                ...engineEfforts[engine].map((lvl) => ({
-                  value: lvl,
-                  label: '强度：' + localEffortLabels[lvl],
-                })),
-              ]}
-              onChange={(val) => setEffort(val as LocalEffort | '')}
-            />
-            <input
-              type="text"
-              className="ui-input sm plan-model-input"
-              aria-label="生图模型（可选）"
-              placeholder="CLI 默认模型"
-              disabled={disabled || turn.planRunning}
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            />
+            {!isRemote && (
+              <>
+                <SelectMenu
+                  size="sm"
+                  fullWidth
+                  align="right"
+                  placement="up"
+                  ariaLabel="生图思考强度"
+                  disabled={disabled || turn.planRunning}
+                  value={effort}
+                  options={[
+                    { value: '', label: '强度：默认' },
+                    ...engineEfforts[engine].map((lvl) => ({
+                      value: lvl,
+                      label: '强度：' + localEffortLabels[lvl],
+                    })),
+                  ]}
+                  onChange={(val) => setEffort(val as LocalEffort | '')}
+                />
+                <input
+                  type="text"
+                  className="ui-input sm plan-model-input"
+                  aria-label="生图模型（可选）"
+                  placeholder="CLI 默认模型"
+                  disabled={disabled || turn.planRunning}
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                />
+              </>
+            )}
           </div>
-          {!stamp && (
+          {!isRemote && !stamp && (
             <small className="dock-warn" role="status">
               未检测到 {engines[engine]} CLI，请先安装并登录。
+            </small>
+          )}
+          {editUnsupported && (
+            <small className="dock-warn" role="alert">
+              当前远程生图模型未启用参考图编辑，请切换支持改图的模型或本机 CLI。
             </small>
           )}
           {invalidModel && (
@@ -198,13 +281,18 @@ export function ImagePlanCard({
             )}
             <button
               className="btn primary"
-              disabled={disabled || !stamp || invalidModel || turn.planRunning}
+              disabled={disabled || !canSubmit || turn.planRunning}
               onClick={() =>
                 void onExecute(
-                  engine,
-                  stamp!,
-                  model.trim() || undefined,
-                  effort || undefined,
+                  isRemote
+                    ? { kind: 'remote', modelId: remoteModelId }
+                    : {
+                        kind: 'local',
+                        engine,
+                        stamp: stamp!,
+                        model: model.trim() || undefined,
+                        effort: effort || undefined,
+                      },
                 )
               }
             >

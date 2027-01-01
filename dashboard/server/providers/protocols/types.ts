@@ -8,6 +8,7 @@ export type ChatRoute = {
   model: string
   apiKey: string
   protocol?: Protocol | string
+  streaming?: boolean
   temperature?: number
   maxTokens: number
   contextWindow?: number
@@ -38,6 +39,11 @@ export type ProtocolAdapter = {
     tools: ChatMessage[],
   ) => PreparedRequest
   readTurn: (
+    body: ReadableStream<Uint8Array>,
+    signal: AbortSignal,
+    onText: (delta: string) => void,
+  ) => Promise<Reply>
+  readJsonTurn?: (
     body: ReadableStream<Uint8Array>,
     signal: AbortSignal,
     onText: (delta: string) => void,
@@ -175,6 +181,43 @@ export async function* events(
       }
     }
   }
+}
+
+export async function readJsonBodyStream(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): Promise<ChatMessage> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const cancel = () => {
+    void reader.cancel().catch(() => {})
+  }
+  signal.addEventListener('abort', cancel, { once: true })
+  let bytes = 0
+  let text = ''
+  try {
+    while (true) {
+      signal.throwIfAborted()
+      const { value, done } = await reader.read()
+      signal.throwIfAborted()
+      bytes += value?.byteLength ?? 0
+      check(bytes <= 2 * 1024 * 1024, '模型响应过大，请缩小样本范围。')
+      text += decoder.decode(value, { stream: !done })
+      if (done) break
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel)
+    try {
+      await reader.cancel().catch(() => {})
+    } finally {
+      try {
+        reader.releaseLock()
+      } catch {
+        // ignore releaseLock race on aborted stream
+      }
+    }
+  }
+  return parse(text.trim())
 }
 
 export function collectUsage(usage: Reply['usage'], raw: ChatMessage) {

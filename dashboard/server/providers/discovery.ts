@@ -11,23 +11,32 @@ import { getProvider, schema } from './store.ts'
 
 export async function fetchProviderModels(
   db: DatabaseSync,
-  request: { providerId: string; standard: 'openai' | 'gemini' },
+  request: { providerId: string; standard: 'openai' | 'gemini' | 'anthropic' },
   client: AbortSignal,
 ): Promise<{ models: FetchedModel[] }> {
   schema(db)
-  if (request.standard !== 'openai' && request.standard !== 'gemini')
+  if (
+    request.standard !== 'openai' &&
+    request.standard !== 'gemini' &&
+    request.standard !== 'anthropic'
+  )
     throw new SyncError('不支持的模型拉取标准。')
   const p = getProvider(db, request.providerId)
   const baseUrl = deriveBaseUrl(p).replace(/\/+$/, '')
   const apiKey = await resolveProviderKey(p)
   const listUrl =
-    request.standard === 'openai'
-      ? `${baseUrl}${baseUrl.endsWith('/v1') ? '' : '/v1'}/models`
-      : `${baseUrl}${baseUrl.endsWith('/v1beta') ? '' : '/v1beta'}/models`
+    request.standard === 'gemini'
+      ? `${baseUrl}${baseUrl.endsWith('/v1beta') ? '' : '/v1beta'}/models`
+      : `${baseUrl}${baseUrl.endsWith('/v1') ? '' : '/v1'}/models`
   const { auth } = assertSafeOrigin(listUrl, p.auth) && { auth: p.auth }
   const headers: Record<string, string> = { Accept: 'application/json' }
+  if (request.standard === 'anthropic') {
+    headers['anthropic-version'] = '2023-06-01'
+  }
   if (apiKey && auth !== 'none') {
-    if (request.standard === 'openai') headers.Authorization = 'Bearer ' + apiKey
+    if (request.standard === 'openai')
+      headers.Authorization = 'Bearer ' + apiKey
+    else if (request.standard === 'anthropic') headers['x-api-key'] = apiKey
     else headers['x-goog-api-key'] = apiKey
   }
   const signal = AbortSignal.any([client, AbortSignal.timeout(20000)])
@@ -82,26 +91,64 @@ export async function fetchProviderModels(
   }
 
   const byId = new Map<string, FetchedModel>()
-  if (request.standard === 'openai') {
+  if (request.standard === 'openai' || request.standard === 'anthropic') {
     const list = (payload as { data?: unknown })?.data
     if (!Array.isArray(list))
-      throw new SyncError('上游响应不符合 OpenAI /models 标准（缺少 data 数组）。')
+      throw new SyncError(
+        request.standard === 'anthropic'
+          ? '上游响应不符合 Claude /models 标准（缺少 data 数组）。'
+          : '上游响应不符合 OpenAI /models 标准（缺少 data 数组）。',
+      )
     for (const item of list) {
       if (!item || typeof item !== 'object') continue
-      const id = (item as { id?: unknown }).id
+      const row = item as { id?: unknown; display_name?: unknown }
+      const id = row.id
       if (typeof id !== 'string' || !id.trim() || /\s/.test(id.trim())) continue
       const cleanId = id.trim()
       const preset = matchModelPreset(cleanId)
+      const displayName =
+        typeof row.display_name === 'string' && row.display_name.trim()
+          ? row.display_name.trim().slice(0, 80)
+          : undefined
       byId.set(cleanId, {
         id: cleanId,
-        ...(preset && {
-          protocol: preset.protocol,
-          contextWindow: preset.contextWindow,
-          maxTokens: preset.maxTokens,
-          supportsVision: preset.supportsVision,
-          reasoningEfforts: [...preset.reasoningEfforts],
-          defaultEffort: preset.defaultEffort,
-        }),
+        ...(displayName ? { name: displayName } : {}),
+        ...(preset
+          ? {
+              category: preset.category,
+              protocol: preset.protocol,
+              ...(preset.streaming !== undefined
+                ? { streaming: preset.streaming }
+                : {}),
+              ...(preset.supportsImageEdit !== undefined
+                ? { supportsImageEdit: preset.supportsImageEdit }
+                : {}),
+              ...(preset.defaultAspectRatio
+                ? { defaultAspectRatio: preset.defaultAspectRatio }
+                : {}),
+              ...(preset.defaultImageQuality
+                ? { defaultImageQuality: preset.defaultImageQuality }
+                : {}),
+              ...(preset.defaultImageResolution
+                ? { defaultImageResolution: preset.defaultImageResolution }
+                : {}),
+              ...(preset.defaultImageFormat
+                ? { defaultImageFormat: preset.defaultImageFormat }
+                : {}),
+              ...(preset.defaultImageBackground
+                ? { defaultImageBackground: preset.defaultImageBackground }
+                : {}),
+              contextWindow: preset.contextWindow,
+              maxTokens: preset.maxTokens,
+              supportsVision: preset.supportsVision,
+              reasoningEfforts: [...preset.reasoningEfforts],
+              ...(preset.defaultEffort
+                ? { defaultEffort: preset.defaultEffort }
+                : {}),
+            }
+          : request.standard === 'anthropic'
+            ? { category: 'llm' as const, protocol: 'anthropic-messages' as const }
+            : {}),
       })
     }
   } else {
@@ -136,7 +183,29 @@ export async function fetchProviderModels(
         id: cleanId,
         ...(typeof row.displayName === 'string' &&
           row.displayName.trim() && { name: row.displayName.trim().slice(0, 80) }),
+        category: preset?.category ?? 'llm',
         protocol: preset?.protocol ?? 'gemini',
+        ...(preset?.streaming !== undefined
+          ? { streaming: preset.streaming }
+          : {}),
+        ...(preset?.supportsImageEdit !== undefined
+          ? { supportsImageEdit: preset.supportsImageEdit }
+          : {}),
+        ...(preset?.defaultAspectRatio
+          ? { defaultAspectRatio: preset.defaultAspectRatio }
+          : {}),
+        ...(preset?.defaultImageQuality
+          ? { defaultImageQuality: preset.defaultImageQuality }
+          : {}),
+        ...(preset?.defaultImageResolution
+          ? { defaultImageResolution: preset.defaultImageResolution }
+          : {}),
+        ...(preset?.defaultImageFormat
+          ? { defaultImageFormat: preset.defaultImageFormat }
+          : {}),
+        ...(preset?.defaultImageBackground
+          ? { defaultImageBackground: preset.defaultImageBackground }
+          : {}),
         ...(inputLimit !== undefined || preset
           ? { contextWindow: inputLimit ?? preset!.contextWindow }
           : {}),
@@ -146,7 +215,9 @@ export async function fetchProviderModels(
         ...(preset && {
           supportsVision: preset.supportsVision,
           reasoningEfforts: [...preset.reasoningEfforts],
-          defaultEffort: preset.defaultEffort,
+          ...(preset.defaultEffort
+            ? { defaultEffort: preset.defaultEffort }
+            : {}),
         }),
       })
     }
