@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Artwork, Proposal } from '../../../../shared/agent'
+import { engines, type Artwork, type Proposal } from '../../../../shared/agent'
 
 export function ArtworkPreviewCard({
   artwork,
@@ -37,7 +37,11 @@ export function ArtworkPreviewCard({
           </a>
           <div className="actions">
             <small>
-              {artwork.width} × {artwork.height} ·{' '}
+              {artwork.modelLabel ||
+                (artwork.engine === 'remote'
+                  ? '远程生图'
+                  : engines[artwork.engine])}{' '}
+              · {artwork.width} × {artwork.height} ·{' '}
               {Math.ceil(artwork.bytes / 1024)} KB
             </small>
             <span className="grow" />

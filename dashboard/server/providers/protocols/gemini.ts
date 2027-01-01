@@ -7,6 +7,7 @@ import {
   fragment,
   object,
   parse,
+  readJsonBodyStream,
   type Call,
   type ChatMessage,
   type ChatRoute,
@@ -140,12 +141,14 @@ function toGeminiPayload(messages: ChatMessage[], tools: ChatMessage[]) {
   }
 }
 
-function geminiThinkingConfig(effort?: ReasoningEffort) {
+export function geminiThinkingConfig(effort?: ReasoningEffort) {
   if (!effort) return undefined
   if (effort === 'none') return { thinkingBudget: 0 }
+  if (effort === 'minimal') return { thinkingLevel: 'MINIMAL' }
   if (effort === 'low') return { thinkingLevel: 'LOW' }
   if (effort === 'medium') return { thinkingLevel: 'MEDIUM' }
-  return { thinkingLevel: 'HIGH' }
+  if (effort === 'high') return { thinkingLevel: 'HIGH' }
+  return { thinkingLevel: 'XHIGH' }
 }
 
 export async function readGeminiTurn(
@@ -246,16 +249,121 @@ export async function readGeminiTurn(
   return { message, text, calls, usage }
 }
 
+export async function readGeminiJsonTurn(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onText: (delta: string) => void,
+): Promise<Reply> {
+  const frame = await readJsonBodyStream(body, signal)
+  signal.throwIfAborted()
+  check(frame.error == null, '供应商返回业务错误，请检查模型、凭据与额度。')
+  const usage: Reply['usage'] = {}
+  const meta = frame.usageMetadata as ChatMessage | undefined
+  if (meta && typeof meta === 'object') {
+    const prompt = meta.promptTokenCount
+    const candidates = meta.candidatesTokenCount
+    const total = meta.totalTokenCount
+    if (
+      typeof prompt === 'number' &&
+      Number.isSafeInteger(prompt) &&
+      prompt > 0
+    )
+      usage.prompt_tokens = prompt
+    if (
+      typeof candidates === 'number' &&
+      Number.isSafeInteger(candidates) &&
+      candidates > 0
+    )
+      usage.completion_tokens = candidates
+    if (typeof total === 'number' && Number.isSafeInteger(total) && total > 0)
+      usage.total_tokens = total
+  }
+  const calls: Call[] = []
+  const toolCalls: ChatMessage[] = []
+  let text = ''
+  let finish: string | undefined
+  if (Array.isArray(frame.candidates) && frame.candidates.length) {
+    const candidate = object(frame.candidates[0])
+    const content = candidate.content as ChatMessage | undefined
+    const parts = Array.isArray(content?.parts) ? content.parts : []
+    for (const rawPart of parts) {
+      const part = object(rawPart)
+      if (part.thought === true) continue
+      if (typeof part.text === 'string' && part.text) {
+        text += part.text
+      }
+      if (part.functionCall != null) {
+        const fc = object(part.functionCall)
+        const name = fragment(fc.name)
+        check(name.trim(), '模型返回了缺失名称的工具调用。')
+        const id =
+          fragment(fc.id) || `gemini_call_${randomUUID().slice(0, 8)}_${name}`
+        const args = JSON.stringify(fc.args ?? {})
+        calls.push({ id, name, arguments: args })
+        const extra_content =
+          typeof part.thoughtSignature === 'string'
+            ? { thoughtSignature: part.thoughtSignature }
+            : undefined
+        toolCalls.push({
+          id,
+          type: 'function',
+          function: { name, arguments: args },
+          ...(extra_content && { extra_content }),
+        })
+      }
+    }
+    if (typeof candidate.finishReason === 'string') {
+      finish = candidate.finishReason
+      if (finish === 'MAX_TOKENS')
+        throw new ChatError('模型输出被截断，请提高输出上限或缩小范围。')
+      if (
+        finish === 'SAFETY' ||
+        finish === 'RECITATION' ||
+        finish === 'BLOCKLIST' ||
+        finish === 'PROHIBITED_CONTENT'
+      )
+        throw new ChatError('模型响应被拦截或异常终止。')
+    }
+  }
+  if (text) onText(text)
+  check(calls.length || text.trim(), '模型没有返回文本或工具调用。')
+  check(
+    !finish || finish === 'STOP' || finish === 'FINISH_REASON_UNSPECIFIED',
+    '模型未完整结束文本或工具调用。',
+  )
+  const message: ChatMessage = {
+    role: 'assistant',
+    content: text || null,
+    ...(toolCalls.length && { tool_calls: toolCalls }),
+  }
+  return { message, text, calls, usage }
+}
+
 export const geminiAdapter: ProtocolAdapter = {
   id: 'gemini',
   buildRequest(route: ChatRoute, url: URL, messages: ChatMessage[], tools: ChatMessage[]) {
-    url.searchParams.set('alt', 'sse')
+    const stream = route.streaming !== false
+    if (stream) {
+      if (url.pathname.endsWith(':generateContent')) {
+        url.pathname =
+          url.pathname.slice(0, -':generateContent'.length) +
+          ':streamGenerateContent'
+      }
+      url.searchParams.set('alt', 'sse')
+    } else {
+      if (url.pathname.endsWith(':streamGenerateContent')) {
+        url.pathname =
+          url.pathname.slice(0, -':streamGenerateContent'.length) +
+          ':generateContent'
+      }
+      url.searchParams.delete('alt')
+    }
     const thinkingConfig = geminiThinkingConfig(route.reasoningEffort)
     return {
       url,
       headers: {
         'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
+        Accept: stream ? 'text/event-stream' : 'application/json',
         ...(route.apiKey && { 'x-goog-api-key': route.apiKey }),
       },
       body: {
@@ -271,4 +379,5 @@ export const geminiAdapter: ProtocolAdapter = {
     }
   },
   readTurn: readGeminiTurn,
+  readJsonTurn: readGeminiJsonTurn,
 }

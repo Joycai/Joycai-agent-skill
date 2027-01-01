@@ -17,6 +17,9 @@ import {
   keepImage,
   pendingImage,
 } from '../media/backends/local-cli-backend.ts'
+import '../media/backends/remote-image-backend.ts'
+import { resolveImageBackend } from '../media/backends/registry.ts'
+import { resolveImageModel } from '../providers.ts'
 import { inspectScope } from '../project/media.ts'
 import type { observations } from '../vision.ts'
 import type { ContextProvider } from './context.ts'
@@ -368,8 +371,9 @@ export function cancelRun(db: DatabaseSync, key: RunKey) {
 export async function executePlan(
   db: DatabaseSync,
   key: Proposal,
-  localRoute: LocalRoute,
+  localRoute: LocalRoute | undefined,
   client: AbortSignal,
+  remoteImageModelId?: string,
 ) {
   validateRunKey(key)
   ensureAgentSchema(db)
@@ -394,7 +398,14 @@ export async function executePlan(
     key.expires !== data.expires
   )
     throw stale()
-  const validatedLocal = validateLocalRoute(localRoute, { requireMode: false })
+  const validatedLocal = remoteImageModelId
+    ? undefined
+    : (() => {
+        if (!localRoute) {
+          throw new SyncError('请选择本机 CLI 引擎或远程生图模型。', 400)
+        }
+        return validateLocalRoute(localRoute, { requireMode: false })
+      })()
   const plan = data.imagePlan
   const { scope: planSamples } = await inspectScope(
     db,
@@ -412,20 +423,47 @@ export async function executePlan(
     client,
     AbortSignal.timeout(agentLimits.localMs),
   ])
-  const route: LocalRoute = {
-    ...validatedLocal,
-    mode: plan.mode,
-  }
-  const { artwork, png } = await executeImagePlan(
-    db,
-    route,
-    id,
-    planSamples,
-    plan.prompt,
-    signal,
-    plan.targetCategory,
-    plan.targetSubcategory,
-  )
+  const { artwork, png } = remoteImageModelId
+    ? await (async () => {
+        const { route: remoteRoute } = await resolveImageModel(
+          db,
+          remoteImageModelId,
+          plan.mode,
+        )
+        const backend = resolveImageBackend({
+          db,
+          projectId: id,
+          route: remoteRoute,
+          samples: planSamples,
+          prompt: plan.prompt,
+          signal,
+          targetCategory: plan.targetCategory,
+          targetSubcategory: plan.targetSubcategory,
+        })
+        return backend.generate({
+          db,
+          projectId: id,
+          route: remoteRoute,
+          samples: planSamples,
+          prompt: plan.prompt,
+          signal,
+          targetCategory: plan.targetCategory,
+          targetSubcategory: plan.targetSubcategory,
+        })
+      })()
+    : await executeImagePlan(
+        db,
+        {
+          ...validatedLocal!,
+          mode: plan.mode,
+        },
+        id,
+        planSamples,
+        plan.prompt,
+        signal,
+        plan.targetCategory,
+        plan.targetSubcategory,
+      )
   signal.throwIfAborted()
   const expires = Date.now() + agentLimits.approval
   const nextPayload: ProposalPayload = {

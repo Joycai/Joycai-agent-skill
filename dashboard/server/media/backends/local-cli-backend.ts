@@ -96,7 +96,7 @@ export function buildMediaPrompt(
 
 export async function decodeGeneratedArtwork(
   output: Buffer | undefined,
-  engine: LocalRoute['engine'],
+  engine: LocalRoute['engine'] | 'remote',
   mode: 'generate' | 'edit',
   primarySource: Buffer | undefined,
   signal: AbortSignal,
@@ -104,6 +104,7 @@ export async function decodeGeneratedArtwork(
     referenceCount?: number
     targetCategory?: string
     targetSubcategory?: string
+    modelLabel?: string
   },
 ) {
   if (!output) throw new SyncError('未收到图片。')
@@ -123,6 +124,7 @@ export async function decodeGeneratedArtwork(
       height: info.height,
       bytes: png.length,
       engine,
+      ...(meta?.modelLabel ? { modelLabel: meta.modelLabel } : {}),
       mode,
       ...(meta?.referenceCount !== undefined
         ? { referenceCount: meta.referenceCount }

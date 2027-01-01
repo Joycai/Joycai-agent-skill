@@ -1,5 +1,20 @@
-import type { Protocol, ReasoningEffort } from './model-presets.ts'
-export type { Protocol, ReasoningEffort } from './model-presets.ts'
+import type {
+  ModelCategory,
+  Protocol,
+  ReasoningEffort,
+} from './model-presets.ts'
+export type {
+  ImageAspectRatio,
+  ImageBackground,
+  ImageFormat,
+  ImageProtocol,
+  ImageQuality,
+  ImageResolution,
+  LlmProtocol,
+  ModelCategory,
+  Protocol,
+  ReasoningEffort,
+} from './model-presets.ts'
 
 // The browser receives credential references only. A new key is submitted once
 // to the local service and is never part of ProviderState.
@@ -12,6 +27,8 @@ export type Provider = {
   chatPath?: string
   responsesPath?: string
   geminiPath?: string
+  messagesPath?: string
+  imagesPath?: string
   auth: 'keychain' | 'env' | 'none'
   env?: string
 }
@@ -21,8 +38,16 @@ export type Model = {
   providerId: string
   name: string
   model: string
+  category: ModelCategory
   protocol: Protocol
+  streaming: boolean
   supportsVision: boolean
+  supportsImageEdit?: boolean
+  defaultAspectRatio?: string
+  defaultImageQuality?: string
+  defaultImageResolution?: string
+  defaultImageFormat?: string
+  defaultImageBackground?: string
   contextWindow: number
   reasoningEfforts: ReasoningEffort[]
   defaultEffort?: ReasoningEffort
@@ -43,7 +68,15 @@ export function getEffectiveVisionVerifiedAt(
 export type FetchedModel = {
   id: string
   name?: string
+  category?: ModelCategory
   protocol?: Protocol
+  streaming?: boolean
+  supportsImageEdit?: boolean
+  defaultAspectRatio?: string
+  defaultImageQuality?: string
+  defaultImageResolution?: string
+  defaultImageFormat?: string
+  defaultImageBackground?: string
   contextWindow?: number
   maxTokens?: number
   supportsVision?: boolean
@@ -55,6 +88,7 @@ export type ProviderState = {
   providers: Provider[]
   models: Model[]
   defaultModelId: string | null
+  defaultImageModelId: string | null
   keychainAvailable: boolean
   warning?: string
 }
@@ -71,6 +105,8 @@ export type ProviderRequest =
       chatPath?: string
       responsesPath?: string
       geminiPath?: string
+      messagesPath?: string
+      imagesPath?: string
       auth: 'keychain' | 'env' | 'none'
       env?: string
     }
@@ -80,20 +116,33 @@ export type ProviderRequest =
       providerId: string
       name: string
       model: string
+      category?: ModelCategory
       protocol?: Protocol
+      streaming?: boolean
       supportsVision?: boolean
+      supportsImageEdit?: boolean
+      defaultAspectRatio?: string
+      defaultImageQuality?: string
+      defaultImageResolution?: string
+      defaultImageFormat?: string
+      defaultImageBackground?: string
       contextWindow?: number
       reasoningEfforts?: ReasoningEffort[]
       defaultEffort?: ReasoningEffort
       temperature?: number
       maxTokens: number
     }
-  | { op: 'default' | 'deleteModel'; modelId: string }
+  | { op: 'default'; modelId: string; category?: ModelCategory }
+  | { op: 'deleteModel'; modelId: string }
   | {
-      op: 'probe' | 'probeVision'
+      op: 'probe' | 'probeVision' | 'probeImage'
       modelId: string
       endpoint: string
       model: string
     }
   | { op: 'deleteProvider'; providerId: string }
-  | { op: 'fetchModels'; providerId: string; standard: 'openai' | 'gemini' }
+  | {
+      op: 'fetchModels'
+      providerId: string
+      standard: 'openai' | 'gemini' | 'anthropic'
+    }

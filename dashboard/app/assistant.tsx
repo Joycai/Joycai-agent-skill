@@ -140,7 +140,12 @@ export default function Assistant({
   const generate = !!local && localMode === 'generate'
   const editImage = !!local && localMode === 'edit'
   const media = generate || editImage
-  const available = providers?.models.filter((m) => m.verifiedAt) ?? []
+  const available =
+    providers?.models.filter((m) => m.verifiedAt && m.category !== 'image') ??
+    []
+  const availableImageModels =
+    providers?.models.filter((m) => m.verifiedAt && m.category === 'image') ??
+    []
   const model = snapshot?.initialized
     ? available.find((m) => m.id === (choice ?? providers?.defaultModelId))
     : undefined
@@ -1162,6 +1167,8 @@ export default function Assistant({
                 snapshot={snapshot}
                 localStatus={localStatus}
                 defaultEngine={local}
+                providers={providers}
+                availableImageModels={availableImageModels}
                 localPrefs={localPrefs}
                 busy={busy}
                 running={running}
@@ -1223,27 +1230,33 @@ export default function Assistant({
                 }}
                 onCancelPlan={stop}
                 onExecutePlan={async (
-                  engine,
-                  engineStamp,
-                  planModel,
-                  planEffort,
+                  target,
                 ) => {
                   if (!turn.proposal || !turn.imagePlan) return
                   updateAt(i, { planRunning: true, status: '正在启动生图任务…' })
                   try {
+                    const payload =
+                      target.kind === 'remote'
+                        ? {
+                            key: turn.proposal,
+                            imageModelId: target.modelId,
+                          }
+                        : {
+                            key: turn.proposal,
+                            local: {
+                              engine: target.engine,
+                              stamp: target.stamp,
+                              mode: turn.imagePlan.mode,
+                              ...(target.model ? { model: target.model } : {}),
+                              ...(target.effort
+                                ? { effort: target.effort }
+                                : {}),
+                              authorized: true,
+                            },
+                          }
                     const { task } = await live<{ task: AiTaskRecord }>(
                       'startImagePlan',
-                      {
-                        key: turn.proposal,
-                        local: {
-                          engine,
-                          stamp: engineStamp,
-                          mode: turn.imagePlan.mode,
-                          ...(planModel ? { model: planModel } : {}),
-                          ...(planEffort ? { effort: planEffort } : {}),
-                          authorized: true,
-                        },
-                      },
+                      payload,
                     )
                     hydratedTasksRef.current.add(task.taskId)
                     updateAt(i, {

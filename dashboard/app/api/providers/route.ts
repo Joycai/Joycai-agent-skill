@@ -10,6 +10,7 @@ import {
 } from '../../../server/http/guard'
 import { connect } from '../../../server/storage/db'
 import { probe } from '../../../server/agent/orchestrator'
+import { probeImage } from '../../../server/image-probe'
 import { fetchProviderModels, providerAction } from '../../../server/providers'
 import { probeVision } from '../../../server/vision-probe'
 import type { ProviderRequest } from '../../../shared/providers'
@@ -29,9 +30,11 @@ export async function POST(req: NextRequest) {
         ? await probe(db, request, req.signal)
         : request?.op === 'probeVision'
           ? await probeVision(db, request, req.signal)
-          : request?.op === 'fetchModels'
-            ? await fetchProviderModels(db, request, req.signal)
-            : await providerAction(db, request)
+          : request?.op === 'probeImage'
+            ? await probeImage(db, request, req.signal)
+            : request?.op === 'fetchModels'
+              ? await fetchProviderModels(db, request, req.signal)
+              : await providerAction(db, request)
     return jsonOk(value)
   } catch (e) {
     if (!(e instanceof SyncError)) {

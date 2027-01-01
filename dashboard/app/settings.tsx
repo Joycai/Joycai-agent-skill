@@ -108,7 +108,10 @@ export default function Settings({
     if (busy) return
     setError('')
     setBusy(true)
-    const checking = request.op === 'probe' || request.op === 'probeVision'
+    const checking =
+      request.op === 'probe' ||
+      request.op === 'probeVision' ||
+      request.op === 'probeImage'
     const controller = checking ? new AbortController() : null
     probe.current = controller
     try {
@@ -151,6 +154,9 @@ export default function Settings({
           view.provider,
           view.model.protocol,
           view.model.model,
+          view.model.category === 'image'
+            ? { imageMode: 'generate' }
+            : { streaming: view.model.streaming },
         )
       : ''
 
@@ -335,6 +341,7 @@ export default function Settings({
             <ModelForm
               provider={view.provider}
               model={view.model}
+              initialCategory={view.initialCategory}
               submit={submit}
             />
           )}
@@ -344,20 +351,39 @@ export default function Settings({
                 <RadioTower size={18} />
                 <span>
                   {view.provider.name} · {view.model.model} (
-                  {PROTOCOL_LABELS[view.model.protocol]})
-                  <small>POST {probeEndpoint}</small>
+                  {PROTOCOL_LABELS[view.model.protocol]}
+                  {view.model.category !== 'image'
+                    ? view.model.streaming
+                      ? ' · 流式'
+                      : ' · 非流式'
+                    : ''}
+                  )
+                  <small>
+                    POST {probeEndpoint}
+                    {view.model.protocol === 'gemini' && view.model.streaming
+                      ? '?alt=sse'
+                      : ''}
+                  </small>
                 </span>
               </div>
               <p>
-                {view.vision
-                  ? '将向此渠道发送一次请求，使用本机随机生成的色块图验证模型能否识别图片。检测不包含项目数据，供应商可能收取费用。'
-                  : '将向此渠道发送最多两次请求，检测流式响应、工具调用和结果回传。只发送固定测试内容，不包含项目数据。供应商可能收取费用。'}
+                {view.model.category === 'image'
+                  ? '将向此生图渠道发送一次极简文生图请求（绘制白底蓝色方块），以验证地址、凭据和图片解码链路。供应商可能收取少量费用。'
+                  : view.vision
+                    ? '将向此渠道发送一次请求，使用本机随机生成的色块图验证模型能否识别图片。检测不包含项目数据，供应商可能收取费用。'
+                    : view.model.streaming
+                      ? '将向此渠道发送最多两次流式请求，检测流式响应、工具调用和结果回传。只发送固定测试内容，不包含项目数据。供应商可能收取费用。'
+                      : '将向此渠道发送最多两次非流式请求，检测完整 JSON 响应、工具调用和结果回传。只发送固定测试内容，不包含项目数据。供应商可能收取费用。'}
               </p>
-              {view.vision ? (
+              {view.model.category === 'image' ? (
+                !state.defaultImageModelId && (
+                  <p>验证通过后，此模型会成为默认生图模型。</p>
+                )
+              ) : view.vision ? (
                 <p>通过后，仍需在助手中逐次授权发送样本预览图。</p>
               ) : (
                 !state.defaultModelId && (
-                  <p>验证通过后，此模型会成为默认模型。</p>
+                  <p>验证通过后，此模型会成为默认 LLM 模型。</p>
                 )
               )}
               <div className="actions llm-confirm">
@@ -369,7 +395,12 @@ export default function Settings({
                   className="btn primary"
                   onClick={() =>
                     submit({
-                      op: view.vision ? 'probeVision' : 'probe',
+                      op:
+                        view.model.category === 'image'
+                          ? 'probeImage'
+                          : view.vision
+                            ? 'probeVision'
+                            : 'probe',
                       modelId: view.model.id,
                       endpoint: probeEndpoint,
                       model: view.model.model,

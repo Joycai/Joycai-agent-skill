@@ -1,7 +1,7 @@
 /* macOS-style Tabbed Settings Sheet (Appearance + Providers & Models) */
 
 dialog.llm-settings {
-  width: min(650px, 93vw);
+  width: min(700px, 93vw);
   overflow-wrap: anywhere;
 }
 dialog.llm-settings[open] {
@@ -268,7 +268,12 @@ dialog.llm-settings .llm-status-bar {
   font-size: 0.6875rem;
   font-weight: 560;
 }
-.llm-proto-tag {
+.llm-default.is-image {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.llm-proto-tag,
+.llm-stream-tag {
   margin-left: 6px;
   color: var(--ink-2);
   background: var(--bg-input);
@@ -277,11 +282,70 @@ dialog.llm-settings .llm-status-bar {
   font-size: 0.65625rem;
   font-weight: 500;
 }
+.llm-stream-tag.is-stream {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+.llm-category-filter {
+  margin-top: 12px;
+}
+.llm-group + .llm-group {
+  margin-top: 2px;
+}
+.llm-subhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0 4px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--ink-3);
+  letter-spacing: 0.02em;
+}
+.llm-subhead em {
+  font-style: normal;
+  font-weight: 500;
+  opacity: 0.75;
+}
+.llm-empty-group {
+  display: block;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--ink-3);
+  font-size: 0.78125rem;
+}
+.llm-endpoint-live {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  word-break: break-all;
+}
 .llm-paths {
   margin: 4px 0 12px;
 }
 .llm-paths-body {
   padding-top: 6px;
+}
+.llm-path-section {
+  font-size: 0.71875rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  margin: 10px 0 6px;
+}
+.llm-path-section:first-child {
+  margin-top: 2px;
+}
+.llm-switch-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.llm-image-opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 4px;
 }
 .llm-field {
   display: flex;
@@ -347,6 +411,13 @@ dialog.llm-settings .llm-status-bar {
   align-items: center;
   gap: 4px;
   color: var(--accent);
+}
+.llm-preset-caps {
+  display: block;
+  color: var(--ink-3);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  padding: 0 2px;
 }
 .link-btn {
   color: var(--accent);
@@ -428,15 +499,24 @@ dialog.llm-settings .llm-status-bar {
   padding: 0 10px;
   font-size: 0.75rem;
 }
+.llm-add-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--border-subtle);
+}
+.llm-add-row .llm-add + .llm-add {
+  border-left: 1px solid var(--border-subtle);
+}
 .llm-add {
   width: 100%;
-  height: 42px;
-  border-top: 1px solid var(--border-subtle);
+  height: 40px;
   font-weight: 560;
-  font-size: 0.8125rem;
+  font-size: 0.78125rem;
+  gap: 5px;
 }
 .llm-add:hover {
   color: var(--accent-hover);
+  background: var(--bg-surface);
 }
 .llm-confirm {
   margin-top: 18px;
@@ -464,6 +544,9 @@ dialog.llm-settings .llm-status-bar {
 
 @media (max-width: 640px) {
   .theme-cards {
+    grid-template-columns: 1fr;
+  }
+  .llm-image-opts {
     grid-template-columns: 1fr;
   }
   dialog.llm-settings .sheet-body {

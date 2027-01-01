@@ -5,6 +5,7 @@ import {
   fragment,
   object,
   parse,
+  readJsonBodyStream,
   type Call,
   type ChatMessage,
   type ChatRoute,
@@ -259,15 +260,99 @@ export async function readResponsesTurn(
   return { message, text, calls, usage }
 }
 
+export async function readResponsesJsonTurn(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onText: (delta: string) => void,
+): Promise<Reply> {
+  const resp = await readJsonBodyStream(body, signal)
+  signal.throwIfAborted()
+  if (resp.error != null || resp.status === 'failed')
+    throw new ChatError('供应商返回业务错误，请检查模型、凭据与额度。')
+  if (resp.status === 'incomplete')
+    throw new ChatError('模型输出被截断，请提高输出上限或缩小范围。')
+  const usage: Reply['usage'] = {}
+  const rawUsage = resp.usage as ChatMessage | undefined
+  if (rawUsage && typeof rawUsage === 'object') {
+    const inputTokens = rawUsage.input_tokens
+    const outputTokens = rawUsage.output_tokens
+    const totalTokens = rawUsage.total_tokens
+    if (
+      typeof inputTokens === 'number' &&
+      Number.isSafeInteger(inputTokens) &&
+      inputTokens > 0
+    )
+      usage.prompt_tokens = inputTokens
+    if (
+      typeof outputTokens === 'number' &&
+      Number.isSafeInteger(outputTokens) &&
+      outputTokens > 0
+    )
+      usage.completion_tokens = outputTokens
+    if (
+      typeof totalTokens === 'number' &&
+      Number.isSafeInteger(totalTokens) &&
+      totalTokens > 0
+    )
+      usage.total_tokens = totalTokens
+  }
+  let text = ''
+  const calls: Call[] = []
+  const ids = new Set<string>()
+  if (Array.isArray(resp.output)) {
+    for (const rawItem of resp.output) {
+      const item = object(rawItem)
+      if (item.type === 'message' && Array.isArray(item.content)) {
+        for (const rawPart of item.content) {
+          const part = object(rawPart)
+          if (
+            part.type === 'output_text' &&
+            typeof part.text === 'string' &&
+            part.text
+          ) {
+            text += part.text
+          }
+        }
+      } else if (item.type === 'function_call') {
+        const id = fragment(item.call_id) || fragment(item.id)
+        const name = fragment(item.name)
+        const args = fragment(item.arguments)
+        check(
+          id.trim() && !ids.has(id) && name.trim(),
+          '模型返回了缺失或重复的工具调用。',
+        )
+        parse(args)
+        ids.add(id)
+        calls.push({ id, name, arguments: args })
+      }
+    }
+  }
+  if (text) onText(text)
+  check(calls.length || text.trim(), '模型没有返回文本或工具调用。')
+  const message: ChatMessage = {
+    role: 'assistant',
+    content: text || null,
+    ...(calls.length && {
+      tool_calls: calls.map((call) => ({
+        id: call.id,
+        type: 'function',
+        function: { name: call.name, arguments: call.arguments },
+      })),
+    }),
+  }
+  return { message, text, calls, usage }
+}
+
 export const openaiResponsesAdapter: ProtocolAdapter = {
   id: 'responses',
   buildRequest(route: ChatRoute, url: URL, messages: ChatMessage[], tools: ChatMessage[]) {
+    const stream = route.streaming !== false
     const { input, instructions } = toResponsesInput(messages)
     return {
       url,
       headers: {
         'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
+        Accept: stream ? 'text/event-stream' : 'application/json',
         ...(route.apiKey && { Authorization: 'Bearer ' + route.apiKey }),
       },
       body: {
@@ -275,7 +360,7 @@ export const openaiResponsesAdapter: ProtocolAdapter = {
         input,
         ...(instructions && { instructions }),
         ...(tools.length && { tools: toResponsesTools(tools) }),
-        stream: true,
+        stream,
         max_output_tokens: route.maxTokens,
         ...(route.temperature !== undefined && {
           temperature: route.temperature,
@@ -287,4 +372,5 @@ export const openaiResponsesAdapter: ProtocolAdapter = {
     }
   },
   readTurn: readResponsesTurn,
+  readJsonTurn: readResponsesJsonTurn,
 }
