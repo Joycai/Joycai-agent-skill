@@ -25,7 +25,7 @@
     bottom: 0;
     right: 0;
     width: min(368px, 100%);
-    z-index: 25;
+    z-index: var(--z-drawer);
     box-shadow: -16px 0 60px rgba(0, 0, 0, 0.2);
     transform: translateX(100%);
     visibility: hidden;
@@ -65,7 +65,7 @@
     bottom: 0;
     left: 0;
     width: 242px;
-    z-index: 30;
+    z-index: var(--z-rail);
     display: flex;
     box-shadow: 16px 0 50px rgba(0, 0, 0, 0.22);
     transform: translateX(-100%);
@@ -87,7 +87,7 @@
     display: block;
     position: fixed;
     inset: 0;
-    z-index: 28;
+    z-index: var(--z-scrim);
     background: var(--scrim);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
@@ -124,7 +124,7 @@
     gap: 5px;
   }
   :root[data-desktop='darwin'] .toolbar {
-    padding-left: 82px;
+    padding-left: var(--darwin-traffic-w);
   }
   .toolbar-title h1 {
     font-size: 0.875rem;

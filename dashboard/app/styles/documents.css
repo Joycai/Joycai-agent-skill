@@ -581,7 +581,7 @@
 
 .docs-index-bar {
   position: relative;
-  z-index: 2;
+  z-index: var(--z-sticky);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

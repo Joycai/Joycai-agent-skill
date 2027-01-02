@@ -8,7 +8,7 @@ import {
 import { SyncError } from '../core/errors.ts'
 import type { inspectScope } from '../project/media.ts'
 import { chat, type ChatMessage } from '../providers/protocols/registry.ts'
-import { providerAction, resolveModel } from '../providers.ts'
+import { resolveModel } from '../providers.ts'
 import { getUpload } from '../uploads.ts'
 import { prepareVisionImages, thumbnailBuffer } from '../vision-images.ts'
 import { observations, observeImages } from '../vision.ts'

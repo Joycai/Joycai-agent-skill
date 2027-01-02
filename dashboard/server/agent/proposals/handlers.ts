@@ -6,13 +6,38 @@ import type { ProposalExecutionContext, ProposalHandler } from './types.ts'
 
 function applySnapshot(
   ctx: ProposalExecutionContext,
-  snapshot: { fingerprint: string; meta?: { revision?: number }; [k: string]: unknown } | null | undefined,
+  snapshot:
+    | {
+        fingerprint: string
+        meta?: {
+          revision?: number
+          categories?: string[]
+          subcategories?: Record<string, string[]>
+        }
+        [k: string]: unknown
+      }
+    | null
+    | undefined,
 ) {
   if (!snapshot) return
   ctx.snapshot = snapshot
   ctx.currentFingerprint = snapshot.fingerprint
-  if (snapshot.meta && typeof snapshot.meta.revision === 'number') {
-    ctx.currentRevision = snapshot.meta.revision
+  if (snapshot.meta) {
+    if (typeof snapshot.meta.revision === 'number') {
+      ctx.currentRevision = snapshot.meta.revision
+    }
+    ctx.meta = {
+      ...ctx.meta,
+      ...(typeof snapshot.meta.revision === 'number'
+        ? { revision: snapshot.meta.revision }
+        : {}),
+      ...(Array.isArray(snapshot.meta.categories)
+        ? { categories: snapshot.meta.categories }
+        : {}),
+      ...(snapshot.meta.subcategories !== undefined
+        ? { subcategories: snapshot.meta.subcategories }
+        : {}),
+    }
   }
 }
 
@@ -59,13 +84,7 @@ export const artworkProposalHandler: ProposalHandler = {
           : {}),
       },
     )
-    if (snapshot) {
-      ctx.snapshot = snapshot
-      ctx.currentFingerprint = snapshot.fingerprint
-      if (snapshot.meta && typeof snapshot.meta.revision === 'number') {
-        ctx.currentRevision = snapshot.meta.revision
-      }
-    }
+    applySnapshot(ctx, snapshot)
   },
 }
 
@@ -125,13 +144,7 @@ export const metadataPatchProposalHandler: ProposalHandler = {
       undefined,
       query,
     )
-    if (snapshot) {
-      ctx.snapshot = snapshot
-      ctx.currentFingerprint = snapshot.fingerprint
-      if (snapshot.meta && typeof snapshot.meta.revision === 'number') {
-        ctx.currentRevision = snapshot.meta.revision
-      }
-    }
+    applySnapshot(ctx, snapshot)
   },
 }
 
@@ -251,12 +264,6 @@ export const deleteSamplesProposalHandler: ProposalHandler = {
       ctx.currentFingerprint,
       ctx.query,
     )
-    if (snapshot) {
-      ctx.snapshot = snapshot
-      ctx.currentFingerprint = snapshot.fingerprint
-      if (snapshot.meta && typeof snapshot.meta.revision === 'number') {
-        ctx.currentRevision = snapshot.meta.revision
-      }
-    }
+    applySnapshot(ctx, snapshot)
   },
 }

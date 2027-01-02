@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Tags,
   ChartNoAxesColumn,
@@ -40,6 +40,7 @@ import { Matches, Ribbon, TurnHeader } from './components/assistant/TurnTimeline
 import { rejectRun, type Turn } from './components/assistant/types'
 import { useAssistantAttachments } from './hooks/useAssistantAttachments'
 import { useLocalCliModels } from './hooks/useLocalCliModels'
+import { POLL_INTERVALS } from './lib/constants'
 
 export default function Assistant({
   open,
@@ -101,9 +102,9 @@ export default function Assistant({
   const activePlanTaskIds = turns
     .filter((t) => t.planTaskId && t.planRunning)
     .map((t) => t.planTaskId!)
-  const hasRunningPlan = activePlanTaskIds.length > 0
-  const running =
-    sending || activeRunTaskIds.length > 0 || activePlanTaskIds.length > 0
+  const hasRunningPlan = turns.some((t) => Boolean(t.planRunning))
+  const runActive = sending || activeRunTaskIds.length > 0
+  const running = runActive || hasRunningPlan
   const [batch, setBatch] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
   const thread = useRef('')
@@ -113,6 +114,7 @@ export default function Assistant({
     controller?: AbortController
   } | null>(null)
   const localAbortRef = useRef<AbortController | null>(null)
+  const planAbortRef = useRef<AbortController | null>(null)
   const hydratedTasksRef = useRef<Set<string>>(new Set())
   const mountedRef = useRef(true)
   const prevProjectIdRef = useRef<string | undefined>(snapshot?.id)
@@ -124,7 +126,9 @@ export default function Assistant({
   }, [])
   const lastFocusSeqRef = useRef(0)
   const onTasksMutatedRef = useRef(onTasksMutated)
-  onTasksMutatedRef.current = onTasksMutated
+  useLayoutEffect(() => {
+    onTasksMutatedRef.current = onTasksMutated
+  })
   const conversationRef = useRef<HTMLDivElement>(null)
   const stickToBottomRef = useRef(true)
   const end = useRef<HTMLDivElement>(null)
@@ -352,42 +356,37 @@ export default function Assistant({
   function stop() {
     localAbortRef.current?.abort()
     localAbortRef.current = null
+    planAbortRef.current?.abort()
+    planAbortRef.current = null
     const a = active.current
     active.current = null
     const cancelledTaskIds = new Set<string>()
+    const currentTurns = turnsRef.current
     if (a) {
       a.controller?.abort()
       if (a.taskId) {
-        cancelledTaskIds.add(a.taskId)
-        setTurns((prev) =>
-          prev.map((t) =>
-            t.taskId === a.taskId
-              ? {
-                  ...t,
-                  taskRunning: false,
-                  status: '',
-                  error: true,
-                  text: t.text || '已停止，未应用修改。',
-                }
-              : t,
-          ),
-        )
+        if (currentTurns.some((t) => t.taskId === a.taskId && t.taskRunning)) {
+          cancelledTaskIds.add(a.taskId)
+        }
       } else if (a.key) {
         void rejectRun(a.key).finally(() => onTasksMutatedRef.current?.())
       }
     }
-    for (const t of turnsRef.current) {
+    let hasUnstartedPlan = false
+    for (const t of currentTurns) {
       if (t.taskId && t.taskRunning) {
         cancelledTaskIds.add(t.taskId)
       }
       if (t.planTaskId && t.planRunning) {
         cancelledTaskIds.add(t.planTaskId)
+      } else if (t.planRunning) {
+        hasUnstartedPlan = true
       }
     }
-    if (cancelledTaskIds.size) {
+    if (cancelledTaskIds.size || hasUnstartedPlan) {
       setTurns((prev) =>
         prev.map((t) =>
-          t.taskId && cancelledTaskIds.has(t.taskId)
+          t.taskId && t.taskRunning && cancelledTaskIds.has(t.taskId)
             ? {
                 ...t,
                 taskRunning: false,
@@ -402,7 +401,13 @@ export default function Assistant({
                   status: '',
                   text: t.text || '已停止生成。',
                 }
-              : t,
+              : t.planRunning && !t.planTaskId
+                ? {
+                    ...t,
+                    planRunning: false,
+                    status: '',
+                  }
+                : t,
         ),
       )
       for (const targetTaskId of cancelledTaskIds) {
@@ -419,6 +424,8 @@ export default function Assistant({
       // Only abort local pre-request controllers; background server tasks stay alive.
       localAbortRef.current?.abort()
       localAbortRef.current = null
+      planAbortRef.current?.abort()
+      planAbortRef.current = null
     }
   }, [])
 
@@ -811,15 +818,18 @@ export default function Assistant({
           )
           return
         }
-        const delay = Math.min(450 * 2 ** (failureCount - 1), 5000)
+        const delay = Math.min(
+          POLL_INTERVALS.assistantActiveMs * 2 ** (failureCount - 1),
+          POLL_INTERVALS.assistantMaxBackoffMs,
+        )
         timer = setTimeout(poll, delay)
       } else {
         failureCount = 0
-        timer = setTimeout(poll, 450)
+        timer = setTimeout(poll, POLL_INTERVALS.assistantActiveMs)
       }
     }
 
-    timer = setTimeout(poll, 350)
+    timer = setTimeout(poll, POLL_INTERVALS.assistantInitialMs)
     return () => {
       mounted = false
       if (timer) clearTimeout(timer)
@@ -956,8 +966,10 @@ export default function Assistant({
                 : '无法读取样本。',
           })
         } finally {
-          active.current = null
-          setSending(false)
+          if (active.current?.controller === controller) {
+            active.current = null
+            setSending(false)
+          }
         }
         return
       }
@@ -1132,8 +1144,8 @@ export default function Assistant({
         error: true,
       })
     } finally {
-      setSending(false)
       if (localAbortRef.current === controller) {
+        setSending(false)
         localAbortRef.current = null
       }
     }
@@ -1306,7 +1318,7 @@ export default function Assistant({
                 availableImageModels={availableImageModels}
                 localPrefs={localPrefs}
                 busy={busy}
-                running={running}
+                running={runActive}
                 previewed={previewed}
                 onPreviewReady={(runId) => setPreviewed(runId)}
                 onCancel={() => {
@@ -1370,8 +1382,16 @@ export default function Assistant({
                 onExecutePlan={async (
                   target,
                 ) => {
-                  if (!turn.proposal || !turn.imagePlan) return
-                  updateAt(i, { planRunning: true, status: '正在启动生图任务…' })
+                  if (!turn.proposal || !turn.imagePlan || !turn.id) return
+                  const turnId = turn.id
+                  const startProjectId = snapshot?.id
+                  planAbortRef.current?.abort()
+                  const controller = new AbortController()
+                  planAbortRef.current = controller
+                  updateTurnById(turnId, {
+                    planRunning: true,
+                    status: '正在启动生图任务…',
+                  })
                   try {
                     const payload =
                       target.kind === 'remote'
@@ -1395,22 +1415,50 @@ export default function Assistant({
                     const { task } = await live<{ task: AiTaskRecord }>(
                       'startImagePlan',
                       payload,
+                      controller.signal,
                     )
+                    if (
+                      controller.signal.aborted ||
+                      !mountedRef.current ||
+                      prevProjectIdRef.current !== startProjectId
+                    ) {
+                      void live('cancelTask', { taskId: task.taskId }).catch(
+                        () => null,
+                      )
+                      return
+                    }
                     hydratedTasksRef.current.add(task.taskId)
-                    updateAt(i, {
+                    updateTurnById(turnId, {
                       planTaskId: task.taskId,
                       planRunning: true,
                       status: task.progress.stage,
                     })
-                    onTasksMutated?.()
+                    onTasksMutatedRef.current?.()
                   } catch (e) {
-                    updateAt(i, {
+                    if (
+                      !mountedRef.current ||
+                      prevProjectIdRef.current !== startProjectId
+                    ) {
+                      return
+                    }
+                    if (controller.signal.aborted) {
+                      updateTurnById(turnId, {
+                        planRunning: false,
+                        status: '',
+                      })
+                      return
+                    }
+                    updateTurnById(turnId, {
                       planRunning: false,
                       status: '',
                       error: true,
                       text:
                         e instanceof Error ? e.message : '启动生图方案失败。',
                     })
+                  } finally {
+                    if (planAbortRef.current === controller) {
+                      planAbortRef.current = null
+                    }
                   }
                 }}
               />

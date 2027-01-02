@@ -60,6 +60,7 @@ import {
 } from './batch-adapter.ts'
 import {
   getTaskMap,
+  invalidateWorkspaceInitTasks,
   isFinished,
   lookupProjectTitle,
   pruneTasks,
@@ -332,29 +333,13 @@ export async function applyWorkspaceInitTask(
     throw new SyncError('初始化方案正在写入中，请勿重复提交。', 409)
   }
   entry.applying = true
+  entry.status = 'running'
+  entry.updatedAt = Date.now()
+  entry.progress = { stage: '正在备份并写入工作区…', detail: entry.subtitle }
   try {
-    const currentProjectHash = await hashProjectJson(root)
-    if (
-      entry.workspaceProjectHash !== undefined &&
-      currentProjectHash !== entry.workspaceProjectHash
-    ) {
-      const doneAt = Date.now()
-      entry.status = 'cancelled'
-      entry.updatedAt = doneAt
-      entry.finishedAt = doneAt
-      entry.progress = { stage: '目录状态已变化，方案已失效', detail: entry.subtitle }
-      entry.workspaceInitPlan = undefined
-      entry.result = undefined
-      throw new SyncError(
-        '目标目录在后台生成期间已发生变化，请重新检查并生成初始化方案。',
-        409,
-      )
-    }
-
-    entry.status = 'running'
-    entry.updatedAt = Date.now()
-    entry.progress = { stage: '正在备份并写入工作区…', detail: entry.subtitle }
-    const snapshot = await applyWorkspaceInitPlan(db, root, plan, query)
+    const snapshot = await applyWorkspaceInitPlan(db, root, plan, query, {
+      expectedProjectHash: entry.workspaceProjectHash,
+    })
     if (!snapshot) {
       throw new SyncError('初始化完成但未能打开项目快照，请重试。', 500)
     }
@@ -369,9 +354,18 @@ export async function applyWorkspaceInitTask(
     entry.progress = { stage: '已初始化并打开项目', detail: entry.subtitle }
     entry.workspaceInitPlan = undefined
     entry.result = undefined
+    invalidateWorkspaceInitTasks(root, '目录已完成初始化，其他草案已失效')
     return snapshot
   } catch (err) {
-    if (entry.status === 'running') {
+    if (err instanceof SyncError && err.code === 'WORKSPACE_CHANGED') {
+      const doneAt = Date.now()
+      entry.status = 'cancelled'
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+      entry.progress = { stage: '目录状态已变化，方案已失效', detail: entry.subtitle }
+      entry.workspaceInitPlan = undefined
+      entry.result = undefined
+    } else if (entry.status === 'running') {
       entry.status = 'needs_review'
       entry.updatedAt = Date.now()
       entry.progress = { stage: '写入失败，可重试或调整方案', detail: entry.subtitle }
@@ -484,6 +478,7 @@ export function startAssistantTask(
         accumulator.imagePlan = event.imagePlan
         accumulator.imports = event.imports
         accumulator.replacements = event.replacements
+        accumulator.extensions = event.extensions
         break
     }
   }
@@ -768,7 +763,7 @@ export async function dismissAiTask(
   const map = getTaskMap()
   const entry = map.get(taskId)
   if (!entry) return { ok: false }
-  if (entry.status === 'running') return { ok: false }
+  if (entry.status === 'running' || entry.applying) return { ok: false }
 
   if (resolution === 'applied' && entry.status === 'needs_review') {
     const now = Date.now()

@@ -233,7 +233,7 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
   }, 5000).unref()
   const runKey = `batch:${job.job}`
   const shutdownController = new AbortController()
-  getRuntimeStore().activeRuns.set(runKey, shutdownController)
+  getRuntimeStore().batchRuns.set(runKey, shutdownController)
   try {
     const store = db.prepare(
       'INSERT INTO batch_cache VALUES(?,?,?,?,?) ON CONFLICT(project,context,sha) DO UPDATE SET result=excluded.result, created=excluded.created',
@@ -341,8 +341,8 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
       .run(safeFailure(e), job.job, owner)
     void updated
   } finally {
-    if (getRuntimeStore().activeRuns.get(runKey) === shutdownController) {
-      getRuntimeStore().activeRuns.delete(runKey)
+    if (getRuntimeStore().batchRuns.get(runKey) === shutdownController) {
+      getRuntimeStore().batchRuns.delete(runKey)
     }
     clearInterval(timer)
     db.close()

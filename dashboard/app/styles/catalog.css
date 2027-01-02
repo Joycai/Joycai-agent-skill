@@ -360,6 +360,9 @@ article:hover .tick,
   box-shadow: var(--pop-shadow);
   color: var(--ink-1);
 }
+.frame .icon:hover:not(:disabled) {
+  background: var(--bg-surface);
+}
 .source {
   font-size: 0.78125rem;
   color: var(--ink-2);
@@ -399,7 +402,7 @@ article:hover .tick,
   left: 50%;
   max-width: calc(100% - 24px);
   transform: translate(-50%, 16px) scale(0.95);
-  z-index: 10;
+  z-index: var(--z-island);
   display: flex;
   align-items: center;
   gap: 6px;

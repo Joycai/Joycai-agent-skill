@@ -82,9 +82,20 @@ export function parseInline(text: string): InlineToken[] {
   let pos = 0
   let textBuf = ''
   let noBacktick = false
+  let noCloseBracket = false
+  let noCloseParenUntil = -1
+  let noSingleStarUntil = -1
   let noTripleStar = false
   let noDoubleStar = false
   let noDoubleTilde = false
+
+  const lineEndFrom = (from: number): number => {
+    const nl = text.indexOf('\n', from)
+    const cr = text.indexOf('\r', from)
+    if (nl === -1) return cr === -1 ? text.length : cr
+    if (cr === -1) return nl
+    return Math.min(nl, cr)
+  }
 
   const flushText = () => {
     if (textBuf) {
@@ -121,9 +132,14 @@ export function parseInline(text: string): InlineToken[] {
     }
 
     // Image ![alt](url)
-    if (ch === '!' && text[pos + 1] === '[') {
+    if (ch === '!' && text[pos + 1] === '[' && !noCloseBracket) {
       const closeBracket = text.indexOf(']', pos + 2)
-      if (closeBracket !== -1 && text[closeBracket + 1] === '(') {
+      if (closeBracket === -1) {
+        noCloseBracket = true
+      } else if (
+        text[closeBracket + 1] === '(' &&
+        closeBracket + 2 >= noCloseParenUntil
+      ) {
         const closeParen = findBalancedUrlEnd(text, closeBracket + 2)
         if (closeParen !== -1) {
           flushText()
@@ -136,13 +152,24 @@ export function parseInline(text: string): InlineToken[] {
           pos = closeParen + 1
           continue
         }
+        const lineEnd = lineEndFrom(closeBracket + 2)
+        const nextClose = text.indexOf(')', closeBracket + 2)
+        if (nextClose === -1 || nextClose >= lineEnd) {
+          noCloseParenUntil = lineEnd
+        }
       }
     }
 
     // Link [label](url)
-    if (ch === '[') {
+    if (ch === '[' && !noCloseBracket) {
       const closeBracket = text.indexOf(']', pos + 1)
-      if (closeBracket > pos + 1 && text[closeBracket + 1] === '(') {
+      if (closeBracket === -1) {
+        noCloseBracket = true
+      } else if (
+        closeBracket > pos + 1 &&
+        text[closeBracket + 1] === '(' &&
+        closeBracket + 2 >= noCloseParenUntil
+      ) {
         const closeParen = findBalancedUrlEnd(text, closeBracket + 2)
         if (closeParen !== -1) {
           flushText()
@@ -154,6 +181,11 @@ export function parseInline(text: string): InlineToken[] {
           tokens.push({ type: 'link', label, href })
           pos = closeParen + 1
           continue
+        }
+        const lineEnd = lineEndFrom(closeBracket + 2)
+        const nextClose = text.indexOf(')', closeBracket + 2)
+        if (nextClose === -1 || nextClose >= lineEnd) {
+          noCloseParenUntil = lineEnd
         }
       }
     }
@@ -217,7 +249,7 @@ export function parseInline(text: string): InlineToken[] {
     }
 
     // Italic *...* with CommonMark-like whitespace flanking checks
-    if (ch === '*' && text[pos + 1] !== '*') {
+    if (ch === '*' && text[pos + 1] !== '*' && pos >= noSingleStarUntil) {
       const next = text[pos + 1]
       if (next && !/\s/.test(next)) {
         const end = findClosingSingleStar(text, pos)
@@ -229,6 +261,9 @@ export function parseInline(text: string): InlineToken[] {
           })
           pos = end + 1
           continue
+        }
+        if (end === -1) {
+          noSingleStarUntil = lineEndFrom(pos + 1)
         }
       }
     }

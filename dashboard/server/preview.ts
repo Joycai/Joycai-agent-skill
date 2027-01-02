@@ -2,6 +2,7 @@ import { open, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import type { BigIntStats } from 'node:fs'
 import sharp from 'sharp'
+import { SyncError } from './core/errors.ts'
 import { getRuntimeStore, type PreviewImage } from './core/runtime-store.ts'
 
 // Gallery previews are local only. Bound both memory use and simultaneous
@@ -29,9 +30,9 @@ async function readPreview(path: string, key: string) {
       version(path, current) !== key ||
       (await realpath(path)) !== path
     )
-      throw Error('图片已变化')
+      throw new SyncError('图片已变化', 409)
     if (current.size > BigInt(MAX_PREVIEW_SOURCE_BYTES)) {
-      throw Error('图片文件超过 128 MiB 预览上限')
+      throw new SyncError('图片文件超过 128 MiB 预览上限', 413)
     }
     return await file.readFile()
   } finally {

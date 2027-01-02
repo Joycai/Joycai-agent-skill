@@ -128,12 +128,15 @@
   --r-pill: 9999px;
 
   /* Z-index hierarchy */
+  --z-base: 1;
   --z-sticky: 2;
+  --z-overlay: 5;
   --z-island: 10;
   --z-toolbar: 20;
   --z-drawer: 25;
   --z-scrim: 28;
   --z-rail: 30;
+  --z-floating: 60;
   --z-popover: 80;
   --z-toast: 90;
 

@@ -7,6 +7,7 @@ export type SyncErrorCode =
   | 'NOT_FOUND'
   | 'FORBIDDEN'
   | 'CONFLICT'
+  | 'WORKSPACE_CHANGED'
 
 export class SyncError extends Error {
   status: number

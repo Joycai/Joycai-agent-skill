@@ -121,6 +121,7 @@ async function setupVerifiedProvider(db) {
 
 test('openChosenRoot detects old skill directory without .studio and returns needsInit summary', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'framebase-init-detect-'))
+  const prevDataDir = process.env.FRAMEBASE_DATA_DIR
   process.env.FRAMEBASE_DATA_DIR = join(dir, 'db')
   const root = await realpath(dir)
   const legacy = join(root, 'legacy-skill-dir')
@@ -136,6 +137,8 @@ test('openChosenRoot detects old skill directory without .studio and returns nee
     clearRuntimeStore()
     db.close()
     await rm(dir, { recursive: true, force: true })
+    if (prevDataDir === undefined) delete process.env.FRAMEBASE_DATA_DIR
+    else process.env.FRAMEBASE_DATA_DIR = prevDataDir
   })
 
   await assert.rejects(
@@ -159,6 +162,7 @@ test('openChosenRoot detects old skill directory without .studio and returns nee
 
 test('templateInitWorkspace initializes legacy dir, preserves custom AGENTS.md & INDEX.md, and opens snapshot', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'framebase-init-tpl-'))
+  const prevDataDir = process.env.FRAMEBASE_DATA_DIR
   process.env.FRAMEBASE_DATA_DIR = join(dir, 'db')
   const root = await realpath(dir)
   const legacy = join(root, 'my-legacy')
@@ -175,6 +179,8 @@ test('templateInitWorkspace initializes legacy dir, preserves custom AGENTS.md &
     clearRuntimeStore()
     db.close()
     await rm(dir, { recursive: true, force: true })
+    if (prevDataDir === undefined) delete process.env.FRAMEBASE_DATA_DIR
+    else process.env.FRAMEBASE_DATA_DIR = prevDataDir
   })
 
   const repairToken = rememberRepair(legacy)
@@ -203,6 +209,7 @@ test('templateInitWorkspace initializes legacy dir, preserves custom AGENTS.md &
 
 test('startWorkspaceInitTask retries once on invalid JSON/schema, previews, backs up, and applies categories', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'framebase-init-ai-'))
+  const prevDataDir = process.env.FRAMEBASE_DATA_DIR
   process.env.FRAMEBASE_DATA_DIR = join(dir, 'db')
   const root = await realpath(dir)
   const projectDir = join(root, 'ai-legacy')
@@ -218,6 +225,8 @@ test('startWorkspaceInitTask retries once on invalid JSON/schema, previews, back
     clearRuntimeStore()
     db.close()
     await rm(dir, { recursive: true, force: true })
+    if (prevDataDir === undefined) delete process.env.FRAMEBASE_DATA_DIR
+    else process.env.FRAMEBASE_DATA_DIR = prevDataDir
   })
 
   const { modelId, verifiedAt } = await setupVerifiedProvider(db)
@@ -324,6 +333,7 @@ test('startWorkspaceInitTask retries once on invalid JSON/schema, previews, back
 
 test('cancelAiTask aborts a running workspace_init task cleanly', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'framebase-init-cancel-'))
+  const prevDataDir = process.env.FRAMEBASE_DATA_DIR
   process.env.FRAMEBASE_DATA_DIR = join(dir, 'db')
   const root = await realpath(dir)
   const projectDir = join(root, 'cancel-dir')
@@ -334,6 +344,8 @@ test('cancelAiTask aborts a running workspace_init task cleanly', async (t) => {
     clearRuntimeStore()
     db.close()
     await rm(dir, { recursive: true, force: true })
+    if (prevDataDir === undefined) delete process.env.FRAMEBASE_DATA_DIR
+    else process.env.FRAMEBASE_DATA_DIR = prevDataDir
   })
 
   const { modelId, verifiedAt } = await setupVerifiedProvider(db)
@@ -360,6 +372,7 @@ test('cancelAiTask aborts a running workspace_init task cleanly', async (t) => {
 
 test('security checks: symlink .studio, missing dir, and path traversal sanitization', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'framebase-init-sec-'))
+  const prevDataDir = process.env.FRAMEBASE_DATA_DIR
   process.env.FRAMEBASE_DATA_DIR = join(dir, 'db')
   const root = await realpath(dir)
   const outside = join(root, 'outside')
@@ -374,6 +387,8 @@ test('security checks: symlink .studio, missing dir, and path traversal sanitiza
     clearRuntimeStore()
     db.close()
     await rm(dir, { recursive: true, force: true })
+    if (prevDataDir === undefined) delete process.env.FRAMEBASE_DATA_DIR
+    else process.env.FRAMEBASE_DATA_DIR = prevDataDir
   })
 
   // Symlink .studio must be rejected with 422

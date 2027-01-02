@@ -5,14 +5,14 @@ import { useEffect, useState } from 'react'
 /**
  * Shared 1-second wall-clock hook so multiple active task rows can reuse one interval.
  */
-export function useNowClock(active: boolean): number {
+export function useNowClock(active: boolean, refreshKey?: unknown): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!active) return
     setNow(Date.now())
+    if (!active) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [active])
+  }, [active, refreshKey])
   return now
 }
 

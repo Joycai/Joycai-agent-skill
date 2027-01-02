@@ -5,7 +5,6 @@ import {
   readdir,
   readFile,
   realpath,
-  rename,
   rm,
   stat,
   writeFile,
@@ -14,10 +13,8 @@ import {
   basename,
   dirname,
   extname,
-  isAbsolute,
   join,
   relative,
-  resolve,
 } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
@@ -31,6 +28,7 @@ import {
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
 import {
+  isPathInsideResolvedRoot,
   readBoundedUtf8,
   resolveRealLockKey,
   withProjectWriteLock,
@@ -233,8 +231,7 @@ async function resolveSafeExistingPath(
       realpath(full),
     ])
     if (info.isSymbolicLink()) return false
-    const relPath = relative(realRoot, resolved)
-    if (relPath !== '' && (relPath.startsWith('..') || isAbsolute(relPath))) {
+    if (!isPathInsideResolvedRoot(realRoot, resolved)) {
       return false
     }
     if (expect === 'file') return info.isFile()
@@ -1064,11 +1061,12 @@ export async function applyWorkspaceInitPlan(
   root: string,
   plan: NormalizedWorkspaceInitPlan,
   query?: CatalogQuery,
+  options?: { expectedProjectHash?: string | null },
 ) {
   await assertSafeWorkspaceRoot(root)
   const lockKey = `workspace:${await resolveRealLockKey(root)}`
   return withProjectWriteLock(lockKey, () =>
-    applyWorkspaceInitPlanLocked(db, root, plan, query),
+    applyWorkspaceInitPlanLocked(db, root, plan, query, options),
   )
 }
 
@@ -1077,8 +1075,20 @@ async function applyWorkspaceInitPlanLocked(
   root: string,
   plan: NormalizedWorkspaceInitPlan,
   query?: CatalogQuery,
+  options?: { expectedProjectHash?: string | null },
 ) {
   await assertSafeWorkspaceRoot(root)
+  if (options?.expectedProjectHash !== undefined) {
+    const currentProjectHash = await hashProjectJson(root)
+    if (currentProjectHash !== options.expectedProjectHash) {
+      throw new SyncError(
+        '目标目录在后台生成期间已发生变化，请重新检查并生成初始化方案。',
+        409,
+        undefined,
+        'WORKSPACE_CHANGED',
+      )
+    }
+  }
   const createdFiles: string[] = []
   const backups: Array<{ target: string; backupPath: string; raw: Buffer }> = []
   const stamp = formatStamp()

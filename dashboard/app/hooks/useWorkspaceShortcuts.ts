@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 
 export function useWorkspaceShortcuts({
   workspaceMode,
@@ -16,11 +16,13 @@ export function useWorkspaceShortcuts({
   onEscape: () => void
 }) {
   const onChangeViewRef = useRef(onChangeView)
-  onChangeViewRef.current = onChangeView
   const onEscapeRef = useRef(onEscape)
-  onEscapeRef.current = onEscape
   const modeRef = useRef(workspaceMode)
-  modeRef.current = workspaceMode
+  useLayoutEffect(() => {
+    onChangeViewRef.current = onChangeView
+    onEscapeRef.current = onEscape
+    modeRef.current = workspaceMode
+  })
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { useNowClock } from '../../hooks/useElapsedClock'
+import { usePopoverDismiss } from '../ui/usePopoverDismiss'
 import {
   Activity,
   Ban,
@@ -53,7 +54,7 @@ export function TaskActivityButton({
   onClearFinished: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const now = useNowClock(open && activeCount > 0)
+  const now = useNowClock(open && activeCount > 0, open)
   const wrapRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelId = useId()
@@ -66,32 +67,17 @@ export function TaskActivityButton({
   )
   const hasFailed = tasks.some((t) => t.status === 'failed')
 
+  usePopoverDismiss(open, wrapRef, (reason) => {
+    setOpen(false)
+    if (reason === 'escape') {
+      triggerRef.current?.focus()
+    }
+  })
+
   useEffect(() => {
     if (!open) return
     const panel = wrapRef.current?.querySelector<HTMLElement>('.task-popover')
     panel?.focus()
-    function onPointer(e: PointerEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    function onFocusIn(e: FocusEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        setOpen(false)
-        triggerRef.current?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', onPointer)
-    document.addEventListener('focusin', onFocusIn)
-    document.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer)
-      document.removeEventListener('focusin', onFocusIn)
-      document.removeEventListener('keydown', onKey, true)
-    }
   }, [open])
 
   const triggerLabel =

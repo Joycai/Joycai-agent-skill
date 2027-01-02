@@ -164,7 +164,7 @@ export async function approveProposal(
     ).run(runId)
     throw e
   } finally {
-    imageLookup.discard(runId)
+    if (committed) imageLookup.discard(runId)
   }
 }
 

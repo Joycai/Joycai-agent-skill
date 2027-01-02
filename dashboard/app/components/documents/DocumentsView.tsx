@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { CircleAlert, FileText, FolderOpen } from 'lucide-react'
 import {
   defaultCategoryForOrigin,
@@ -148,7 +148,15 @@ export function DocumentsView({
     [documents, search, origin, category],
   )
 
+  const isSessionDirty = Boolean(
+    editSession && draftContent !== editSession.baseContent,
+  )
+
   const activeDoc = useMemo(() => {
+    if (isSessionDirty && editSession) {
+      const pinned = documents.find((d) => d.path === editSession.path)
+      if (pinned) return pinned
+    }
     if (selectedPath) {
       const exact = filtered.find((d) => d.path === selectedPath)
       if (exact) return exact
@@ -156,7 +164,7 @@ export function DocumentsView({
       if (inAll && !search.trim() && origin === 'all' && !category) return inAll
     }
     return filtered[0] ?? null
-  }, [filtered, documents, selectedPath, search, origin, category])
+  }, [filtered, documents, selectedPath, search, origin, category, isSessionDirty, editSession])
 
   const activeDocKey = activeDoc ? `${activeDoc.path}:${activeDoc.mtimeMs ?? ''}` : ''
   const originalContent = activeDoc?.content ?? ''
@@ -174,8 +182,10 @@ export function DocumentsView({
       activeDoc.mtimeMs !== undefined &&
       activeDoc.mtimeMs !== editSession.baseMtimeMs,
   )
-  activeDocPathRef.current = activeDoc?.path ?? null
-  dirtyRef.current = isDirty
+  useLayoutEffect(() => {
+    activeDocPathRef.current = activeDoc?.path ?? null
+    dirtyRef.current = isDirty
+  })
 
   useEffect(() => {
     if (readerBodyRef.current) readerBodyRef.current.scrollTop = 0
@@ -279,7 +289,9 @@ export function DocumentsView({
   }
 
   const confirmDiscardRef = useRef(confirmDiscardIfDirty)
-  confirmDiscardRef.current = confirmDiscardIfDirty
+  useLayoutEffect(() => {
+    confirmDiscardRef.current = confirmDiscardIfDirty
+  })
   useEffect(() => {
     if (!confirmLeaveRef) return
     confirmLeaveRef.current = () => confirmDiscardRef.current()
@@ -600,7 +612,7 @@ export function DocumentsView({
           <p>当前工作区暂无 Markdown 文档</p>
           <small>支持读取 references/、tasks/ 以及项目根目录下的 .md 文件</small>
         </div>
-      ) : !filtered.length ? (
+      ) : !filtered.length && !isDirty ? (
         <div className="empty">
           <FolderOpen />
           <p>没有匹配的 Markdown 文档</p>
@@ -684,6 +696,7 @@ export function DocumentsView({
 
                 {viewMode === 'edit' && activeDoc.exists && (canEdit || isDirty) ? (
                   <DocumentEditor
+                    key={activeDoc.path}
                     docPath={activeDoc.path}
                     value={draftContent}
                     isDirty={isDirty}

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 export function Disclosure({
   summary,
@@ -17,21 +17,34 @@ export function Disclosure({
   className?: string
   children: ReactNode
 }) {
-  const detailsRef = useRef<HTMLDetailsElement>(null)
   const [internalOpen, setInternalOpen] = useState(defaultOpen)
   const isControlled = open !== undefined
   return (
     <details
-      ref={detailsRef}
       className={'ui-disclosure' + (className ? ' ' + className : '')}
       open={isControlled ? open : internalOpen}
-      onToggle={(e) => {
-        const next = e.currentTarget.open
-        if (!isControlled) setInternalOpen(next)
-        onToggle?.(next)
-      }}
+      onToggle={
+        isControlled
+          ? undefined
+          : (e) => {
+              const next = e.currentTarget.open
+              setInternalOpen(next)
+              onToggle?.(next)
+            }
+      }
     >
-      <summary>{summary}</summary>
+      <summary
+        onClick={
+          isControlled
+            ? (e) => {
+                e.preventDefault()
+                onToggle?.(!open)
+              }
+            : undefined
+        }
+      >
+        {summary}
+      </summary>
       <div className="ui-disclosure-body">{children}</div>
     </details>
   )

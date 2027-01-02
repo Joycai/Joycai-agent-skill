@@ -16,6 +16,7 @@ export async function startPickerServer({ pickDirectory }) {
 
   const server = createHttpServer(async (req, res) => {
     const sendJson = (status, body) => {
+      if (res.headersSent || res.writableEnded || res.destroyed) return
       res.writeHead(status, {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
@@ -40,6 +41,7 @@ export async function startPickerServer({ pickDirectory }) {
     busy = true
     try {
       let prompt = '选择 Reference Image Studio 项目根目录'
+      let raw = ''
       try {
         const chunks = []
         let size = 0
@@ -51,15 +53,22 @@ export async function startPickerServer({ pickDirectory }) {
           }
           chunks.push(chunk)
         }
-        const raw = Buffer.concat(chunks).toString('utf8')
-        if (raw) {
+        if (!req.complete || res.destroyed) {
+          return
+        }
+        raw = Buffer.concat(chunks).toString('utf8')
+      } catch {
+        return
+      }
+      if (raw) {
+        try {
           const parsed = JSON.parse(raw)
           if (typeof parsed?.prompt === 'string' && parsed.prompt.trim()) {
             prompt = parsed.prompt.trim().slice(0, 200)
           }
+        } catch {
+          /* fallback to default prompt */
         }
-      } catch {
-        /* fallback to default prompt */
       }
 
       const result = await pickDirectory(prompt)
@@ -98,6 +107,7 @@ export async function startPickerServer({ pickDirectory }) {
     url: `http://127.0.0.1:${addr.port}/pick-directory`,
     close() {
       try {
+        server.closeAllConnections?.()
         server.close()
       } catch {
         /* ignore */

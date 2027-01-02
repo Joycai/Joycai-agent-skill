@@ -86,7 +86,7 @@ export function isBlockedPrivateHost(hostname: string): boolean {
   if (isLoopbackHost(clean)) return false
   if (clean.includes(':')) {
     if (
-      clean.startsWith('fe80:') ||
+      /^fe[89ab][0-9a-f]:/.test(clean) ||
       clean.startsWith('fc') ||
       clean.startsWith('fd') ||
       clean.startsWith('::ffff:') ||

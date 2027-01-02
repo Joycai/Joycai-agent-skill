@@ -8,7 +8,7 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises'
-import { dirname, isAbsolute, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { getRuntimeStore } from './runtime-store.ts'
 
 /**
@@ -46,32 +46,23 @@ export async function writeFileAtomic(
 }
 
 /**
- * Cross-platform check verifying that `target` resolves strictly inside
- * `realRoot` (or equals `realRoot`). Always resolves `root` via `realpath`
- * first so macOS `/var` -> `/private/var` or symlinks do not misalign.
+ * Cross-platform check verifying that `realTarget` resolves strictly inside
+ * `realRoot` (or equals `realRoot`). Both paths must already be canonicalized
+ * via `realpath`. Allows in-root dotfiles such as `..notes.md`.
  */
-export async function isInsideRealRoot(
-  root: string,
-  target: string,
-): Promise<boolean> {
-  try {
-    const [realRoot, realTarget] = await Promise.all([
-      realpath(root),
-      realpath(target),
-    ])
-    const rel = relative(realRoot, realTarget)
-    return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
-  } catch {
-    return false
-  }
-}
-
 export function isPathInsideResolvedRoot(
   realRoot: string,
   realTarget: string,
 ): boolean {
   const rel = relative(realRoot, realTarget)
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  return (
+    rel === '' ||
+    (rel !== '..' &&
+      !rel.startsWith('..' + sep) &&
+      !rel.startsWith('../') &&
+      !rel.startsWith('..\\') &&
+      !isAbsolute(rel))
+  )
 }
 
 /**

@@ -48,14 +48,14 @@ export function createAsyncLogWriter(logDir, maxBytes = LIMITS.maxLogFileBytes) 
     logFile,
     write(chunk) {
       try {
-        if (!stream.destroyed) stream.write(chunk)
+        if (!stream.destroyed && !stream.writableEnded) stream.write(chunk)
       } catch {
         /* ignore */
       }
     },
     close() {
       try {
-        if (!stream.destroyed) stream.end()
+        if (!stream.destroyed && !stream.writableEnded) stream.end()
       } catch {
         /* ignore */
       }

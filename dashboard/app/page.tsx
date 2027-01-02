@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownUp,
   Check,
@@ -180,22 +180,16 @@ export default function Dashboard() {
     return confirmLeaveDocRef.current()
   }
   const desktopOpenProjectRef = useRef<() => void>(() => {})
-  desktopOpenProjectRef.current = () => {
-    if (document.querySelector('dialog[open]')) return
-    void guardDocumentLeave().then((ok) => {
-      if (ok) void loadLive('choose')
-    })
-  }
+  useLayoutEffect(() => {
+    desktopOpenProjectRef.current = () => {
+      if (document.querySelector('dialog[open]')) return
+      void guardDocumentLeave().then((ok) => {
+        if (ok) void loadLive('choose')
+      })
+    }
+  })
   useEffect(() => {
-    const desktop = (
-      window as Window & {
-        framebaseDesktop?: {
-          platform?: string
-          isDesktop?: boolean
-          onOpenProject?: (cb: () => void) => () => void
-        }
-      }
-    ).framebaseDesktop
+    const desktop = window.framebaseDesktop
     if (!desktop?.platform) return
     document.documentElement.dataset.desktop = desktop.platform
     const unsubscribe = desktop.onOpenProject?.(() =>

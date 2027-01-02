@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs'
 import { app, Menu, shell } from 'electron'
 import { APP_NAME, getDataDirLabel, IPC_CHANNELS } from './config.mjs'
 
@@ -38,7 +39,9 @@ export function buildAppMenu({ getMainWindow, getDataDir }) {
         {
           label: getDataDirLabel(),
           click: () => {
-            void shell.openPath(getDataDir())
+            const dir = getDataDir()
+            mkdirSync(dir, { recursive: true, mode: 0o700 })
+            void shell.openPath(dir)
           },
         },
         { type: 'separator' },
@@ -75,7 +78,7 @@ export function buildAppMenu({ getMainWindow, getDataDir }) {
       label: '窗口',
       submenu: [
         { role: 'minimize', label: '最小化' },
-        { role: 'zoom', label: '缩放' },
+        ...(isMac ? [{ role: 'zoom', label: '缩放' }] : []),
         ...(isMac ? [{ type: 'separator' }, { role: 'front', label: '前置全部窗口' }] : []),
       ],
     },

@@ -9,6 +9,7 @@ import {
   verify,
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
+import { resolveRealLockKey, withProjectWriteLock } from '../core/fs-safe.ts'
 import { getRuntimeStore } from '../core/runtime-store.ts'
 import { invalidateWorkspaceInitTasks } from '../agent/tasks/store.ts'
 import type { CatalogQuery } from '../../shared/catalog.ts'
@@ -270,8 +271,12 @@ export async function repairProject(
   query?: CatalogQuery,
 ) {
   const root = await resolveRepairRoot(db, target)
-  const report = await runRepairCli(root, true)
-  invalidatePendingWorkspaceInit(root)
+  const lockKey = `workspace:${await resolveRealLockKey(root)}`
+  const report = await withProjectWriteLock(lockKey, async () => {
+    const res = await runRepairCli(root, true)
+    invalidatePendingWorkspaceInit(root)
+    return res
+  })
   if (target.repairToken) getRuntimeStore().repairs.delete(target.repairToken)
   const id = await register(db, root)
   const snapshot = await synchronize(db, id, 'open', undefined, undefined, query)

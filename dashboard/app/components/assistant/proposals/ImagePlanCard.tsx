@@ -212,10 +212,10 @@ export function ImagePlanCard({
               onChange={(val) => {
                 setSelectionTouched(true)
                 setSelection(val)
-                if (!val.startsWith('remote:')) {
-                  const next = val as Engine
-                  setModel(localPrefs.models[next] ?? '')
-                  setEffort(localPrefs.efforts[next] ?? '')
+                const nextDecoded = decodeTargetKey(val)
+                if (nextDecoded?.kind === 'local') {
+                  setModel(localPrefs.models[nextDecoded.engine] ?? '')
+                  setEffort(localPrefs.efforts[nextDecoded.engine] ?? '')
                 }
               }}
             />

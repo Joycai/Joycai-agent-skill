@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Check,
   CircleAlert,
@@ -10,6 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
+import { UI_TIMINGS } from '../../lib/constants'
 import { MarkdownContent } from './MarkdownContent'
 
 export type DocumentAiProposal = {
@@ -60,10 +61,20 @@ export function DocumentEditor({
 }) {
   const [splitPreview, setSplitPreview] = useState(true)
   const [previewValue, setPreviewValue] = useState(value)
+  const prevSplitRef = useRef(splitPreview)
 
   useEffect(() => {
+    const justOpened = splitPreview && !prevSplitRef.current
+    prevSplitRef.current = splitPreview
     if (!splitPreview) return
-    const timer = setTimeout(() => setPreviewValue(value), 120)
+    if (justOpened) {
+      setPreviewValue(value)
+      return
+    }
+    const timer = setTimeout(
+      () => setPreviewValue(value),
+      UI_TIMINGS.editorPreviewDebounceMs,
+    )
     return () => clearTimeout(timer)
   }, [value, splitPreview])
 

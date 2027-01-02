@@ -1,6 +1,6 @@
 import { AGENT_ACTIONS, type AttachmentRef } from '../shared/agent'
 import type { CatalogCounts, CatalogPage, CatalogQuery } from '../shared/catalog'
-import { type Meta, type Media, type Change, type Patch, validateMeta } from '../shared/library'
+import { type Meta, type Media, validateMeta } from '../shared/library'
 import type {
   WorkspaceDirectorySummary,
   WorkspaceInitReason,

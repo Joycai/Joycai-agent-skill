@@ -118,9 +118,19 @@ function createMainWindow() {
 app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
     const origin = server.getOrigin()
-    if (isAllowedServerUrl(url, origin) && mainWindow && !mainWindow.isDestroyed()) {
-      void mainWindow.loadURL(url)
-    } else if (isExternalHttpUrl(url)) {
+    if (isAllowedServerUrl(url, origin)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      }
+    }
+    if (isExternalHttpUrl(url)) {
       void shell.openExternal(url)
     }
     return { action: 'deny' }
@@ -172,8 +182,14 @@ app.whenReady().then(async () => {
   try {
     picker = await startPickerServer({ pickDirectory })
     const { origin } = await server.start()
-    if (!win.isDestroyed() && !isQuitting) {
-      await win.loadURL(origin)
+    const targetWin =
+      mainWindow && !mainWindow.isDestroyed()
+        ? mainWindow
+        : !win.isDestroyed()
+          ? win
+          : null
+    if (targetWin && !isQuitting) {
+      await targetWin.loadURL(origin)
     }
   } catch (err) {
     if (isQuitting) return

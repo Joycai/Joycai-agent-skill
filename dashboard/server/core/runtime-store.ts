@@ -64,6 +64,7 @@ export type RuntimeStore = {
   uploads: Map<string, UploadEntryBase>
   pendingArtwork: Map<string, PendingArtworkEntry>
   activeRuns: Map<string, AbortController>
+  batchRuns: Map<string, AbortController>
   aiTasks: Map<string, AiTaskRuntimeEntry>
   preview: PreviewCacheState
 }
@@ -94,6 +95,7 @@ export function getRuntimeStore(): RuntimeStore {
           .framebaseUploads ?? new Map<string, UploadEntryBase>(),
       pendingArtwork: new Map<string, PendingArtworkEntry>(),
       activeRuns: (g.framebaseActiveRuns ??= new Map<string, AbortController>()),
+      batchRuns: new Map<string, AbortController>(),
       aiTasks: new Map<string, AiTaskRuntimeEntry>(),
       preview: {
         cache: new Map<string, PreviewImage>(),
@@ -134,8 +136,13 @@ export function clearRuntimeStore() {
   store.pendingArtwork.clear()
   for (const controller of store.activeRuns.values()) controller.abort()
   store.activeRuns.clear()
+  for (const controller of store.batchRuns.values()) controller.abort()
+  store.batchRuns.clear()
   for (const entry of store.aiTasks.values()) entry.stop.abort()
   store.aiTasks.clear()
+  store.preview.cache.clear()
+  store.preview.pending.clear()
+  store.preview.bytes = 0
   store.prompts.clear()
   store.repairs.clear()
   store.identities.clear()

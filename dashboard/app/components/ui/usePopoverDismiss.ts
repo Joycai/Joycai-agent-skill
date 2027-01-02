@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+
+export type PopoverDismissReason = 'outside' | 'focus' | 'escape'
 
 /**
  * Shared dismiss hook for non-dialog popovers and menus.
@@ -10,12 +12,14 @@ import { useEffect, useRef, type RefObject } from 'react'
 export function usePopoverDismiss(
   open: boolean,
   ref: RefObject<HTMLElement | null> | ReadonlyArray<RefObject<HTMLElement | null>>,
-  onClose: () => void,
+  onClose: (reason: PopoverDismissReason) => void,
 ) {
   const refLatest = useRef(ref)
-  refLatest.current = ref
   const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
+  useLayoutEffect(() => {
+    refLatest.current = ref
+    onCloseRef.current = onClose
+  })
 
   useEffect(() => {
     if (!open) return
@@ -27,19 +31,19 @@ export function usePopoverDismiss(
     }
     const onPointerDown = (e: PointerEvent) => {
       if (!containsTarget(e.target)) {
-        onCloseRef.current()
+        onCloseRef.current('outside')
       }
     }
     const onFocusIn = (e: FocusEvent) => {
       if (!containsTarget(e.target)) {
-        onCloseRef.current()
+        onCloseRef.current('focus')
       }
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        onCloseRef.current()
+        onCloseRef.current('escape')
       }
     }
     document.addEventListener('pointerdown', onPointerDown)

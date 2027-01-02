@@ -76,7 +76,9 @@ export function useFloatingMenu(
   } = options
 
   const onOutOfViewRef = useRef(onOutOfView)
-  onOutOfViewRef.current = onOutOfView
+  useLayoutEffect(() => {
+    onOutOfViewRef.current = onOutOfView
+  })
 
   const [state, setState] = useState<FloatingMenuState>({
     direction: preferredDirection,

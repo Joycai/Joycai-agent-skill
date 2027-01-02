@@ -3,9 +3,7 @@ import { validateLocalRoute } from './local/validation.ts'
 import { basename } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
-  engineEfforts,
   engines,
-  localModelPattern,
   type Engine,
   type LocalEffort,
 } from '../../shared/agent.ts'
