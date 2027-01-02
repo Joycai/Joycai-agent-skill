@@ -226,7 +226,9 @@ test('startWorkspaceInitTask retries once on invalid JSON/schema, previews, back
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
     calls++
     if (calls === 1) {
-      // Invalid non-JSON reply to trigger 1-shot self-repair retry
+      // Invalid non-JSON reply to trigger 1-shot self-repair retry; delay slightly
+      // so the concurrent duplicate-start assertion observes the running task reliably.
+      await new Promise((r) => setTimeout(r, 80))
       return makeSse('not valid json at all', 15, init.signal)
     }
     const validReply = JSON.stringify({

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { NextRequest, NextResponse } from 'next/server'
-import { SyncError } from '../core/errors'
-import { getRuntimeStore } from '../core/runtime-store'
+import { NextRequest, NextResponse } from 'next/server.js'
+import { SyncError } from '../core/errors.ts'
+import { getRuntimeStore } from '../core/runtime-store.ts'
 
 export const SESSION_COOKIE = 'framebase-session'
 

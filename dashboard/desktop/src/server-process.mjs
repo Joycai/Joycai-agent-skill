@@ -1,0 +1,220 @@
+import { existsSync, mkdirSync } from 'node:fs'
+import { createServer as createNetServer } from 'node:net'
+import { join } from 'node:path'
+import { utilityProcess } from 'electron'
+import { LIMITS, resolveRuntimeDir, TIMINGS } from './config.mjs'
+import { createAsyncLogWriter, createLogTail } from './logger.mjs'
+import { resolveUserPath } from './shell-env.mjs'
+
+function getFreeLoopbackPort() {
+  return new Promise((resolvePort, reject) => {
+    const srv = createNetServer()
+    srv.unref()
+    srv.on('error', reject)
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address()
+      const port = addr && typeof addr === 'object' ? addr.port : 0
+      srv.close(() => {
+        if (port > 0) resolvePort(port)
+        else reject(new Error('无法分配本地监听端口。'))
+      })
+    })
+  })
+}
+
+async function waitForHealth(origin, childExited) {
+  const deadline = Date.now() + TIMINGS.healthTimeoutMs
+  while (Date.now() < deadline) {
+    if (childExited.value) {
+      throw new Error('本地服务进程已提前退出。')
+    }
+    try {
+      const res = await fetch(`${origin}/api/health`, {
+        signal: AbortSignal.timeout(TIMINGS.healthFetchTimeoutMs),
+      })
+      if (res.ok) return
+    } catch {
+      /* keep polling until deadline */
+    }
+    await new Promise((r) => setTimeout(r, TIMINGS.healthPollMs))
+  }
+  throw new Error('等待本地服务就绪超时。')
+}
+
+export function createServerManager({
+  isPackaged,
+  getDataDir,
+  getLogDir,
+  getPickerEnv,
+  onUnexpectedExit,
+}) {
+  let child = null
+  let exited = false
+  let ready = false
+  let origin = null
+  let stopping = false
+  const tail = createLogTail()
+
+  async function start() {
+    const runtimeDir = resolveRuntimeDir(isPackaged)
+    const appDir = join(runtimeDir, 'app')
+    const serverScript = join(appDir, 'server.js')
+    const pluginsDir = join(runtimeDir, 'plugins')
+    const dataDir = getDataDir()
+
+    if (!existsSync(serverScript)) {
+      throw new Error(
+        `缺少内置服务端入口：${serverScript}\n请先运行 pnpm desktop:pack 或 pnpm --dir desktop prepare-runtime。`,
+      )
+    }
+
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+    const userPath = await resolveUserPath()
+    const picker = getPickerEnv()
+    let lastError = null
+
+    for (let attempt = 1; attempt <= LIMITS.maxPortRetries; attempt++) {
+      const log = createAsyncLogWriter(getLogDir())
+      const port = await getFreeLoopbackPort()
+      const candidateOrigin = `http://127.0.0.1:${port}`
+      origin = candidateOrigin
+      ready = false
+      exited = false
+      tail.clear()
+      log.write(`\n[${new Date().toISOString()}] Starting Framebase server on ${candidateOrigin} (attempt ${attempt})\n`)
+
+      const proc = utilityProcess.fork(serverScript, [], {
+        cwd: appDir,
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          HOSTNAME: '127.0.0.1',
+          PORT: String(port),
+          PATH: userPath,
+          FRAMEBASE_DATA_DIR: dataDir,
+          FRAMEBASE_PLUGINS_DIR: pluginsDir,
+          FRAMEBASE_PICKER_URL: picker.url,
+          FRAMEBASE_PICKER_TOKEN: picker.token,
+        },
+        stdio: 'pipe',
+        serviceName: 'Framebase Server',
+      })
+      child = proc
+      const childExited = { value: false }
+
+      proc.stdout?.on('data', (chunk) => {
+        log.write(chunk)
+        tail.append(chunk)
+        if (!isPackaged) process.stdout.write(chunk)
+      })
+      proc.stderr?.on('data', (chunk) => {
+        log.write(chunk)
+        tail.append(chunk)
+        if (!isPackaged) process.stderr.write(chunk)
+      })
+      proc.once('exit', (code) => {
+        childExited.value = true
+        log.write(`[${new Date().toISOString()}] Server exited (code=${code})\n`)
+        log.close()
+        if (child === proc) {
+          const wasReady = ready
+          child = null
+          exited = true
+          ready = false
+          origin = null
+          if (wasReady && !stopping) {
+            void onUnexpectedExit?.(code, tail.get())
+          }
+        }
+      })
+
+      try {
+        await waitForHealth(candidateOrigin, childExited)
+        ready = true
+        return { origin: candidateOrigin, dataDir, logFile: log.logFile }
+      } catch (err) {
+        lastError = err
+        const sawPortConflict = /EADDRINUSE/i.test(tail.get())
+        if (!childExited.value) {
+          try {
+            if (process.platform !== 'win32' && proc.pid) {
+              process.kill(proc.pid, 'SIGTERM')
+            } else {
+              proc.kill()
+            }
+          } catch {
+            /* ignore */
+          }
+        }
+        log.close()
+        if (child === proc) {
+          child = null
+          exited = true
+          origin = null
+        }
+        if (!sawPortConflict || attempt === LIMITS.maxPortRetries) {
+          throw err
+        }
+      }
+    }
+    throw lastError ?? new Error('无法启动内置服务。')
+  }
+
+  function stop() {
+    stopping = true
+    return new Promise((resolveStop) => {
+      const proc = child
+      child = null
+      if (!proc || exited) {
+        resolveStop()
+        return
+      }
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolveStop()
+      }
+      const timer = setTimeout(() => {
+        try {
+          if (process.platform !== 'win32' && proc.pid) {
+            process.kill(proc.pid, 'SIGKILL')
+          }
+        } catch {
+          /* ignore */
+        }
+        try {
+          proc.kill()
+        } catch {
+          /* ignore */
+        }
+        finish()
+      }, TIMINGS.shutdownTimeoutMs)
+      proc.once('exit', finish)
+      try {
+        if (process.platform !== 'win32' && proc.pid) {
+          process.kill(proc.pid, 'SIGTERM')
+        } else {
+          proc.kill()
+        }
+      } catch {
+        finish()
+      }
+    })
+  }
+
+  return {
+    start,
+    stop,
+    getOrigin: () => origin,
+    isRunning: () => Boolean(child && !exited),
+    getLogTail: () => tail.get(),
+    markStopping: () => {
+      stopping = true
+    },
+    resetStopping: () => {
+      stopping = false
+    },
+  }
+}

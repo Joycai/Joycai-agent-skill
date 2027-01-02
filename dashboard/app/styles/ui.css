@@ -1,3 +1,4 @@
+@layer primitives {
 /* Unified Apple-style primitive UI controls */
 
 /* Buttons */
@@ -922,4 +923,6 @@ dialog[open] {
   line-height: 1.6;
   color: var(--ink-2);
   margin: 0;
+}
+
 }

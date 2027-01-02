@@ -1,3 +1,4 @@
+@layer features {
 /* Workspace Markdown Documents — Master-Detail Reader */
 
 .docs-root {
@@ -976,4 +977,6 @@
   .doc-editor-panes {
     min-height: 260px;
   }
+}
+
 }

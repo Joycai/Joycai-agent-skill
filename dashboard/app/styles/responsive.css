@@ -1,3 +1,4 @@
+@layer responsive {
 /* Responsive Breakpoints */
 @media (max-width: 1350px) {
   :root {
@@ -194,4 +195,6 @@
   .cover .tick {
     opacity: 1;
   }
+}
+
 }

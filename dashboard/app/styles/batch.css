@@ -1,3 +1,4 @@
+@layer features {
 /* Batch Vision Panel — Token-Driven Apple Design */
 
 .batch-panel {
@@ -149,4 +150,6 @@
 
 .assistant [hidden] {
   display: none;
+}
+
 }

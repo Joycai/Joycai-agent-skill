@@ -1,3 +1,4 @@
+@layer layout {
 /* Framebase Workspace, Gallery, List, Review & AI Inspector — Token-Driven Apple Design */
 
 .app {
@@ -468,3 +469,5 @@ main {
   height: 24px;
 }
 
+
+}

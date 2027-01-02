@@ -1,0 +1,172 @@
+/* Accessibility overrides in the highest cascade layer (no !important needed). */
+
+@layer a11y {
+  :root[data-reduced-transparency='true'] .rail,
+  :root[data-reduced-transparency='true'] .toolbar,
+  :root[data-reduced-transparency='true'] .assistant,
+  :root[data-reduced-transparency='true'] .selection-island,
+  :root[data-reduced-transparency='true'] .ui-select-menu,
+  :root[data-reduced-transparency='true'] .model-menu,
+  :root[data-reduced-transparency='true'] .task-popover,
+  :root[data-reduced-transparency='true'] .cat-sort-menu,
+  :root[data-reduced-transparency='true'] .cat-action-menu,
+  :root[data-reduced-transparency='true'] .frame .icon {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--bg-surface);
+  }
+  :root[data-reduced-transparency='true'] .scrim,
+  :root[data-reduced-transparency='true'] dialog::backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .rail,
+    .toolbar,
+    .assistant,
+    .selection-island,
+    .ui-select-menu,
+    .model-menu,
+    .task-popover,
+    .cat-sort-menu,
+    .cat-action-menu,
+    .frame .icon {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      background: var(--bg-surface);
+    }
+    .scrim,
+    dialog::backdrop {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    :root,
+    :root[data-theme='light'],
+    :root[data-theme='dark'],
+    :root:not([data-theme='light']) {
+      --border-subtle: var(--border-strong);
+    }
+    .btn,
+    .proposal,
+    .llm-channel,
+    .ui-select-trigger,
+    details.ui-disclosure {
+      border-width: 1.5px;
+    }
+    .cover {
+      box-shadow: 0 0 0 1.5px var(--border-strong);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after,
+    dialog::backdrop {
+      animation-duration: 0.01ms;
+      animation-iteration-count: 1;
+      transition-duration: 0s;
+    }
+    .toast,
+    .selection-island {
+      transition-property: opacity;
+      transition-duration: 100ms;
+    }
+    button:active:not(:disabled),
+    .consent-chip:active,
+    .picture:hover .art,
+    dialog,
+    .proposal,
+    .task-popover,
+    .task-pill,
+    .doc-ai-proposal,
+    .attachment-chip,
+    .recovery-preview {
+      transform: none;
+    }
+    .task-pill {
+      transition-property: opacity, background-color, border-color, color;
+      transition-duration: 120ms;
+    }
+    .doc-ai-proposal {
+      transition-property: opacity;
+      transition-duration: 120ms;
+    }
+    .docs-index-bar {
+      transition-property: background-color;
+      transition-duration: 120ms;
+    }
+    .attachment-chip {
+      transition-property: opacity;
+      transition-duration: 100ms;
+    }
+    .compose {
+      transition-property: background-color, border-color;
+      transition-duration: 100ms;
+    }
+    .recovery-preview {
+      transition-property: opacity;
+      transition-duration: 120ms;
+    }
+    .recovery-card {
+      transition-property: border-color;
+      transition-duration: 120ms;
+    }
+    .selection-island,
+    .toast {
+      transform: translateX(-50%);
+    }
+    dialog .toast {
+      transform: none;
+    }
+    details.ui-disclosure::details-content {
+      transition-property: opacity, content-visibility;
+      transition-duration: 140ms;
+    }
+    .ui-hold-btn::before {
+      display: none;
+    }
+    button.ui-hold-btn[data-holding='true'] {
+      transform: none;
+      filter: brightness(0.88);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) and (max-width: 1149px) {
+    .chat-slot {
+      transform: none;
+      opacity: 0;
+      transition-property: opacity, visibility;
+    }
+    .chat-slot.is-open {
+      opacity: 1;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) and (min-width: 1150px) {
+    .app {
+      transition-duration: 0s;
+    }
+    .chat-slot > .assistant,
+    .chat-slot:not(.is-open) > .assistant {
+      transform: none;
+      transition-property: opacity;
+      transition-duration: 120ms;
+    }
+    .chat-slot:not(.is-open) {
+      transition: visibility 0s linear 120ms;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) and (max-width: 830px) {
+    .rail {
+      transform: none;
+      opacity: 0;
+      transition-property: opacity, visibility;
+    }
+    .nav-open .rail {
+      opacity: 1;
+    }
+  }
+}
