@@ -272,7 +272,7 @@ export function renameCategory(meta: Meta, from: string, to: string): Meta {
   if (subcategories !== undefined) {
     const cloned = cloneSubcategories(subcategories)
     if (Object.hasOwn(cloned, from)) {
-      cloned[next] = cloned[from]
+      setSubcategoryList(cloned, next, cloned[from])
       delete cloned[from]
     }
     subcategories = cloned
@@ -352,7 +352,11 @@ export function renameSubcategory(
   )
     throw Error('请填写不重复的有效子分类名')
   const subcategories = cloneSubcategories(meta.subcategories)
-  subcategories[category] = list.map((item) => (item === from ? next : item))
+  setSubcategoryList(
+    subcategories,
+    category,
+    list.map((item) => (item === from ? next : item)),
+  )
   return validateMeta({
     ...meta,
     revision: meta.revision + 1,
@@ -375,7 +379,7 @@ export function deleteSubcategory(
     throw Error('找不到要删除的子分类')
   const subcategories = cloneSubcategories(meta.subcategories)
   const remaining = list.filter((item) => item !== name)
-  if (remaining.length) subcategories[category] = remaining
+  if (remaining.length) setSubcategoryList(subcategories, category, remaining)
   else delete subcategories[category]
   return validateMeta({
     ...meta,
@@ -421,7 +425,7 @@ export function reorderSubcategories(
     throw Error('二级分类排序列表无效')
   if (order.every((s, i) => s === list[i])) return meta
   const subcategories = cloneSubcategories(meta.subcategories)
-  subcategories[category] = [...order]
+  setSubcategoryList(subcategories, category, [...order])
   return validateMeta({
     ...meta,
     revision: meta.revision + 1,

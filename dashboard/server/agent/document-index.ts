@@ -10,6 +10,7 @@ import {
   type LocalEffort,
 } from '../../shared/agent.ts'
 import type { AiTaskProgress } from '../../shared/tasks.ts'
+import { extractJsonObject } from './json-extract.ts'
 import { SyncError } from '../core/errors.ts'
 import {
   listWorkspaceDocumentsState,
@@ -286,36 +287,21 @@ export function parseReferenceIndexReply(rawText: string): {
     throw new SyncError('AI 未返回有效的 Markdown 内容，请重试。')
   }
 
-  const strippedJson = trimmed
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim()
-
-  try {
-    const parsed = JSON.parse(strippedJson)
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      !Array.isArray(parsed) &&
-      typeof (parsed as Record<string, unknown>).markdown === 'string'
-    ) {
-      const markdown = ((parsed as Record<string, unknown>).markdown as string).trim()
-      if (!markdown) {
-        throw new SyncError('AI 返回的 Markdown 内容为空，请重试。')
-      }
-      if (Buffer.byteLength(markdown, 'utf8') > MAX_DOC_BYTES) {
-        throw new SyncError('AI 返回的参考索引超过 2 MiB 限制。', 413)
-      }
-      const rawSummary = (parsed as Record<string, unknown>).summary
-      const summary =
-        typeof rawSummary === 'string' && rawSummary.trim()
-          ? rawSummary.trim().slice(0, 300)
-          : '已根据最新项目分类结构生成更新后的参考索引。'
-      return { markdown, summary }
+  const parsed = extractJsonObject(trimmed)
+  if (parsed && typeof parsed.markdown === 'string') {
+    const markdown = parsed.markdown.trim()
+    if (!markdown) {
+      throw new SyncError('AI 返回的 Markdown 内容为空，请重试。')
     }
-  } catch (err) {
-    if (err instanceof SyncError) throw err
-    // Not JSON — fall through to Markdown fallback
+    if (Buffer.byteLength(markdown, 'utf8') > MAX_DOC_BYTES) {
+      throw new SyncError('AI 返回的参考索引超过 2 MiB 限制。', 413)
+    }
+    const rawSummary = parsed.summary
+    const summary =
+      typeof rawSummary === 'string' && rawSummary.trim()
+        ? rawSummary.trim().slice(0, 300)
+        : '已根据最新项目分类结构生成更新后的参考索引。'
+    return { markdown, summary }
   }
 
   const strippedMd = trimmed

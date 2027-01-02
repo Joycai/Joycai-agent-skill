@@ -2,15 +2,12 @@ import { open, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import type { BigIntStats } from 'node:fs'
 import sharp from 'sharp'
+import { getRuntimeStore, type PreviewImage } from './core/runtime-store.ts'
 
 // Gallery previews are local only. Bound both memory use and simultaneous
 // decodes, even when a user jumps thousands of rows via the scrollbar.
-type Image = { data: Buffer; type: string }
-const cache = new Map<string, Image>()
-const pending = new Map<string, Promise<Image>>()
-let bytes = 0
-let active = 0
-const queue: (() => void)[] = []
+type Image = PreviewImage
+const previewState = () => getRuntimeStore().preview
 
 function version(path: string, s: BigIntStats) {
   return JSON.stringify([
@@ -18,6 +15,8 @@ function version(path: string, s: BigIntStats) {
     [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':'),
   ])
 }
+const MAX_PREVIEW_SOURCE_BYTES = 128 * 1024 * 1024
+
 async function readPreview(path: string, key: string) {
   const file = await open(
     path,
@@ -31,6 +30,9 @@ async function readPreview(path: string, key: string) {
       (await realpath(path)) !== path
     )
       throw Error('图片已变化')
+    if (current.size > BigInt(MAX_PREVIEW_SOURCE_BYTES)) {
+      throw Error('图片文件超过 128 MiB 预览上限')
+    }
     return await file.readFile()
   } finally {
     await file.close()
@@ -38,8 +40,9 @@ async function readPreview(path: string, key: string) {
 }
 
 async function resize(path: string, type: string, key: string): Promise<Image> {
-  if (active >= 3) await new Promise<void>((resolve) => queue.push(resolve))
-  else active++
+  const st = previewState()
+  if (st.active >= 3) await new Promise<void>((resolve) => st.queue.push(resolve))
+  else st.active++
   try {
     const data = await readPreview(path, key)
     const isRaster =
@@ -66,18 +69,18 @@ async function resize(path: string, type: string, key: string): Promise<Image> {
     } catch {
       return { data, type }
     }
-    cache.set(key, result)
-    bytes += result.data.length
-    while (bytes > 32 * 1024 * 1024 || cache.size > 1000) {
-      const first = cache.keys().next().value!
-      bytes -= cache.get(first)!.data.length
-      cache.delete(first)
+    st.cache.set(key, result)
+    st.bytes += result.data.length
+    while (st.bytes > 32 * 1024 * 1024 || st.cache.size > 1000) {
+      const first = st.cache.keys().next().value!
+      st.bytes -= st.cache.get(first)!.data.length
+      st.cache.delete(first)
     }
     return result
   } finally {
-    const next = queue.shift()
+    const next = st.queue.shift()
     if (next) next()
-    else active--
+    else st.active--
   }
 }
 
@@ -88,16 +91,17 @@ export function preview(
   type: string,
   s: BigIntStats,
 ): Promise<Image> {
+  const st = previewState()
   const key = version(path, s)
-  const hit = cache.get(key)
+  const hit = st.cache.get(key)
   if (hit) {
-    cache.delete(key)
-    cache.set(key, hit)
+    st.cache.delete(key)
+    st.cache.set(key, hit)
     return Promise.resolve(hit)
   }
-  const prior = pending.get(key)
+  const prior = st.pending.get(key)
   if (prior) return prior
-  const work = resize(path, type, key).finally(() => pending.delete(key))
-  pending.set(key, work)
+  const work = resize(path, type, key).finally(() => st.pending.delete(key))
+  st.pending.set(key, work)
   return work
 }

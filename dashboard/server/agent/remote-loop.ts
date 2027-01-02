@@ -97,8 +97,18 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
   }
   const { route } = await resolveModel(db, modelId)
   async function verifyRecipient() {
-    const config = await providerAction(db, { op: 'list' })
-    const model = config.models.find((m) => m.id === modelId)
+    const model = db
+      .prepare(
+        `SELECT m.verifiedAt, m.visionVerifiedAt, m.supportsVision
+         FROM models m WHERE m.id=?`,
+      )
+      .get(modelId) as
+      | {
+          verifiedAt: number | null
+          visionVerifiedAt: number | null
+          supportsVision: number
+        }
+      | undefined
     if (
       route.endpoint !== input.endpoint ||
       route.model !== input.model ||
@@ -121,7 +131,10 @@ export async function runRemoteLoop(params: RemoteLoopParams): Promise<{
   }
   let budget = Math.max(
     agentLimits.tokens,
-    Math.min(route.contextWindow ?? 262144, route.maxTokens * 2),
+    Math.min(
+      route.contextWindow ?? 262144,
+      Math.max(route.maxTokens * 8, 256_000),
+    ),
   )
   function account(
     current: Record<string, number>,

@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
     return jsonOk(value)
   } catch (e) {
     if (!(e instanceof SyncError)) {
+      console.error(e)
       return NextResponse.json(
         { message: '无法更新供应商配置，请检查本机凭据和设置。' },
         { status: 503, headers: noStore },

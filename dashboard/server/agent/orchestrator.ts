@@ -278,6 +278,7 @@ export async function runAgent(
           ...(imagePlan && { imagePlan }),
           ...(imports.length && { imports }),
           ...(replacements.length && { replacements }),
+          ...(extensions && { extensions }),
         })
       emit({ type: 'done' })
     }

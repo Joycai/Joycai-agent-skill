@@ -1,11 +1,7 @@
-import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import {
-  engineEfforts,
   engines,
-  localModelPattern,
   visionLimit,
-  type Artwork,
   type LocalRoute,
   type Proposal,
 } from '../../../shared/agent.ts'
@@ -20,15 +16,16 @@ import { getRuntimeStore } from '../../core/runtime-store.ts'
 import {
   editSource,
   prepareReferenceImages,
-  staticRaster,
 } from '../../vision-images.ts'
+import { decodeGeneratedArtwork } from '../artwork-decoder.ts'
 import {
   registerImageBackend,
   type ImageBackend,
   type ImageGenerationRequest,
 } from './registry.ts'
 
-const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex')
+export { decodeGeneratedArtwork }
+
 const pending = getRuntimeStore().pendingArtwork
 
 export function discardImage(run: string) {
@@ -94,52 +91,7 @@ export function buildMediaPrompt(
   )
 }
 
-export async function decodeGeneratedArtwork(
-  output: Buffer | undefined,
-  engine: LocalRoute['engine'] | 'remote',
-  mode: 'generate' | 'edit',
-  primarySource: Buffer | undefined,
-  signal: AbortSignal,
-  meta?: {
-    referenceCount?: number
-    targetCategory?: string
-    targetSubcategory?: string
-    modelLabel?: string
-  },
-) {
-  if (!output) throw new SyncError('未收到图片。')
-  try {
-    const image = await staticRaster(output, signal)
-    const { data: png, info } = await image
-      .png()
-      .timeout({ seconds: 15 })
-      .toBuffer({ resolveWithObject: true })
-    if (png.length > 32 * 1024 * 1024)
-      throw new SyncError('结果图片超过 32 MiB。')
-    if (mode === 'edit' && primarySource?.equals(png))
-      throw new SyncError('返回的图片与原图相同。')
-    const artwork: Artwork = {
-      sha256: sha(png),
-      width: info.width,
-      height: info.height,
-      bytes: png.length,
-      engine,
-      ...(meta?.modelLabel ? { modelLabel: meta.modelLabel } : {}),
-      mode,
-      ...(meta?.referenceCount !== undefined
-        ? { referenceCount: meta.referenceCount }
-        : {}),
-      ...(meta?.targetCategory ? { targetCategory: meta.targetCategory } : {}),
-      ...(meta?.targetSubcategory
-        ? { targetSubcategory: meta.targetSubcategory }
-        : {}),
-    }
-    return { artwork, png }
-  } catch (e) {
-    if (e instanceof SyncError) throw e
-    throw new SyncError('返回的图片损坏或超过 4000 万像素。')
-  }
-}
+
 
 export const localCliImageBackend: ImageBackend = {
   id: 'local-cli',

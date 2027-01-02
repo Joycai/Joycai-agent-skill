@@ -4,8 +4,8 @@ import { basename, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   chooseDirectory,
-  getSkillPath,
-  run,
+  parseSkillJson,
+  runSkillCli,
   verify,
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
@@ -78,7 +78,10 @@ function isMissingEntryError(err: unknown): boolean {
   ) {
     return true
   }
-  return err instanceof SyncError && err.message === '缺少项目登记表。'
+  return (
+    err instanceof SyncError &&
+    (err.code === 'MISSING_MANIFEST' || err.message === '缺少项目登记表。')
+  )
 }
 
 export async function resolveRepairRoot(
@@ -108,27 +111,23 @@ export async function resolveRepairRoot(
 }
 
 async function runRepairCli(root: string, apply: boolean): Promise<RepairReport> {
-  const output = await run(process.env.FRAMEBASE_PYTHON || 'python3', [
-    '-I',
-    '-B',
-    '-X',
-    'utf8',
-    getSkillPath(),
+  const output = await runSkillCli([
     'repair',
     root,
     '--json',
     ...(apply ? ['--apply'] : []),
   ])
-  const parsed = JSON.parse(output)
+  const parsed = parseSkillJson<unknown>(output, 'Skill repair')
   if (
     !parsed ||
-    typeof parsed.valid !== 'boolean' ||
-    typeof parsed.can_apply !== 'boolean' ||
-    !Array.isArray(parsed.actions) ||
-    !Array.isArray(parsed.unfixable)
+    typeof parsed !== 'object' ||
+    typeof (parsed as Record<string, unknown>).valid !== 'boolean' ||
+    typeof (parsed as Record<string, unknown>).can_apply !== 'boolean' ||
+    !Array.isArray((parsed as Record<string, unknown>).actions) ||
+    !Array.isArray((parsed as Record<string, unknown>).unfixable)
   )
     throw new SyncError('Skill 修复接口返回格式不兼容。')
-  return { ...parsed, folder: basename(root) }
+  return { ...(parsed as Omit<RepairReport, 'folder'>), folder: basename(root) }
 }
 
 export async function openChosenRoot(

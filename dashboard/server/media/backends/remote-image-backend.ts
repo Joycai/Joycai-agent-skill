@@ -1,17 +1,19 @@
-import { SyncError } from '../../core/errors.ts'
+import { readBoundedBytes as readBoundedStream } from '../../core/http-client.ts'
 import { geminiThinkingConfig } from '../../providers/protocols/gemini.ts'
 import { isBlockedPrivateHost, isLoopbackHost } from '../../providers/secrets.ts'
 import {
   editSource,
   prepareReferenceImages,
 } from '../../vision-images.ts'
-import { decodeGeneratedArtwork } from './local-cli-backend.ts'
+import { decodeGeneratedArtwork } from '../artwork-decoder.ts'
 import {
   registerImageBackend,
   type ImageBackend,
   type ImageGenerationRequest,
 } from './registry.ts'
 import type { RemoteImageRoute } from './types.ts'
+
+import { SyncError } from '../../core/errors.ts'
 
 const MAX_RESPONSE_BYTES = 48 * 1024 * 1024
 
@@ -72,35 +74,12 @@ async function readBoundedBytes(
   res: Response,
   signal: AbortSignal,
 ): Promise<Buffer> {
-  if (!res.body) {
-    const ab = await res.arrayBuffer()
-    if (ab.byteLength > MAX_RESPONSE_BYTES)
-      throw new SyncError('生图响应超过 48 MiB 限制。')
-    return Buffer.from(ab)
-  }
-  const reader = res.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    while (true) {
-      signal.throwIfAborted()
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > MAX_RESPONSE_BYTES) {
-        await reader.cancel().catch(() => {})
-        throw new SyncError('生图响应超过 48 MiB 限制。')
-      }
-      chunks.push(value)
-    }
-  } finally {
-    try {
-      reader.releaseLock()
-    } catch {
-      // ignore releaseLock race
-    }
-  }
-  return Buffer.concat(chunks)
+  return readBoundedStream(
+    res,
+    MAX_RESPONSE_BYTES,
+    signal,
+    '生图响应超过 48 MiB 限制。',
+  )
 }
 
 async function generateOpenAiImage(

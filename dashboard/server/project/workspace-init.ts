@@ -24,11 +24,18 @@ import {
   cli,
   getSkillPath,
   metrics,
+  parseSkillJson,
   resolvePluginsDir,
   run,
+  runSkillCli,
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
-import { getRuntimeStore } from '../core/runtime-store.ts'
+import {
+  readBoundedUtf8,
+  resolveRealLockKey,
+  withProjectWriteLock,
+  writeFileAtomic,
+} from '../core/fs-safe.ts'
 import type { CatalogQuery } from '../../shared/catalog.ts'
 import type {
   WorkspaceDirectorySummary,
@@ -373,14 +380,8 @@ async function readBoundedText(
   try {
     const info = await lstat(fullPath)
     if (!info.isFile() || info.isSymbolicLink()) return undefined
-    const buf = await readFile(fullPath)
-    if (buf.byteLength <= maxBytes) {
-      return { content: buf.toString('utf8'), truncated: false }
-    }
-    return {
-      content: buf.subarray(0, maxBytes).toString('utf8'),
-      truncated: true,
-    }
+    const { text, truncated } = await readBoundedUtf8(fullPath, maxBytes)
+    return { content: text, truncated }
   } catch {
     return undefined
   }
@@ -486,17 +487,8 @@ export async function collectWorkspaceSurveyForAi(
   let repairDiagnosis: WorkspaceSurveyForAi['repairDiagnosis']
   if (summary.hasProjectJson) {
     try {
-      const output = await run(process.env.FRAMEBASE_PYTHON || 'python3', [
-        '-I',
-        '-B',
-        '-X',
-        'utf8',
-        getSkillPath(),
-        'repair',
-        root,
-        '--json',
-      ])
-      const parsed = JSON.parse(output)
+      const output = await runSkillCli(['repair', root, '--json'])
+      const parsed = parseSkillJson<Record<string, unknown>>(output, 'Skill repair')
       if (parsed && typeof parsed === 'object') {
         repairDiagnosis = {
           valid: Boolean(parsed.valid),
@@ -1055,20 +1047,7 @@ async function writeExclusiveFile(
   }
 }
 
-async function atomicWriteFile(
-  path: string,
-  content: Buffer | string,
-): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  const temp = join(dirname(path), `.tmp-${randomUUID()}`)
-  await writeFile(temp, content)
-  try {
-    await rename(temp, path)
-  } catch (err) {
-    await rm(temp, { force: true }).catch(() => {})
-    throw err
-  }
-}
+const atomicWriteFile = writeFileAtomic
 
 export async function hashProjectJson(root: string): Promise<string | null> {
   try {
@@ -1087,18 +1066,10 @@ export async function applyWorkspaceInitPlan(
   query?: CatalogQuery,
 ) {
   await assertSafeWorkspaceRoot(root)
-  const edits = getRuntimeStore().edits
-  const lockKey = `workspace:${await realpath(root).catch(() => resolve(root))}`
-  const prev = edits.get(lockKey) ?? Promise.resolve()
-  const task = prev
-    .catch(() => undefined)
-    .then(() => applyWorkspaceInitPlanLocked(db, root, plan, query))
-  edits.set(lockKey, task)
-  try {
-    return await task
-  } finally {
-    if (edits.get(lockKey) === task) edits.delete(lockKey)
-  }
+  const lockKey = `workspace:${await resolveRealLockKey(root)}`
+  return withProjectWriteLock(lockKey, () =>
+    applyWorkspaceInitPlanLocked(db, root, plan, query),
+  )
 }
 
 async function applyWorkspaceInitPlanLocked(
@@ -1206,16 +1177,7 @@ async function applyWorkspaceInitPlanLocked(
     const hadDashboardHtml = await existsAsFile(dashboardHtmlPath)
 
     // Build dashboard (initializes/syncs .studio/meta.json and generates dashboard/index.html)
-    await run(process.env.FRAMEBASE_PYTHON || 'python3', [
-      '-I',
-      '-B',
-      '-X',
-      'utf8',
-      getSkillPath(),
-      'build',
-      root,
-      '--json',
-    ])
+    await runSkillCli(['build', root, '--json'])
     if (!hadMetaJson && (await existsAsFile(metaJsonPath))) {
       createdFiles.push(metaJsonPath)
     }
@@ -1300,16 +1262,7 @@ async function applyWorkspaceInitPlanLocked(
                 : {}),
             },
           })
-          await run(process.env.FRAMEBASE_PYTHON || 'python3', [
-            '-I',
-            '-B',
-            '-X',
-            'utf8',
-            getSkillPath(),
-            'build',
-            root,
-            '--json',
-          ])
+          await runSkillCli(['build', root, '--json'])
         }
       }
     }

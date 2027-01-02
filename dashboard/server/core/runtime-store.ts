@@ -42,6 +42,16 @@ export type AiTaskRuntimeEntry = {
   stop: AbortController
 }
 
+export type PreviewImage = { data: Buffer; type: string }
+
+export type PreviewCacheState = {
+  cache: Map<string, PreviewImage>
+  pending: Map<string, Promise<PreviewImage>>
+  bytes: number
+  active: number
+  queue: (() => void)[]
+}
+
 export type RuntimeStore = {
   edits: Map<string, Promise<unknown>>
   worker?: NodeJS.Timeout
@@ -55,6 +65,7 @@ export type RuntimeStore = {
   pendingArtwork: Map<string, PendingArtworkEntry>
   activeRuns: Map<string, AbortController>
   aiTasks: Map<string, AiTaskRuntimeEntry>
+  preview: PreviewCacheState
 }
 
 const g = globalThis as typeof globalThis & {
@@ -84,6 +95,13 @@ export function getRuntimeStore(): RuntimeStore {
       pendingArtwork: new Map<string, PendingArtworkEntry>(),
       activeRuns: (g.framebaseActiveRuns ??= new Map<string, AbortController>()),
       aiTasks: new Map<string, AiTaskRuntimeEntry>(),
+      preview: {
+        cache: new Map<string, PreviewImage>(),
+        pending: new Map<string, Promise<PreviewImage>>(),
+        bytes: 0,
+        active: 0,
+        queue: [],
+      },
     }
   }
   return g.framebaseRuntime

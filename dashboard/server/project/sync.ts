@@ -17,6 +17,7 @@ import {
   type State,
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
+import { withProjectWriteLock } from '../core/fs-safe.ts'
 import { getRuntimeStore } from '../core/runtime-store.ts'
 import { firstPage } from '../storage/browse.ts'
 import { ensureCatalog } from '../storage/catalog.ts'
@@ -598,10 +599,7 @@ export async function deleteSamples(
     throw new SyncError('请填写 1 到 300 字的删除原因。', 400)
   if (typeof known !== 'string' || !known.trim())
     throw new SyncError('项目已在其他窗口更新，请重新载入后核对。', 409)
-  const pending = getRuntimeStore().edits
-  const before = pending.get(id)
-  const task = (async () => {
-    await before?.catch(() => {})
+  await withProjectWriteLock(id, async () => {
     const row = getProjectRow(db, id)
     if (!row.fingerprint || known !== row.fingerprint)
       throw new SyncError('项目已在其他窗口更新，请重新载入后核对。', 409)
@@ -617,12 +615,6 @@ export async function deleteSamples(
       throw new SyncError('项目已在其他窗口更新，请重新载入后核对。', 409)
     }
     await runDeleteCli(row.root, paths as string[], reason.trim())
-  })()
-  pending.set(id, task)
-  try {
-    await task
-  } finally {
-    if (pending.get(id) === task) pending.delete(id)
-  }
+  })
   return synchronize(db, id, 'refresh', undefined, undefined, query)
 }
