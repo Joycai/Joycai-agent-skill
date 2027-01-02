@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 
 export function useWorkspaceShortcuts({
   workspaceMode,
@@ -15,6 +15,13 @@ export function useWorkspaceShortcuts({
   onChangeView: (view: number) => void
   onEscape: () => void
 }) {
+  const onChangeViewRef = useRef(onChangeView)
+  onChangeViewRef.current = onChangeView
+  const onEscapeRef = useRef(onEscape)
+  onEscapeRef.current = onEscape
+  const modeRef = useRef(workspaceMode)
+  modeRef.current = workspaceMode
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null
@@ -32,25 +39,25 @@ export function useWorkspaceShortcuts({
       }
       if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
-        if (workspaceMode === 'documents') docSearchRef.current?.focus()
+        if (modeRef.current === 'documents') docSearchRef.current?.focus()
         else sampleSearchRef.current?.focus()
         return
       }
       if (
-        workspaceMode === 'samples' &&
+        modeRef.current === 'samples' &&
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey
       ) {
-        if (e.key === '1') onChangeView(0)
-        else if (e.key === '2') onChangeView(1)
-        else if (e.key === '3') onChangeView(2)
+        if (e.key === '1') onChangeViewRef.current(0)
+        else if (e.key === '2') onChangeViewRef.current(1)
+        else if (e.key === '3') onChangeViewRef.current(2)
       }
       if (e.key === 'Escape') {
-        onEscape()
+        onEscapeRef.current()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [workspaceMode, docSearchRef, sampleSearchRef, onChangeView, onEscape])
+  }, [docSearchRef, sampleSearchRef])
 }

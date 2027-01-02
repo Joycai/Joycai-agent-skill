@@ -573,7 +573,7 @@ export const MODEL_PRESETS: readonly ModelPreset[] = [
   {
     id: 'gpt-image-2',
     label: 'GPT-Image 2',
-    match: /^(?:openai\/)?gpt-image-2(?:\.\d+)?\b/i,
+    match: /^(?:openai\/)?gpt-image-2(?:\.\d+)?(?!(?:[-.](?:sunburst|flare))\b)\b/i,
     category: 'image',
     protocol: 'openai-images',
     supportsImageEdit: true,

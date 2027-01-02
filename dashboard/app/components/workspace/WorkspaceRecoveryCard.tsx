@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { useElapsedClock } from '../../hooks/useElapsedClock'
 import {
   CheckCircle2,
   CircleAlert,
@@ -120,14 +121,7 @@ export function WorkspaceRecoveryCard({
   const hasRepairCredentials = Boolean(
     repairTarget.repairId || repairTarget.repairToken,
   )
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    if (!running) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [running])
+  const elapsedMs = useElapsedClock(running, scopedTask?.startedAt)
 
   const previewResult =
     initTaskDetail?.kind === 'workspace_init' &&
@@ -272,7 +266,7 @@ export function WorkspaceRecoveryCard({
               {scopedTask.progress.stage}
             </span>
             <span className="recovery-progress-time">
-              {formatDuration(now - scopedTask.startedAt)}
+              {formatDuration(elapsedMs)}
             </span>
           </div>
           <div className="task-bar indeterminate">

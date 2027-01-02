@@ -278,13 +278,15 @@ export function DocumentsView({
     })
   }
 
+  const confirmDiscardRef = useRef(confirmDiscardIfDirty)
+  confirmDiscardRef.current = confirmDiscardIfDirty
   useEffect(() => {
     if (!confirmLeaveRef) return
-    confirmLeaveRef.current = confirmDiscardIfDirty
+    confirmLeaveRef.current = () => confirmDiscardRef.current()
     return () => {
       confirmLeaveRef.current = null
     }
-  })
+  }, [confirmLeaveRef])
 
   async function runIfClean(fn: () => void) {
     if (isDirty && !(await confirmDiscardIfDirty())) return
@@ -574,7 +576,7 @@ export function DocumentsView({
         isFiltered={isFiltered}
         filteredCount={filtered.length}
         totalCount={documents.length}
-        onSearchChange={(next) => void runIfClean(() => setSearch(next))}
+        onSearchChange={setSearch}
         onOriginChange={(next) => void runIfClean(() => setOrigin(next))}
         onCategoryChange={(next) => void runIfClean(() => setCategory(next))}
         onOpenCategoryDialog={() => setCategoryDialogOpen(true)}

@@ -37,7 +37,7 @@ import { AssistantDock } from './components/assistant/AssistantDock'
 import { AssistantHeader } from './components/assistant/AssistantHeader'
 import { ProposalCardRenderer } from './components/assistant/proposals/ProposalCardRenderer'
 import { Matches, Ribbon, TurnHeader } from './components/assistant/TurnTimeline'
-import { rejectRun, toolLabels, type Turn } from './components/assistant/types'
+import { rejectRun, type Turn } from './components/assistant/types'
 import { useAssistantAttachments } from './hooks/useAssistantAttachments'
 import { useLocalCliModels } from './hooks/useLocalCliModels'
 

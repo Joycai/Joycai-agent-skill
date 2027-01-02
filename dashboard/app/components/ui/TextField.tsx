@@ -65,8 +65,13 @@ export function SearchField({
 export function PasswordField({
   className = '',
   disabled,
+  showLabel = '显示内容',
+  hideLabel = '隐藏内容',
   ...props
-}: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & {
+  showLabel?: string
+  hideLabel?: string
+}) {
   const [visible, setVisible] = useState(false)
   return (
     <div className={'ui-pw' + (className ? ' ' + className : '')}>
@@ -80,8 +85,8 @@ export function PasswordField({
         type="button"
         className="ui-pw-toggle"
         disabled={disabled}
-        aria-label={visible ? '隐藏密钥' : '显示密钥'}
-        title={visible ? '隐藏密钥' : '显示密钥'}
+        aria-label={visible ? hideLabel : showLabel}
+        title={visible ? hideLabel : showLabel}
         onClick={() => setVisible((v) => !v)}
       >
         {visible ? <EyeOff size={14} /> : <Eye size={14} />}

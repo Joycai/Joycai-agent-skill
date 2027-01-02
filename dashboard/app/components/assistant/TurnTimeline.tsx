@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { CheckCheck, Sparkles } from 'lucide-react'
 import { previewUrl } from '../../browser-library'
 import type { Snapshot } from '../../sync'
@@ -5,24 +6,27 @@ import { Disclosure } from '../ui'
 import type { Turn } from './types'
 
 export function Ribbon() {
+  const uid = useId().replace(/:/g, '')
+  const frontId = `fb-ribbon-front-${uid}`
+  const backId = `fb-ribbon-back-${uid}`
   return (
     <svg width="68" height="68" viewBox="0 0 80 80" fill="none" aria-hidden>
       <defs>
-        <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={frontId} x1="0" y1="0" x2="1" y2="1">
           <stop stopColor="#c4adff" />
           <stop offset=".48" stopColor="#7442ee" />
           <stop offset="1" stopColor="#a38eff" />
         </linearGradient>
-        <linearGradient id="back" x1=".8" y1="0" x2=".2" y2="1">
+        <linearGradient id={backId} x1=".8" y1="0" x2=".2" y2="1">
           <stop stopColor="#e6bdff" />
           <stop offset=".4" stopColor="#967cff" />
           <stop offset="1" stopColor="#4947ed" />
         </linearGradient>
       </defs>
       <g transform="rotate(24 40 40)" strokeWidth="11">
-        <ellipse cx="40" cy="40" rx="18" ry="30" stroke="url(#front)" />
-        <ellipse cx="40" cy="40" rx="30" ry="18" stroke="url(#back)" />
-        <path d="M22 40a18 30 0 0 0 18 30" stroke="url(#front)" />
+        <ellipse cx="40" cy="40" rx="18" ry="30" stroke={`url(#${frontId})`} />
+        <ellipse cx="40" cy="40" rx="30" ry="18" stroke={`url(#${backId})`} />
+        <path d="M22 40a18 30 0 0 0 18 30" stroke={`url(#${frontId})`} />
       </g>
     </svg>
   )

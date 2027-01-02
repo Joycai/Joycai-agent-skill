@@ -107,7 +107,8 @@ export function BatchReport({
     snapshot.meta.samples,
   ])
   const pages = Math.ceil(visible.length / pageSize)
-  const start = page * pageSize
+  const safePage = pages > 0 ? Math.min(page, pages - 1) : 0
+  const start = safePage * pageSize
   const rows = visible.slice(start, start + pageSize)
   const details = useAssistantRows(
     snapshot,
@@ -115,14 +116,25 @@ export function BatchReport({
       ? { ids: rows.map((row) => row.sampleId) }
       : undefined,
   )
-  const samples = new Map(
-    (details.data?.samples ?? snapshot.meta.samples).map((s) => [
-      s.sample_id,
-      s,
-    ]),
+  const samples = useMemo(
+    () =>
+      new Map(
+        (details.data?.samples ?? snapshot.meta.samples).map((s) => [
+          s.sample_id,
+          s,
+        ]),
+      ),
+    [details.data?.samples, snapshot.meta.samples],
   )
-  const urls = new Map(
-    (details.data?.inventory ?? snapshot.inventory).map((s) => [s.path, s.url]),
+  const urls = useMemo(
+    () =>
+      new Map(
+        (details.data?.inventory ?? snapshot.inventory).map((s) => [
+          s.path,
+          s.url,
+        ]),
+      ),
+    [details.data?.inventory, snapshot.inventory],
   )
   if (!report)
     return error ? (
@@ -334,17 +346,17 @@ export function BatchReport({
         <div className="actions batch-pager">
           <button
             className="btn"
-            disabled={!page}
-            onClick={() => go(page - 1)}
+            disabled={!safePage}
+            onClick={() => go(safePage - 1)}
             aria-label="上一页"
           >
             <ChevronLeft />
           </button>
-          {page + 1} / {pages}
+          {safePage + 1} / {pages}
           <button
             className="btn"
-            disabled={page + 1 >= pages}
-            onClick={() => go(page + 1)}
+            disabled={safePage + 1 >= pages}
+            onClick={() => go(safePage + 1)}
             aria-label="下一页"
           >
             <ChevronRight />

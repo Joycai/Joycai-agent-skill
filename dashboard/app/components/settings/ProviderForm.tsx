@@ -216,6 +216,8 @@ export function ProviderForm({
             key={normalizedBase + '|' + chatPath}
             name="apiKey"
             autoComplete="new-password"
+            showLabel="显示密钥"
+            hideLabel="隐藏密钥"
             required={!reuseKey}
             maxLength={1024}
             placeholder={

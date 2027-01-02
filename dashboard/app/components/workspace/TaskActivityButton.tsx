@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef, useState } from 'react'
+import { useNowClock } from '../../hooks/useElapsedClock'
 import {
   Activity,
   Ban,
@@ -52,7 +53,7 @@ export function TaskActivityButton({
   onClearFinished: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
+  const now = useNowClock(open && activeCount > 0)
   const wrapRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelId = useId()
@@ -66,15 +67,7 @@ export function TaskActivityButton({
   const hasFailed = tasks.some((t) => t.status === 'failed')
 
   useEffect(() => {
-    if (!open || activeCount === 0) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [open, activeCount])
-
-  useEffect(() => {
     if (!open) return
-    setNow(Date.now())
     const panel = wrapRef.current?.querySelector<HTMLElement>('.task-popover')
     panel?.focus()
     function onPointer(e: PointerEvent) {

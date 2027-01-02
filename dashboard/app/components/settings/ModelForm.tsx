@@ -40,65 +40,16 @@ import {
   SelectMenu,
   SwitchRow,
 } from '../ui'
+import {
+  aspectLabels,
+  backgroundLabels,
+  formatLabels,
+  qualityLabels,
+  resolutionLabels,
+} from './model-labels'
 import type { SettingsSubmit } from './types'
 
 type FetchStandard = 'openai' | 'gemini' | 'anthropic'
-
-const aspectLabels: Record<string, string> = {
-  '': '自动',
-  '1:1': '1:1（方图）',
-  '3:4': '3:4（竖图）',
-  '4:3': '4:3（横图）',
-  '16:9': '16:9（宽屏）',
-  '9:16': '9:16（竖屏）',
-  '2:3': '2:3（竖版）',
-  '3:2': '3:2（横版）',
-  '21:9': '21:9（超宽）',
-  '1:4': '1:4（长竖）',
-  '4:1': '4:1（长横）',
-  '1:8': '1:8（极竖）',
-  '8:1': '8:1（极横）',
-}
-
-const qualityLabels: Record<string, string> = {
-  '': '模型默认',
-  auto: 'auto（自动）',
-  low: 'low（低）',
-  medium: 'medium（中）',
-  high: 'high（高）',
-  xhigh: 'xhigh（超高）',
-  max: 'max（极致）',
-}
-
-const resolutionLabels: Record<string, string> = {
-  '': '模型默认',
-  auto: 'auto（自动）',
-  '0.5K': '0.5K',
-  '1K': '1K',
-  '2K': '2K',
-  '4K': '4K',
-  '8K': '8K',
-  '1024x1024': '1024×1024（方图）',
-  '1024x1536': '1024×1536（竖图）',
-  '1536x1024': '1536×1024（横图）',
-  '1536x864': '1536×864（宽屏）',
-  '864x1536': '864×1536（竖屏）',
-  '2048x2048': '2048×2048（高清方图）',
-}
-
-const formatLabels: Record<string, string> = {
-  '': '模型默认',
-  png: 'PNG',
-  jpeg: 'JPEG',
-  webp: 'WebP',
-}
-
-const backgroundLabels: Record<string, string> = {
-  '': '模型默认',
-  auto: 'auto（自动）',
-  opaque: 'opaque（不透明）',
-  transparent: 'transparent（透明背景）',
-}
 
 function protocolToFetchStandard(protocol: Protocol): FetchStandard {
   if (protocol === 'gemini' || protocol === 'gemini-image') return 'gemini'
@@ -289,15 +240,13 @@ export function ModelForm({
   }
 
   function toggleEffort(level: ReasoningEffort) {
-    setEfforts((prev) => {
-      const has = prev.includes(level)
-      const next = has
-        ? prev.filter((item) => item !== level)
-        : EFFORT_LEVELS.filter((l) => l === level || prev.includes(l))
-      if (has && defaultEffort === level) setDefaultEffort(next[0] ?? '')
-      if (!has && !defaultEffort) setDefaultEffort(level)
-      return next
-    })
+    const has = efforts.includes(level)
+    const next = has
+      ? efforts.filter((item) => item !== level)
+      : EFFORT_LEVELS.filter((l) => l === level || efforts.includes(l))
+    setEfforts(next)
+    if (has && defaultEffort === level) setDefaultEffort(next[0] ?? '')
+    if (!has && !defaultEffort) setDefaultEffort(level)
   }
 
   async function loadModels() {
@@ -371,7 +320,8 @@ export function ModelForm({
                 maxTokens,
                 reasoningEfforts: efforts,
                 ...(defaultEffort ? { defaultEffort } : {}),
-                ...(temperature.trim() !== ''
+                ...(temperature.trim() !== '' &&
+                Number.isFinite(Number(temperature))
                   ? { temperature: Number(temperature) }
                   : {}),
               }),
@@ -485,6 +435,11 @@ export function ModelForm({
                 </span>
               </button>
             ))}
+            {visibleFetched.length > 120 && (
+              <small>
+                共 {visibleFetched.length} 个匹配模型，仅显示前 120 项，请输入关键词筛选。
+              </small>
+            )}
             {!visibleFetched.length && <small>无匹配模型。</small>}
           </div>
         </div>

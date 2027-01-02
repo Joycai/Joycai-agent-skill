@@ -88,6 +88,19 @@ import {
   UNCHANGED_CATEGORY,
 } from './components/workspace/SampleModals'
 import type { RepairTarget } from './components/workspace/WorkspaceRecoveryCard'
+import {
+  CategorySidebar,
+  type CategorySortMode,
+} from './components/workspace/CategorySidebar'
+import { ProjectsModal } from './components/workspace/ProjectsModal'
+import { DocumentsView } from './components/documents/DocumentsView'
+import { ProjectWarnings } from './components/workspace/ProjectWarnings'
+import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
+import {
+  DESKTOP_ASSISTANT_BREAKPOINT,
+  STORAGE_KEYS,
+  UI_TIMINGS,
+} from './lib/constants'
 
 type Recent = RecentWorkspace
 type Modal =
@@ -102,16 +115,6 @@ type Modal =
   | 'export'
   | 'delete'
   | null
-import {
-  CategorySidebar,
-  type CategorySortMode,
-} from './components/workspace/CategorySidebar'
-import { ProjectsModal } from './components/workspace/ProjectsModal'
-import {
-  DocumentsView,
-} from './components/documents/DocumentsView'
-import { ProjectWarnings } from './components/workspace/ProjectWarnings'
-import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
 const example = demo()
 const views = [Gallery, List, Review]
 const blank: MediaMap = new Map()
@@ -695,9 +698,9 @@ export default function Dashboard() {
     let active = true
     const v = Number(new URLSearchParams(location.search).get('v'))
     if ([1, 2, 3].includes(v)) setView(v - 1)
-    if (window.innerWidth >= 1150) setAssistant(true)
+    if (window.innerWidth >= DESKTOP_ASSISTANT_BREAKPOINT) setAssistant(true)
     try {
-      const savedSort = localStorage.getItem('framebase:cat-sort')
+      const savedSort = localStorage.getItem(STORAGE_KEYS.categorySort)
       if (
         savedSort === 'custom' ||
         savedSort === 'name' ||
@@ -770,7 +773,7 @@ export default function Dashboard() {
     onEscape: () => {
       setNavigation(false)
       setSelected([])
-      if (innerWidth < 1150) setAssistant(false)
+      if (innerWidth < DESKTOP_ASSISTANT_BREAKPOINT) setAssistant(false)
     },
   })
   useEffect(() => {
@@ -796,7 +799,7 @@ export default function Dashboard() {
   )
   useEffect(() => {
     if (message) {
-      const timer = setTimeout(() => tell(''), 4200)
+      const timer = setTimeout(() => tell(''), UI_TIMINGS.toastDurationMs)
       return () => clearTimeout(timer)
     }
   }, [message])
@@ -813,7 +816,7 @@ export default function Dashboard() {
   function handleChangeCategorySort(next: CategorySortMode) {
     setCategorySort(next)
     try {
-      localStorage.setItem('framebase:cat-sort', next)
+      localStorage.setItem(STORAGE_KEYS.categorySort, next)
     } catch {
       // ignore storage errors
     }
@@ -1613,7 +1616,7 @@ export default function Dashboard() {
       setSelected(matched.map((s) => s.path))
       if (ids) {
         if (view === 2) changeView(0)
-        if (window.innerWidth < 1150) setAssistant(false)
+        if (window.innerWidth < DESKTOP_ASSISTANT_BREAKPOINT) setAssistant(false)
         tell('已选中 ' + matched.length + ' 张匹配样本')
       }
     } catch (error) {

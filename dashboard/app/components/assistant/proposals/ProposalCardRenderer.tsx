@@ -80,17 +80,6 @@ const sectionRegistry: ProposalCardEntry[] = [
   },
 ]
 
-export function registerProposalCard(entry: ProposalCardEntry) {
-  const idx = sectionRegistry.findIndex((item) => item.id === entry.id)
-  if (idx >= 0) sectionRegistry[idx] = entry
-  else sectionRegistry.push(entry)
-}
-
-export function unregisterProposalCard(id: string) {
-  const idx = sectionRegistry.findIndex((item) => item.id === id)
-  if (idx >= 0) sectionRegistry.splice(idx, 1)
-}
-
 export function ProposalCardRenderer({
   turn,
   index,
