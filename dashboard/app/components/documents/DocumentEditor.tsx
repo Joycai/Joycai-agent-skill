@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Check,
   CircleAlert,
@@ -59,6 +59,13 @@ export function DocumentEditor({
   onDiscardAiProposal: () => void
 }) {
   const [splitPreview, setSplitPreview] = useState(true)
+  const [previewValue, setPreviewValue] = useState(value)
+
+  useEffect(() => {
+    if (!splitPreview) return
+    const timer = setTimeout(() => setPreviewValue(value), 120)
+    return () => clearTimeout(timer)
+  }, [value, splitPreview])
 
   return (
     <div className="doc-editor">
@@ -180,7 +187,7 @@ export function DocumentEditor({
         {splitPreview && (
           <div className="doc-editor-preview" aria-label="实时预览">
             <MarkdownContent
-              content={value}
+              content={previewValue}
               docPath={docPath}
               resolveImageUrl={resolveImageUrl}
               onOpenDocument={onOpenDocument}

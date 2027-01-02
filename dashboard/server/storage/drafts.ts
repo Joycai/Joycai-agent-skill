@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { validateMeta, type Meta } from '../../shared/library.ts'
 import type { RecentWorkspace } from '../../shared/recent.ts'
+import { resolveDraftsDir } from './paths.ts'
 
 function hasDraftColumn(db: DatabaseSync, column: string): boolean {
   return !!db
@@ -11,10 +12,7 @@ function hasDraftColumn(db: DatabaseSync, column: string): boolean {
 }
 
 export function connectDrafts(dir?: string): DatabaseSync {
-  const baseDir = process.env.FRAMEBASE_DATA_DIR || join(process.cwd(), '.local')
-  const targetDir =
-    dir ||
-    (process.env.FRAMEBASE_TEST === '1' ? join(baseDir, 'test') : baseDir)
+  const targetDir = resolveDraftsDir(dir)
   mkdirSync(targetDir, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(join(targetDir, 'prototype.sqlite'))
   db.exec(`PRAGMA journal_mode=WAL;

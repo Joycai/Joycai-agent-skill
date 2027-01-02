@@ -10,7 +10,15 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   cli,
@@ -20,6 +28,7 @@ import {
   run,
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
+import { getRuntimeStore } from '../core/runtime-store.ts'
 import type { CatalogQuery } from '../../shared/catalog.ts'
 import type {
   WorkspaceDirectorySummary,
@@ -211,10 +220,16 @@ async function resolveSafeExistingPath(
   if (!isValidRelativePosixPath(rel)) return false
   const full = join(root, rel)
   try {
-    const info = await lstat(full)
+    const [realRoot, info, resolved] = await Promise.all([
+      realpath(root),
+      lstat(full),
+      realpath(full),
+    ])
     if (info.isSymbolicLink()) return false
-    const resolved = await realpath(full)
-    if (resolved !== root && !resolved.startsWith(root + '/')) return false
+    const relPath = relative(realRoot, resolved)
+    if (relPath !== '' && (relPath.startsWith('..') || isAbsolute(relPath))) {
+      return false
+    }
     if (expect === 'file') return info.isFile()
     if (expect === 'dir') return info.isDirectory()
     return true
@@ -1066,6 +1081,27 @@ export async function hashProjectJson(root: string): Promise<string | null> {
 }
 
 export async function applyWorkspaceInitPlan(
+  db: DatabaseSync,
+  root: string,
+  plan: NormalizedWorkspaceInitPlan,
+  query?: CatalogQuery,
+) {
+  await assertSafeWorkspaceRoot(root)
+  const edits = getRuntimeStore().edits
+  const lockKey = `workspace:${await realpath(root).catch(() => resolve(root))}`
+  const prev = edits.get(lockKey) ?? Promise.resolve()
+  const task = prev
+    .catch(() => undefined)
+    .then(() => applyWorkspaceInitPlanLocked(db, root, plan, query))
+  edits.set(lockKey, task)
+  try {
+    return await task
+  } finally {
+    if (edits.get(lockKey) === task) edits.delete(lockKey)
+  }
+}
+
+async function applyWorkspaceInitPlanLocked(
   db: DatabaseSync,
   root: string,
   plan: NormalizedWorkspaceInitPlan,

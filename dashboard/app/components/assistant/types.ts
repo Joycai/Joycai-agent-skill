@@ -53,6 +53,7 @@ export function readLocalCliPrefs(): LocalCliPrefs {
 }
 
 export type Turn = {
+  id?: string
   taskId?: string
   taskRunning?: boolean
   runKey?: RunKey

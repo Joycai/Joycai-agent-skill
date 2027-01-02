@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { runMigrations } from './migrations.ts'
+import { resolveDataDir } from './paths.ts'
 
 export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
   db.exec('BEGIN IMMEDIATE')
@@ -20,7 +21,7 @@ export function withTransaction<T>(db: DatabaseSync, fn: () => T): T {
 }
 
 export function connect(): DatabaseSync {
-  const dir = process.env.FRAMEBASE_DATA_DIR || join(process.cwd(), '.local')
+  const dir = resolveDataDir()
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(join(dir, 'library.sqlite'))
   db.exec(`

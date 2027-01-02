@@ -48,6 +48,31 @@ export function getTaskMap(): Map<string, ServerAiTaskEntry> {
   return getRuntimeStore().aiTasks as Map<string, ServerAiTaskEntry>
 }
 
+export function invalidateWorkspaceInitTasks(
+  root: string,
+  stage = '目录已更新，方案已失效',
+): number {
+  const now = Date.now()
+  let count = 0
+  for (const entry of getTaskMap().values()) {
+    if (
+      entry.kind === 'workspace_init' &&
+      entry.workspaceRoot === root &&
+      entry.status === 'needs_review' &&
+      !entry.applying
+    ) {
+      entry.status = 'cancelled'
+      entry.updatedAt = now
+      entry.finishedAt = now
+      entry.progress = { stage, detail: entry.subtitle }
+      entry.result = undefined
+      entry.workspaceInitPlan = undefined
+      count++
+    }
+  }
+  return count
+}
+
 export function isFinished(status: AiTaskStatus): boolean {
   return (
     status === 'completed' || status === 'failed' || status === 'cancelled'

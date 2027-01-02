@@ -140,14 +140,17 @@ export async function pauseBatchTask(
   }
 }
 
-export function discardBatchTask(db: DatabaseSync, jobId: string): boolean {
+export async function discardBatchTask(
+  db: DatabaseSync,
+  jobId: string,
+): Promise<boolean> {
   try {
     const row = db
       .prepare('SELECT project, state FROM batch_jobs WHERE job=?')
       .get(jobId) as { project: string; state: string } | undefined
     if (!row || !['completed', 'paused', 'failed'].includes(String(row.state)))
       return false
-    void batchAction(db, {
+    await batchAction(db, {
       op: 'discard',
       id: String(row.project),
       job: jobId,
@@ -158,7 +161,9 @@ export function discardBatchTask(db: DatabaseSync, jobId: string): boolean {
   }
 }
 
-export function clearFinishedBatchTasks(db: DatabaseSync): number {
+export async function clearFinishedBatchTasks(
+  db: DatabaseSync,
+): Promise<number> {
   let cleared = 0
   try {
     runMigrations(db)
@@ -170,7 +175,7 @@ export function clearFinishedBatchTasks(db: DatabaseSync): number {
       .all() as Array<{ project: string; job: string }>
     for (const row of finishedBatch) {
       try {
-        void batchAction(db, {
+        await batchAction(db, {
           op: 'discard',
           id: String(row.project),
           job: String(row.job),

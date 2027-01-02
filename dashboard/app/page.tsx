@@ -144,7 +144,7 @@ export default function Dashboard() {
   const [sort, setSort] = useState<CatalogQuery['sort']>('default')
   const [selected, setSelected] = useState<string[]>([])
   const [editing, setEditing] = useState<string[]>([])
-  const [editCategory, setEditCategory] = useState('-1')
+  const [editCategory, setEditCategory] = useState(UNCHANGED_CATEGORY)
   const [editSubcategory, setEditSubcategory] = useState('')
   const [detail, setDetail] = useState<CatalogPage>()
   const [modal, setModal] = useState<Modal>(null)
@@ -1559,9 +1559,13 @@ export default function Dashboard() {
         })
         setDetail(fetched)
         const sample = fetched.samples[0]
-        setEditCategory(sample ? sample.category : '-1')
-        setEditSubcategory(sample?.subcategory ?? '')
-        setEditDecision(sample?.decision ?? '')
+        if (!sample) {
+          report(new Error('未找到目标样本，请刷新后重试。'))
+          return
+        }
+        setEditCategory(sample.category)
+        setEditSubcategory(sample.subcategory ?? '')
+        setEditDecision(sample.decision ?? '')
       } catch (err) {
         report(err)
         return

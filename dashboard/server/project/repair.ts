@@ -10,6 +10,7 @@ import {
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
 import { getRuntimeStore } from '../core/runtime-store.ts'
+import { invalidateWorkspaceInitTasks } from '../agent/tasks/store.ts'
 import type { CatalogQuery } from '../../shared/catalog.ts'
 import { getProjectRow } from './media.ts'
 import { register, synchronize } from './sync.ts'
@@ -261,35 +262,7 @@ export async function diagnoseProject(
 }
 
 function invalidatePendingWorkspaceInit(root: string) {
-  const now = Date.now()
-  const aiTasks = getRuntimeStore().aiTasks as Map<
-    string,
-    {
-      kind?: string
-      workspaceRoot?: string
-      status?: string
-      updatedAt?: number
-      finishedAt?: number
-      subtitle?: string
-      progress?: { stage: string; detail?: string }
-      result?: unknown
-      workspaceInitPlan?: unknown
-    }
-  >
-  for (const entry of aiTasks.values()) {
-    if (
-      entry.kind === 'workspace_init' &&
-      entry.workspaceRoot === root &&
-      entry.status === 'needs_review'
-    ) {
-      entry.status = 'cancelled'
-      entry.updatedAt = now
-      entry.finishedAt = now
-      entry.progress = { stage: '目录已更新，方案已失效', detail: entry.subtitle }
-      entry.result = undefined
-      entry.workspaceInitPlan = undefined
-    }
-  }
+  invalidateWorkspaceInitTasks(root, '目录已更新，方案已失效')
 }
 
 export async function repairProject(

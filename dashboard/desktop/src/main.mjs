@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, openSync, closeSync, writeSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -18,21 +18,41 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const APP_NAME = 'Framebase'
+const SPLASH_FILE_URL = pathToFileURL(join(__dirname, 'splash.html')).href
 const HEALTH_TIMEOUT_MS = 25_000
 const HEALTH_POLL_MS = 150
 const SHUTDOWN_TIMEOUT_MS = 3_000
 const MAX_LOG_TAIL_CHARS = 2_000
+const MAX_PICKER_BODY_BYTES = 16 * 1024
 
 let mainWindow = null
 let serverChild = null
 let serverExited = false
-let serverPort = null
+let serverReady = false
 let serverOrigin = null
 let pickerServer = null
 let pickerUrl = null
 let pickerToken = null
+let pickerBusy = false
 let isQuitting = false
 let serverLogTail = ''
+
+function isAllowedServerUrl(rawUrl, origin) {
+  if (!origin || typeof rawUrl !== 'string') return false
+  try {
+    return new URL(rawUrl).origin === origin
+  } catch {
+    return false
+  }
+}
+
+function isTokenEqual(header, token) {
+  if (typeof header !== 'string' || !token) return false
+  const expected = Buffer.from(`Bearer ${token}`, 'utf8')
+  const actual = Buffer.from(header, 'utf8')
+  if (expected.length !== actual.length) return false
+  return timingSafeEqual(expected, actual)
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -156,32 +176,39 @@ function startPickerServer() {
         sendJson(404, { error: 'not_found' })
         return
       }
-      if (req.headers.authorization !== `Bearer ${pickerToken}`) {
+      if (!isTokenEqual(req.headers.authorization, pickerToken)) {
         sendJson(401, { error: 'unauthorized' })
         return
       }
-
-      let prompt = '选择 Reference Image Studio 项目根目录'
-      try {
-        const chunks = []
-        let size = 0
-        for await (const chunk of req) {
-          size += chunk.length
-          if (size > 16 * 1024) break
-          chunks.push(chunk)
-        }
-        const raw = Buffer.concat(chunks).toString('utf8')
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          if (typeof parsed?.prompt === 'string' && parsed.prompt.trim()) {
-            prompt = parsed.prompt.trim().slice(0, 200)
-          }
-        }
-      } catch {
-        /* fallback to default prompt */
+      if (pickerBusy) {
+        sendJson(409, { error: 'dialog_busy' })
+        return
       }
-
+      pickerBusy = true
       try {
+        let prompt = '选择 Reference Image Studio 项目根目录'
+        try {
+          const chunks = []
+          let size = 0
+          for await (const chunk of req) {
+            size += chunk.length
+            if (size > MAX_PICKER_BODY_BYTES) {
+              sendJson(413, { error: 'payload_too_large' })
+              return
+            }
+            chunks.push(chunk)
+          }
+          const raw = Buffer.concat(chunks).toString('utf8')
+          if (raw) {
+            const parsed = JSON.parse(raw)
+            if (typeof parsed?.prompt === 'string' && parsed.prompt.trim()) {
+              prompt = parsed.prompt.trim().slice(0, 200)
+            }
+          }
+        } catch {
+          /* fallback to default prompt */
+        }
+
         const options = {
           title: prompt,
           message: prompt,
@@ -199,9 +226,13 @@ function startPickerServer() {
         sendJson(200, { canceled: false, path: result.filePaths[0] })
       } catch {
         sendJson(500, { error: 'dialog_failed' })
+      } finally {
+        pickerBusy = false
       }
     })
 
+    srv.requestTimeout = 15_000
+    srv.headersTimeout = 10_000
     srv.on('error', reject)
     srv.listen(0, '127.0.0.1', () => {
       const addr = srv.address()
@@ -253,8 +284,8 @@ async function startNextServer() {
   const userPath = await resolveUserPath()
   const port = await getFreeLoopbackPort()
   const origin = `http://127.0.0.1:${port}`
-  serverPort = port
   serverOrigin = origin
+  serverReady = false
   serverLogTail = ''
 
   log.write(`\n[${new Date().toISOString()}] Starting Framebase server on ${origin}\n`)
@@ -296,13 +327,57 @@ async function startNextServer() {
     log.write(`[${new Date().toISOString()}] Server exited (code=${code})\n`)
     log.close()
     if (serverChild === child) {
+      const wasReady = serverReady
       serverChild = null
       serverExited = true
+      serverReady = false
+      serverOrigin = null
+      if (wasReady && !isQuitting) {
+        void handleUnexpectedServerExit(code)
+      }
     }
   })
 
   await waitForHealth(origin, childExited)
+  serverReady = true
   return { origin, dataDir, logFile: log.logFile }
+}
+
+async function handleUnexpectedServerExit(code) {
+  const detail = serverLogTail.trim()
+    ? `内置服务意外退出（code=${code ?? 'unknown'}）。\n\n最近日志：\n${serverLogTail.trim().slice(-600)}`
+    : `内置服务意外退出（code=${code ?? 'unknown'}）。`
+  const opts = {
+    type: 'error',
+    buttons: ['重启服务', '退出应用'],
+    defaultId: 0,
+    cancelId: 1,
+    title: `${APP_NAME} 服务异常`,
+    message: '本地服务已停止运行',
+    detail,
+  }
+  const res =
+    mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, opts)
+      : await dialog.showMessageBox(opts)
+  if (isQuitting) return
+  if (res.response === 0) {
+    try {
+      if (!pickerServer) await startPickerServer()
+      const { origin } = await startNextServer()
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        await mainWindow.loadURL(origin)
+      }
+    } catch (err) {
+      dialog.showErrorBox(
+        `${APP_NAME} 重启失败`,
+        err instanceof Error ? err.message : String(err),
+      )
+      app.quit()
+    }
+  } else {
+    app.quit()
+  }
 }
 
 function stopNextServer() {
@@ -332,6 +407,13 @@ function stopNextServer() {
     }
 
     const timer = setTimeout(() => {
+      try {
+        if (process.platform !== 'win32' && child.pid) {
+          process.kill(child.pid, 'SIGKILL')
+        }
+      } catch {
+        /* ignore */
+      }
       try {
         child.kill()
       } catch {
@@ -473,8 +555,9 @@ function createMainWindow() {
   })
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (serverOrigin && url.startsWith(serverOrigin)) {
-      return { action: 'allow' }
+    if (isAllowedServerUrl(url, serverOrigin)) {
+      void win.loadURL(url)
+      return { action: 'deny' }
     }
     if (/^https?:\/\//i.test(url)) {
       void shell.openExternal(url)
@@ -483,8 +566,8 @@ function createMainWindow() {
   })
 
   win.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith('file://')) return
-    if (serverOrigin && url.startsWith(serverOrigin)) return
+    if (url === SPLASH_FILE_URL) return
+    if (isAllowedServerUrl(url, serverOrigin)) return
     event.preventDefault()
     if (/^https?:\/\//i.test(url)) {
       void shell.openExternal(url)
@@ -529,6 +612,28 @@ app.on('before-quit', (event) => {
   })
 })
 
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedServerUrl(url, serverOrigin) && mainWindow && !mainWindow.isDestroyed()) {
+      void mainWindow.loadURL(url)
+    } else if (/^https?:\/\//i.test(url)) {
+      void shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
+  contents.on('will-navigate', (event, url) => {
+    if (url === SPLASH_FILE_URL || isAllowedServerUrl(url, serverOrigin)) return
+    event.preventDefault()
+  })
+})
+
+process.on('SIGINT', () => {
+  app.quit()
+})
+process.on('SIGTERM', () => {
+  app.quit()
+})
+
 app.whenReady().then(async () => {
   buildAppMenu()
   const win = createMainWindow()
@@ -537,10 +642,11 @@ app.whenReady().then(async () => {
   try {
     await startPickerServer()
     const { origin } = await startNextServer()
-    if (!win.isDestroyed()) {
+    if (!win.isDestroyed() && !isQuitting) {
       await win.loadURL(origin)
     }
   } catch (err) {
+    if (isQuitting) return
     const message = err instanceof Error ? err.message : String(err)
     const detail = serverLogTail.trim()
       ? `${message}\n\n最近日志：\n${serverLogTail.trim().slice(-800)}`

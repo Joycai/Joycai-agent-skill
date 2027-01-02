@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
     }
     if (action === 'dismissTask') {
       return jsonOk(
-        dismissAiTask(
+        await dismissAiTask(
           String(params.taskId ?? ''),
           params.resolution === 'applied' ? 'applied' : 'dismissed',
           db,
@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
       )
     }
     if (action === 'clearFinishedTasks') {
-      return jsonOk(clearFinishedAiTasks(db))
+      return jsonOk(await clearFinishedAiTasks(db))
     }
     if (action === 'cancelRun') {
       const key = params.key as RunKey

@@ -30,18 +30,40 @@ function aspectRatioToOpenAiSize(ratio?: string): string | undefined {
   }
 }
 
-function assertSafeEndpoint(raw: string): URL {
+function resolveOpenAiSize(
+  resolution?: string,
+  aspectRatio?: string,
+): string | undefined {
+  if (resolution) {
+    const trimmed = resolution.trim()
+    if (trimmed === 'auto' || /^\d+x\d+$/i.test(trimmed)) return trimmed
+  }
+  return aspectRatioToOpenAiSize(aspectRatio)
+}
+
+function assertSafeEndpoint(
+  raw: string,
+  options: { allowLoopback?: boolean } = {},
+): URL {
+  const allowLoopback = options.allowLoopback !== false
   const url = URL.parse(raw)
   if (!url) throw new SyncError('生图接口地址无效。')
   const local = isLoopbackHost(url.hostname)
+  if (local && !allowLoopback) {
+    throw new SyncError('不允许从远程生图响应下载本机回环地址。')
+  }
   if (
     isBlockedPrivateHost(url.hostname) ||
-    !(url.protocol === 'https:' || (local && url.protocol === 'http:')) ||
+    !(url.protocol === 'https:' || (allowLoopback && local && url.protocol === 'http:')) ||
     url.username ||
     url.password ||
     url.hash
   ) {
-    throw new SyncError('请使用公网 HTTPS 或本机 HTTP 生图地址。')
+    throw new SyncError(
+      allowLoopback
+        ? '请使用公网 HTTPS 或本机 HTTP 生图地址。'
+        : '生图结果下载仅允许公网 HTTPS 地址。',
+    )
   }
   return url
 }
@@ -93,9 +115,7 @@ async function generateOpenAiImage(
     url.pathname =
       url.pathname.slice(0, -'/generations'.length) + '/edits'
   }
-  const size = route.resolution
-    ? route.resolution
-    : aspectRatioToOpenAiSize(route.aspectRatio)
+  const size = resolveOpenAiSize(route.resolution, route.aspectRatio)
   const outputFormat =
     route.background === 'transparent' && route.outputFormat === 'jpeg'
       ? 'png'
@@ -179,7 +199,10 @@ async function generateOpenAiImage(
     return Buffer.from(first.b64_json, 'base64')
   }
   if (typeof first.url === 'string' && first.url.trim()) {
-    const imgUrl = assertSafeEndpoint(first.url.trim())
+    const endpointIsLoopback = isLoopbackHost(url.hostname)
+    const imgUrl = assertSafeEndpoint(first.url.trim(), {
+      allowLoopback: endpointIsLoopback,
+    })
     const imgRes = await fetch(imgUrl, {
       method: 'GET',
       cache: 'no-store',

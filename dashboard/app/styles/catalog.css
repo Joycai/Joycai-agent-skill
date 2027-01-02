@@ -138,7 +138,7 @@
 .picture:hover .art {
   transform: scale(1.045);
 }
-.missing {
+.art.missing {
   background: var(--bg-media);
   display: flex;
   align-items: center;

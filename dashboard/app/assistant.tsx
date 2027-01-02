@@ -94,7 +94,16 @@ export default function Assistant({
   const [consent, setConsent] = useState('')
   const [visionConsent, setVisionConsent] = useState('')
   const [allowProjectRefs, setAllowProjectRefs] = useState(false)
-  const [running, setRunning] = useState(false)
+  const [sending, setSending] = useState(false)
+  const activeRunTaskIds = turns
+    .filter((t) => t.taskId && t.taskRunning)
+    .map((t) => t.taskId!)
+  const activePlanTaskIds = turns
+    .filter((t) => t.planTaskId && t.planRunning)
+    .map((t) => t.planTaskId!)
+  const hasRunningPlan = activePlanTaskIds.length > 0
+  const running =
+    sending || activeRunTaskIds.length > 0 || activePlanTaskIds.length > 0
   const [batch, setBatch] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
   const thread = useRef('')
@@ -105,6 +114,14 @@ export default function Assistant({
   } | null>(null)
   const localAbortRef = useRef<AbortController | null>(null)
   const hydratedTasksRef = useRef<Set<string>>(new Set())
+  const mountedRef = useRef(true)
+  const prevProjectIdRef = useRef<string | undefined>(snapshot?.id)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   const lastFocusSeqRef = useRef(0)
   const onTasksMutatedRef = useRef(onTasksMutated)
   onTasksMutatedRef.current = onTasksMutated
@@ -283,16 +300,54 @@ export default function Assistant({
       conversationRef.current.scrollTop = conversationRef.current.scrollHeight
     }
   }, [turns, previewed, open, batch])
-  const activeRunTaskId = turns.find(
-    (t) => t.taskId && t.taskRunning,
-  )?.taskId
-  const activePlanTaskId = turns.find(
-    (t) => t.planTaskId && t.planRunning,
-  )?.planTaskId
-  const hasRunningPlan = Boolean(activePlanTaskId)
   const turnsRef = useRef(turns)
   turnsRef.current = turns
   const hydratingTasksRef = useRef<Set<string>>(new Set())
+
+  // Reset conversation state when switching between projects
+  useEffect(() => {
+    if (prevProjectIdRef.current === snapshot?.id) return
+    prevProjectIdRef.current = snapshot?.id
+    localAbortRef.current?.abort()
+    localAbortRef.current = null
+    active.current?.controller?.abort()
+    active.current = null
+    setSending(false)
+    hydratedTasksRef.current.clear()
+    hydratingTasksRef.current.clear()
+    thread.current = ''
+    setTurns([])
+  }, [snapshot?.id])
+
+  function stopTask(taskId: string) {
+    setTurns((prev) =>
+      prev.map((t) =>
+        t.taskId === taskId
+          ? {
+              ...t,
+              taskRunning: false,
+              status: '',
+              error: true,
+              text: t.text || '已停止，未应用修改。',
+            }
+          : t.planTaskId === taskId
+            ? {
+                ...t,
+                planRunning: false,
+                status: '',
+                text: t.text || '已停止生成。',
+              }
+            : t,
+      ),
+    )
+    if (active.current?.taskId === taskId) {
+      active.current.controller?.abort()
+      active.current = null
+    }
+    void live('cancelTask', { taskId })
+      .catch(() => null)
+      .finally(() => onTasksMutatedRef.current?.())
+  }
 
   function stop() {
     localAbortRef.current?.abort()
@@ -322,6 +377,9 @@ export default function Assistant({
       }
     }
     for (const t of turnsRef.current) {
+      if (t.taskId && t.taskRunning) {
+        cancelledTaskIds.add(t.taskId)
+      }
       if (t.planTaskId && t.planRunning) {
         cancelledTaskIds.add(t.planTaskId)
       }
@@ -329,14 +387,22 @@ export default function Assistant({
     if (cancelledTaskIds.size) {
       setTurns((prev) =>
         prev.map((t) =>
-          t.planTaskId && t.planRunning && cancelledTaskIds.has(t.planTaskId)
+          t.taskId && cancelledTaskIds.has(t.taskId)
             ? {
                 ...t,
-                planRunning: false,
+                taskRunning: false,
                 status: '',
-                text: t.text || '已停止生成。',
+                error: true,
+                text: t.text || '已停止，未应用修改。',
               }
-            : t,
+            : t.planTaskId && t.planRunning && cancelledTaskIds.has(t.planTaskId)
+              ? {
+                  ...t,
+                  planRunning: false,
+                  status: '',
+                  text: t.text || '已停止生成。',
+                }
+              : t,
         ),
       )
       for (const targetTaskId of cancelledTaskIds) {
@@ -345,7 +411,7 @@ export default function Assistant({
           .finally(() => onTasksMutatedRef.current?.())
       }
     }
-    setRunning(false)
+    setSending(false)
   }
 
   useEffect(() => {
@@ -391,40 +457,53 @@ export default function Assistant({
         ),
     )
     if (!candidates.length) return
-    let mounted = true
+    const targetProjectId = snapshot.id
     for (const candidate of candidates) {
       hydratingTasksRef.current.add(candidate.taskId)
       void live<{ task: AiTaskRecord }>('getTask', { taskId: candidate.taskId })
         .then(({ task }) => {
-          if (!mounted) return
-          hydratedTasksRef.current.add(candidate.taskId)
+          if (!mountedRef.current || prevProjectIdRef.current !== targetProjectId)
+            return
           if (task.kind === 'assistant_run') {
-            if (!task.result) return
-            const res = task.result as AssistantRunTaskResult
-            if (res.thread) thread.current = res.thread
-            const runKey = {
-              id: task.projectId,
-              thread: res.thread,
-              runId: res.runId,
+            const res = task.result as AssistantRunTaskResult | undefined
+            if (!res && task.status !== 'running') {
+              hydratedTasksRef.current.add(candidate.taskId)
+              return
             }
+            if (res?.thread) thread.current = res.thread
+            const runKey =
+              res?.thread && res?.runId
+                ? {
+                    id: task.projectId,
+                    thread: res.thread,
+                    runId: res.runId,
+                  }
+                : task.thread && task.runId
+                  ? {
+                      id: task.projectId,
+                      thread: task.thread,
+                      runId: task.runId,
+                    }
+                  : undefined
             const nextTurn: Turn = {
+              id: `task:${task.taskId}`,
               taskId: task.taskId,
               taskRunning: task.status === 'running',
               runKey,
-              user: res.query,
-              source: res.source ?? task.subtitle,
-              text: res.text,
+              user: res?.query ?? task.title,
+              source: res?.source ?? task.subtitle,
+              text: res?.text ?? '',
               status: task.status === 'running' ? task.progress.stage : '',
-              tokens: res.tokens,
-              matches: res.matches,
-              descriptions: res.descriptions,
-              proposal: res.proposal,
-              changes: res.changes ?? [],
-              deletions: res.deletions,
-              artwork: res.artwork,
-              imagePlan: res.imagePlan,
-              imports: res.imports,
-              replacements: res.replacements,
+              tokens: res?.tokens,
+              matches: res?.matches,
+              descriptions: res?.descriptions,
+              proposal: res?.proposal,
+              changes: res?.changes ?? [],
+              deletions: res?.deletions,
+              artwork: res?.artwork,
+              imagePlan: res?.imagePlan,
+              imports: res?.imports,
+              replacements: res?.replacements,
               rev: meta.revision,
               fingerprint: snapshot.fingerprint,
               previous: new Map(
@@ -434,17 +513,15 @@ export default function Assistant({
                 snapshot.inventory.map((item) => [item.path, item.url]),
               ),
             }
-            if (task.status === 'running') {
-              active.current = { key: runKey, taskId: task.taskId }
-              setRunning(true)
-            } else if (task.status === 'needs_review') {
+            if (task.status === 'running' || task.status === 'needs_review') {
               active.current = { key: runKey, taskId: task.taskId }
             }
+            hydratedTasksRef.current.add(candidate.taskId)
             setTurns((prev) =>
               prev.some(
                 (p) =>
                   p.taskId === task.taskId ||
-                  (res.runId && p.runKey?.runId === res.runId),
+                  (res?.runId && p.runKey?.runId === res.runId),
               )
                 ? prev
                 : [...prev, nextTurn],
@@ -452,6 +529,7 @@ export default function Assistant({
           } else if (task.kind === 'image_plan') {
             if (task.status === 'running') {
               const nextTurn: Turn = {
+                id: `plan:${task.taskId}`,
                 planTaskId: task.taskId,
                 runKey:
                   task.thread && task.runId
@@ -471,6 +549,7 @@ export default function Assistant({
                 fingerprint: snapshot.fingerprint,
                 previous: new Map(),
               }
+              hydratedTasksRef.current.add(candidate.taskId)
               setTurns((prev) =>
                 prev.some((p) => p.planTaskId === task.taskId)
                   ? prev
@@ -478,7 +557,10 @@ export default function Assistant({
               )
               return
             }
-            if (!task.result) return
+            if (!task.result) {
+              hydratedTasksRef.current.add(candidate.taskId)
+              return
+            }
             const res = task.result as ImagePlanTaskResult
             if (res.thread) thread.current = res.thread
             const runKey = {
@@ -488,6 +570,7 @@ export default function Assistant({
             }
             active.current = { key: runKey, taskId: task.taskId }
             const nextTurn: Turn = {
+              id: `plan:${task.taskId}`,
               planTaskId: task.taskId,
               runKey,
               user: '执行生图方案',
@@ -507,6 +590,7 @@ export default function Assistant({
               fingerprint: snapshot.fingerprint,
               previous: new Map(),
             }
+            hydratedTasksRef.current.add(candidate.taskId)
             setTurns((prev) =>
               prev.some((p) => p.planTaskId === task.taskId)
                 ? prev
@@ -521,21 +605,19 @@ export default function Assistant({
           hydratingTasksRef.current.delete(candidate.taskId)
         })
     }
-    return () => {
-      mounted = false
-    }
   }, [snapshot?.id, backgroundTasks, meta.revision, snapshot?.fingerprint])
 
   // Poll ALL active background assistant / image plan tasks concurrently
-  const pollingIdsKey = [activeRunTaskId, activePlanTaskId]
-    .filter((id): id is string => Boolean(id))
-    .join(',')
+  const pollingIdsKey = Array.from(
+    new Set([...activeRunTaskIds, ...activePlanTaskIds]),
+  ).join(',')
 
   useEffect(() => {
     const pollingIds = pollingIdsKey ? pollingIdsKey.split(',') : []
     if (!pollingIds.length) return
     let mounted = true
     let timer: ReturnType<typeof setTimeout> | undefined
+    let failureCount = 0
 
     async function pollOne(pollingId: string): Promise<boolean> {
       const { task } = await live<{ task: AiTaskRecord }>('getTask', {
@@ -665,7 +747,6 @@ export default function Assistant({
         ) {
           active.current = null
         }
-        setRunning(false)
         onTasksMutatedRef.current?.()
         return false
       }
@@ -675,6 +756,7 @@ export default function Assistant({
     async function poll() {
       if (!mounted) return
       let anyStillRunning = false
+      let anyTransientError = false
       await Promise.all(
         pollingIds.map(async (id) => {
           try {
@@ -686,7 +768,6 @@ export default function Assistant({
               (e.status === 404 || e.status === 401 || e.status === 403)
             ) {
               if (active.current?.taskId === id) active.current = null
-              setRunning(false)
               setTurns((prev) =>
                 prev.map((t) =>
                   t.taskId === id
@@ -697,12 +778,45 @@ export default function Assistant({
                 ),
               )
             } else {
+              anyTransientError = true
               anyStillRunning = true
             }
           }
         }),
       )
-      if (mounted && anyStillRunning) timer = setTimeout(poll, 450)
+      if (!mounted || !anyStillRunning) return
+      if (anyTransientError) {
+        failureCount++
+        if (failureCount >= 6) {
+          setTurns((prev) =>
+            prev.map((t) =>
+              t.taskRunning && pollingIds.includes(t.taskId ?? '')
+                ? {
+                    ...t,
+                    taskRunning: false,
+                    status: '网络异常，已暂停轮询，请刷新重试',
+                    error: true,
+                    text: t.text || '网络异常，已暂停轮询任务状态，请刷新重试。',
+                  }
+                : t.planRunning && pollingIds.includes(t.planTaskId ?? '')
+                  ? {
+                      ...t,
+                      planRunning: false,
+                      status: '网络异常，已暂停轮询，请刷新重试',
+                      error: true,
+                      text: t.text || '网络异常，已暂停轮询任务状态。',
+                    }
+                  : t,
+            ),
+          )
+          return
+        }
+        const delay = Math.min(450 * 2 ** (failureCount - 1), 5000)
+        timer = setTimeout(poll, delay)
+      } else {
+        failureCount = 0
+        timer = setTimeout(poll, 450)
+      }
     }
 
     timer = setTimeout(poll, 350)
@@ -713,9 +827,15 @@ export default function Assistant({
   }, [pollingIdsKey])
   useEffect(() => {
     if (!pending) return
+    const pendingRunId = pending.runId
     function expire() {
-      stop()
-      update({ result: '提案已失效，请重新发送。' })
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.proposal?.runId === pendingRunId
+            ? { ...t, result: '提案已失效，请重新发送。' }
+            : t,
+        ),
+      )
     }
     if (
       last?.rev !== meta.revision ||
@@ -731,9 +851,9 @@ export default function Assistant({
     last?.fingerprint,
     snapshot?.fingerprint,
   ])
-  function update(patch: Partial<Turn>) {
+  function updateTurnById(turnId: string, patch: Partial<Turn>) {
     setTurns((t) =>
-      t.map((turn, i) => (i === t.length - 1 ? { ...turn, ...patch } : turn)),
+      t.map((turn) => (turn.id === turnId ? { ...turn, ...patch } : turn)),
     )
   }
   function updateAt(index: number, patch: Partial<Turn>) {
@@ -785,7 +905,9 @@ export default function Assistant({
     const query = input.trim()
     if (!query || sendDisabled) return
     stop()
+    const turnId = crypto.randomUUID()
     const base = {
+      id: turnId,
       user: query,
       rev: meta.revision,
       fingerprint: snapshot?.fingerprint,
@@ -796,7 +918,7 @@ export default function Assistant({
       if (catalog && snapshot) {
         const controller = new AbortController()
         active.current = { controller }
-        setRunning(true)
+        setSending(true)
         setTurns((t) => [
           ...t,
           { ...base, text: '', status: '正在整理…', changes: [] },
@@ -817,14 +939,14 @@ export default function Assistant({
             controller.signal,
           )
           controller.signal.throwIfAborted()
-          update({
+          updateTurnById(turnId, {
             status: '',
             text,
             changes,
             previous: new Map(previous.map((s) => [s.path, s])),
           })
         } catch (e) {
-          update({
+          updateTurnById(turnId, {
             status: '',
             error: true,
             text: controller.signal.aborted
@@ -835,7 +957,7 @@ export default function Assistant({
           })
         } finally {
           active.current = null
-          setRunning(false)
+          setSending(false)
         }
         return
       }
@@ -861,15 +983,16 @@ export default function Assistant({
       : undefined
     resetAttachments()
     setAuthorization('')
+    const targetProjectId = snapshot.id
     thread.current ||= crypto.randomUUID()
     const key = {
-      id: snapshot.id,
+      id: targetProjectId,
       thread: thread.current,
       runId: crypto.randomUUID(),
     }
     const controller = new AbortController()
     localAbortRef.current = controller
-    setRunning(true)
+    setSending(true)
     setConsent('')
     setVisionConsent('')
     setAllowProjectRefs(false)
@@ -932,7 +1055,7 @@ export default function Assistant({
           : undefined
       controller.signal.throwIfAborted()
       const samples = generate && !count ? [] : (resolved?.samples ?? scope)
-      update({
+      updateTurnById(turnId, {
         previous: new Map(samples.map((s) => [s.path, s])),
         urls: new Map(
           (resolved?.inventory ?? snapshot.inventory).map((item) => [
@@ -981,13 +1104,25 @@ export default function Assistant({
         },
         controller.signal,
       )
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        prevProjectIdRef.current !== targetProjectId
+      ) {
+        void live('cancelTask', { taskId: task.taskId }).catch(() => null)
+        return
+      }
       hydratedTasksRef.current.add(task.taskId)
       active.current = { key, taskId: task.taskId }
-      update({ taskId: task.taskId, taskRunning: true, status: task.progress.stage })
+      updateTurnById(turnId, {
+        taskId: task.taskId,
+        taskRunning: true,
+        status: task.progress.stage,
+      })
       onTasksMutatedRef.current?.()
     } catch (e) {
       const cancelled = controller.signal.aborted
-      update({
+      updateTurnById(turnId, {
         status: '',
         text: cancelled
           ? '已停止，未应用修改。'
@@ -996,8 +1131,8 @@ export default function Assistant({
             : '启动后台任务失败。',
         error: true,
       })
-      setRunning(false)
     } finally {
+      setSending(false)
       if (localAbortRef.current === controller) {
         localAbortRef.current = null
       }
@@ -1144,7 +1279,7 @@ export default function Assistant({
           </div>
         ) : (
           turns.map((turn, i) => (
-            <div key={i} className="turn">
+            <div key={turn.id ?? i} className="turn">
               <TurnHeader
                 turn={turn}
                 snapshot={snapshot}
@@ -1228,7 +1363,10 @@ export default function Assistant({
                     })
                   }
                 }}
-                onCancelPlan={stop}
+                onCancelPlan={() => {
+                  if (turn.planTaskId) stopTask(turn.planTaskId)
+                  else stop()
+                }}
                 onExecutePlan={async (
                   target,
                 ) => {
