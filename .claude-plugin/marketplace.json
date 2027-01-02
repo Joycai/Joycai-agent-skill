@@ -39,8 +39,8 @@
     {
       "name": "dev-workflow",
       "source": "./plugins/dev-workflow",
-      "description": "标准化的需求实现 / bug 修复流程：定位范围、设计文档、可用设计工具出 UI 稿、执行计划、分片提交、review 与 PR，支持 Codex 和 Claude",
-      "version": "1.1.0",
+      "description": "开发工作流支持完整运行或按阶段调用：规划、执行、清理、收尾、文档同步，适用于 Codex 和 Claude",
+      "version": "1.2.0",
       "category": "engineering",
       "keywords": [
         "workflow",

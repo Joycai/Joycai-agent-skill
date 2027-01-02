@@ -70,7 +70,12 @@ claude plugin update ai-agent-architecture@joycai-agent-skill
 | `ai-agent-architecture` | `agent-runtime-architecture` | Agent 工具循环、执行权限、子代理、上下文与会话 |
 | `ai-agent-architecture` | `llm-provider-config` | 供应商、凭据、线路与模型配置及迁移 |
 | `ai-agent-architecture` | `ai-usage-accounting` | 用量记录、价格快照、成本核算与结算 |
-| `dev-workflow` | `dev-workflow` | 标准化的需求实现 / bug 修复流程（定位 → 设计 → 计划 → 分片提交 → review → PR） |
+| `dev-workflow` | `dev-workflow` | 完整流程，按进度恢复并在文档验证后按授权交付 |
+| `dev-workflow` | `dev-plan` | 规划需求、技术方案、UI 设计与分片计划 |
+| `dev-workflow` | `dev-execute` | 按计划实现、测试、提交并逐片审查 |
+| `dev-workflow` | `dev-cleanup` | 清理本次改动残留并验证行为 |
+| `dev-workflow` | `dev-finish` | 整体审查、验收、整理风险和 PR 摘要 |
+| `dev-workflow` | `dev-doc-sync` | 依据最终实现同步文档并验证示例和链接 |
 | `reference-image-studio` | `reference-image-workspace` | 初始化参考创作工作区与 Dashboard，维护图片、文字设定、可信来源与适用范围 |
 | `reference-image-studio` | `reference-image-dashboard` | 浏览可信参考、任务逐次输入输出与 prompt、保留结果，缩略图筛选与并排对比 |
 | `reference-image-studio` | `reference-image-repair` | 依据可信参考分析成图，默认确认具体修改计划后执行修复 |
@@ -100,7 +105,7 @@ scripts/sync-plugin-manifests.ps1    同步与检查双平台清单
 
 新增 skill 放进对应插件的 `skills/<skill>/`。新增独立插件时，先添加 Claude 插件清单与市场条目，再生成 Codex 清单。Codex 市场的 `source.path` 相对仓库根目录，而非 `.agents/plugins/` 目录。不要手改生成的 JSON。
 
-插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.1.0、参考图 1.10.0、Sakura 翻译 1.0.0。
+插件版本在 Claude 市场条目和插件清单中同步递增，再运行同步脚本；skill 的 `metadata.version` 仅在内容改变时递增。本次插件版本：架构 4.0.10、工作流 1.2.0、参考图 1.10.0、Sakura 翻译 1.0.0。
 
 需要 PowerShell 7（Windows / macOS / Linux 均可安装）：
 
