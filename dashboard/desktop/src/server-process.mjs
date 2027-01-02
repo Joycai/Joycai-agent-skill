@@ -135,34 +135,45 @@ export function createServerManager({
         throw new Error('服务已取消启动。')
       }
       const log = createLogWriterFn(getLogDir())
-      const port = await getPortFn()
-      if (stopping) {
-        log.close()
-        throw new Error('服务已取消启动。')
-      }
-      const candidateOrigin = `http://127.0.0.1:${port}`
-      origin = candidateOrigin
-      ready = false
-      exited = false
-      tail.clear()
-      log.write(`\n[${new Date().toISOString()}] Starting Framebase server on ${candidateOrigin} (attempt ${attempt})\n`)
+      let port
+      let candidateOrigin
+      let proc
+      try {
+        port = await getPortFn()
+        if (stopping) {
+          log.close()
+          throw new Error('服务已取消启动。')
+        }
+        candidateOrigin = `http://127.0.0.1:${port}`
+        origin = candidateOrigin
+        ready = false
+        exited = false
+        tail.clear()
+        log.write(`\n[${new Date().toISOString()}] Starting Framebase server on ${candidateOrigin} (attempt ${attempt})\n`)
 
-      const proc = await forkProcess(serverScript, [], {
-        cwd: appDir,
-        env: {
-          ...process.env,
-          NODE_ENV: 'production',
-          HOSTNAME: '127.0.0.1',
-          PORT: String(port),
-          PATH: userPath,
-          FRAMEBASE_DATA_DIR: dataDir,
-          FRAMEBASE_PLUGINS_DIR: pluginsDir,
-          FRAMEBASE_PICKER_URL: picker.url,
-          FRAMEBASE_PICKER_TOKEN: picker.token,
-        },
-        stdio: 'pipe',
-        serviceName: 'Framebase Server',
-      })
+        proc = await forkProcess(serverScript, [], {
+          cwd: appDir,
+          env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOSTNAME: '127.0.0.1',
+            PORT: String(port),
+            PATH: userPath,
+            FRAMEBASE_DATA_DIR: dataDir,
+            FRAMEBASE_PLUGINS_DIR: pluginsDir,
+            FRAMEBASE_PICKER_URL: picker.url,
+            FRAMEBASE_PICKER_TOKEN: picker.token,
+          },
+          stdio: 'pipe',
+          serviceName: 'Framebase Server',
+        })
+      } catch (err) {
+        log.close()
+        origin = null
+        ready = false
+        exited = true
+        throw err
+      }
       child = proc
       const childExited = { value: false }
       childExitedRef = childExited

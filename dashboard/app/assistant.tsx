@@ -314,6 +314,8 @@ export default function Assistant({
     prevProjectIdRef.current = snapshot?.id
     localAbortRef.current?.abort()
     localAbortRef.current = null
+    planAbortRef.current?.abort()
+    planAbortRef.current = null
     active.current?.controller?.abort()
     active.current = null
     setSending(false)
