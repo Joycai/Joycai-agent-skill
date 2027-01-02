@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownUp,
   Check,
@@ -88,6 +88,19 @@ import {
   UNCHANGED_CATEGORY,
 } from './components/workspace/SampleModals'
 import type { RepairTarget } from './components/workspace/WorkspaceRecoveryCard'
+import {
+  CategorySidebar,
+  type CategorySortMode,
+} from './components/workspace/CategorySidebar'
+import { ProjectsModal } from './components/workspace/ProjectsModal'
+import { DocumentsView } from './components/documents/DocumentsView'
+import { ProjectWarnings } from './components/workspace/ProjectWarnings'
+import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
+import {
+  DESKTOP_ASSISTANT_BREAKPOINT,
+  STORAGE_KEYS,
+  UI_TIMINGS,
+} from './lib/constants'
 
 type Recent = RecentWorkspace
 type Modal =
@@ -102,16 +115,6 @@ type Modal =
   | 'export'
   | 'delete'
   | null
-import {
-  CategorySidebar,
-  type CategorySortMode,
-} from './components/workspace/CategorySidebar'
-import { ProjectsModal } from './components/workspace/ProjectsModal'
-import {
-  DocumentsView,
-} from './components/documents/DocumentsView'
-import { ProjectWarnings } from './components/workspace/ProjectWarnings'
-import { WorkspaceHeader } from './components/workspace/WorkspaceHeader'
 const example = demo()
 const views = [Gallery, List, Review]
 const blank: MediaMap = new Map()
@@ -144,7 +147,7 @@ export default function Dashboard() {
   const [sort, setSort] = useState<CatalogQuery['sort']>('default')
   const [selected, setSelected] = useState<string[]>([])
   const [editing, setEditing] = useState<string[]>([])
-  const [editCategory, setEditCategory] = useState('-1')
+  const [editCategory, setEditCategory] = useState(UNCHANGED_CATEGORY)
   const [editSubcategory, setEditSubcategory] = useState('')
   const [detail, setDetail] = useState<CatalogPage>()
   const [modal, setModal] = useState<Modal>(null)
@@ -177,22 +180,16 @@ export default function Dashboard() {
     return confirmLeaveDocRef.current()
   }
   const desktopOpenProjectRef = useRef<() => void>(() => {})
-  desktopOpenProjectRef.current = () => {
-    if (document.querySelector('dialog[open]')) return
-    void guardDocumentLeave().then((ok) => {
-      if (ok) void loadLive('choose')
-    })
-  }
+  useLayoutEffect(() => {
+    desktopOpenProjectRef.current = () => {
+      if (document.querySelector('dialog[open]')) return
+      void guardDocumentLeave().then((ok) => {
+        if (ok) void loadLive('choose')
+      })
+    }
+  })
   useEffect(() => {
-    const desktop = (
-      window as Window & {
-        framebaseDesktop?: {
-          platform?: string
-          isDesktop?: boolean
-          onOpenProject?: (cb: () => void) => () => void
-        }
-      }
-    ).framebaseDesktop
+    const desktop = window.framebaseDesktop
     if (!desktop?.platform) return
     document.documentElement.dataset.desktop = desktop.platform
     const unsubscribe = desktop.onOpenProject?.(() =>
@@ -695,9 +692,9 @@ export default function Dashboard() {
     let active = true
     const v = Number(new URLSearchParams(location.search).get('v'))
     if ([1, 2, 3].includes(v)) setView(v - 1)
-    if (window.innerWidth >= 1150) setAssistant(true)
+    if (window.innerWidth >= DESKTOP_ASSISTANT_BREAKPOINT) setAssistant(true)
     try {
-      const savedSort = localStorage.getItem('framebase:cat-sort')
+      const savedSort = localStorage.getItem(STORAGE_KEYS.categorySort)
       if (
         savedSort === 'custom' ||
         savedSort === 'name' ||
@@ -770,7 +767,7 @@ export default function Dashboard() {
     onEscape: () => {
       setNavigation(false)
       setSelected([])
-      if (innerWidth < 1150) setAssistant(false)
+      if (innerWidth < DESKTOP_ASSISTANT_BREAKPOINT) setAssistant(false)
     },
   })
   useEffect(() => {
@@ -796,7 +793,7 @@ export default function Dashboard() {
   )
   useEffect(() => {
     if (message) {
-      const timer = setTimeout(() => tell(''), 4200)
+      const timer = setTimeout(() => tell(''), UI_TIMINGS.toastDurationMs)
       return () => clearTimeout(timer)
     }
   }, [message])
@@ -813,7 +810,7 @@ export default function Dashboard() {
   function handleChangeCategorySort(next: CategorySortMode) {
     setCategorySort(next)
     try {
-      localStorage.setItem('framebase:cat-sort', next)
+      localStorage.setItem(STORAGE_KEYS.categorySort, next)
     } catch {
       // ignore storage errors
     }
@@ -1559,9 +1556,13 @@ export default function Dashboard() {
         })
         setDetail(fetched)
         const sample = fetched.samples[0]
-        setEditCategory(sample ? sample.category : '-1')
-        setEditSubcategory(sample?.subcategory ?? '')
-        setEditDecision(sample?.decision ?? '')
+        if (!sample) {
+          report(new Error('未找到目标样本，请刷新后重试。'))
+          return
+        }
+        setEditCategory(sample.category)
+        setEditSubcategory(sample.subcategory ?? '')
+        setEditDecision(sample.decision ?? '')
       } catch (err) {
         report(err)
         return
@@ -1609,7 +1610,7 @@ export default function Dashboard() {
       setSelected(matched.map((s) => s.path))
       if (ids) {
         if (view === 2) changeView(0)
-        if (window.innerWidth < 1150) setAssistant(false)
+        if (window.innerWidth < DESKTOP_ASSISTANT_BREAKPOINT) setAssistant(false)
         tell('已选中 ' + matched.length + ' 张匹配样本')
       }
     } catch (error) {

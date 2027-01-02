@@ -46,13 +46,14 @@ export function useAssistantRows(snapshot: Snapshot | null, target?: Target) {
   useEffect(() => {
     if (!key || !snapshot || !target) return
     let active = true
+    const controller = new AbortController()
     const timer = setTimeout(() => {
-      readTargets(snapshot, target)
+      readTargets(snapshot, target, controller.signal)
         .then((data) => {
           if (active) setResult({ key, data })
         })
         .catch((e) => {
-          if (active)
+          if (active && !controller.signal.aborted)
             setResult({
               key,
               error: e instanceof Error ? e.message : '读取样本失败',
@@ -61,6 +62,7 @@ export function useAssistantRows(snapshot: Snapshot | null, target?: Target) {
     }, 0)
     return () => {
       active = false
+      controller.abort()
       clearTimeout(timer)
     }
     // Only the identity, exact revision and target matter. A build status

@@ -5,8 +5,11 @@ import './styles/sidebar.css'
 import './styles/catalog.css'
 import './styles/assistant.css'
 import './styles/modals.css'
-import './styles/responsive.css'
+import './styles/settings.css'
+import './styles/batch.css'
 import './styles/documents.css'
+import './styles/responsive.css'
+import './styles/a11y.css'
 import { THEME_INIT_SCRIPT } from './theme'
 
 export const metadata = {

@@ -1,5 +1,8 @@
 /* Framebase Design Tokens — Light / Dark / Auto & Apple Design System */
 
+@layer tokens, reset, primitives, layout, features, responsive, a11y;
+
+@layer tokens {
 :root {
   color-scheme: light dark;
 
@@ -116,14 +119,6 @@
     0 28px 72px rgba(0, 0, 0, 0.22),
     0 0 0 0.5px var(--border-strong);
 
-  /* Backward-compatible semantic aliases */
-  --ink: var(--ink-1);
-  --sub: var(--ink-2);
-  --rule: var(--border-subtle);
-  --soft: var(--bg-surface-2);
-  --violet: var(--accent);
-  --lilac: var(--accent-tint);
-
   /* Concentric radii */
   --r-xs: 6px;
   --r-sm: 8px;
@@ -131,6 +126,23 @@
   --r-lg: 14px;
   --r-xl: 18px;
   --r-pill: 9999px;
+
+  /* Z-index hierarchy */
+  --z-base: 1;
+  --z-sticky: 2;
+  --z-overlay: 5;
+  --z-island: 10;
+  --z-toolbar: 20;
+  --z-drawer: 25;
+  --z-scrim: 28;
+  --z-rail: 30;
+  --z-floating: 60;
+  --z-popover: 80;
+  --z-toast: 90;
+
+  /* macOS window chrome clearance */
+  --darwin-traffic-w: 82px;
+  --darwin-titlebar-h: 46px;
 
   /* Layout & motion */
   --rail: 232px;
@@ -294,7 +306,9 @@
     --seg-pill: light-dark(#ffffff, #44444b);
   }
 }
+}
 
+@layer reset {
 /* Legacy WebKit scrollbar fallback (never transition scrollbar-color) */
 @supports not (scrollbar-color: auto) {
   ::-webkit-scrollbar {
@@ -444,175 +458,4 @@ small {
   line-height: 1.45;
   font-weight: 400;
 }
-
-/* Reduced transparency (user preference or simulated in Settings) */
-:root[data-reduced-transparency='true'] .rail,
-:root[data-reduced-transparency='true'] .toolbar,
-:root[data-reduced-transparency='true'] .assistant,
-:root[data-reduced-transparency='true'] .selection-island,
-:root[data-reduced-transparency='true'] .ui-select-menu,
-:root[data-reduced-transparency='true'] .model-menu,
-:root[data-reduced-transparency='true'] .task-popover,
-:root[data-reduced-transparency='true'] .cat-sort-menu,
-:root[data-reduced-transparency='true'] .cat-action-menu,
-:root[data-reduced-transparency='true'] .frame .icon {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  background: var(--bg-surface) !important;
-}
-:root[data-reduced-transparency='true'] .scrim,
-:root[data-reduced-transparency='true'] dialog::backdrop {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .rail,
-  .toolbar,
-  .assistant,
-  .selection-island,
-  .ui-select-menu,
-  .model-menu,
-  .task-popover,
-  .cat-sort-menu,
-  .cat-action-menu,
-  .frame .icon {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    background: var(--bg-surface) !important;
-  }
-  .scrim,
-  dialog::backdrop {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-}
-
-/* Increased contrast */
-@media (prefers-contrast: more) {
-  :root,
-  :root[data-theme='light'],
-  :root[data-theme='dark'],
-  :root:not([data-theme='light']) {
-    --border-subtle: var(--border-strong);
-  }
-  .btn,
-  .proposal,
-  .llm-channel,
-  .ui-select-trigger,
-  details.ui-disclosure {
-    border-width: 1.5px !important;
-  }
-  .cover {
-    box-shadow: 0 0 0 1.5px var(--border-strong);
-  }
-}
-
-/* Reduced motion: gentle cross-fades instead of slides/springs */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after,
-  dialog::backdrop {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0s !important;
-  }
-  .toast,
-  .selection-island {
-    transition-property: opacity !important;
-    transition-duration: 100ms !important;
-  }
-  button:active:not(:disabled),
-  .consent-chip:active,
-  .picture:hover .art,
-  dialog,
-  .proposal,
-  .task-popover,
-  .task-pill,
-  .doc-ai-proposal,
-  .attachment-chip,
-  .recovery-preview {
-    transform: none !important;
-  }
-  .task-pill {
-    transition-property: opacity, background-color, border-color, color !important;
-    transition-duration: 120ms !important;
-  }
-  .doc-ai-proposal {
-    transition-property: opacity !important;
-    transition-duration: 120ms !important;
-  }
-  .docs-index-bar {
-    transition-property: background-color !important;
-    transition-duration: 120ms !important;
-  }
-  .attachment-chip {
-    transition-property: opacity !important;
-    transition-duration: 100ms !important;
-  }
-  .compose {
-    transition-property: background-color, border-color !important;
-    transition-duration: 100ms !important;
-  }
-  .recovery-preview {
-    transition-property: opacity !important;
-    transition-duration: 120ms !important;
-  }
-  .recovery-card {
-    transition-property: border-color !important;
-    transition-duration: 120ms !important;
-  }
-  .selection-island,
-  .toast {
-    transform: translateX(-50%) !important;
-  }
-  dialog .toast {
-    transform: none !important;
-  }
-  details.ui-disclosure::details-content {
-    transition-property: opacity, content-visibility !important;
-    transition-duration: 140ms !important;
-  }
-  .ui-hold-btn::before {
-    display: none !important;
-  }
-  button.ui-hold-btn[data-holding='true'] {
-    transform: none !important;
-    filter: brightness(0.88);
-  }
-}
-@media (prefers-reduced-motion: reduce) and (max-width: 1149px) {
-  .chat-slot {
-    transform: none !important;
-    opacity: 0;
-    transition-property: opacity, visibility !important;
-  }
-  .chat-slot.is-open {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) and (min-width: 1150px) {
-  .app {
-    transition-duration: 0s !important;
-  }
-  .chat-slot > .assistant,
-  .chat-slot:not(.is-open) > .assistant {
-    transform: none !important;
-    transition-property: opacity !important;
-    transition-duration: 120ms !important;
-  }
-  .chat-slot:not(.is-open) {
-    transition: visibility 0s linear 120ms !important;
-  }
-}
-@media (prefers-reduced-motion: reduce) and (max-width: 830px) {
-  .rail {
-    transform: none !important;
-    opacity: 0;
-    transition-property: opacity, visibility !important;
-  }
-  .nav-open .rail {
-    opacity: 1;
-  }
 }

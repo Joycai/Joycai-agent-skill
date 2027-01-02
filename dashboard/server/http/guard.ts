@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { NextRequest, NextResponse } from 'next/server'
-import { SyncError } from '../core/errors'
-import { getRuntimeStore } from '../core/runtime-store'
+import { NextRequest, NextResponse } from 'next/server.js'
+import { SyncError } from '../core/errors.ts'
+import { getRuntimeStore } from '../core/runtime-store.ts'
 
 export const SESSION_COOKIE = 'framebase-session'
 
@@ -25,11 +25,12 @@ export function requestOrigin(req: NextRequest): string | null {
 
 export function verifyJsonOrigin(req: NextRequest): boolean {
   const origin = requestOrigin(req)
-  const contentType = req.headers.get('content-type') || ''
+  const rawType = req.headers.get('content-type') || ''
+  const mediaType = rawType.split(';', 1)[0].trim().toLowerCase()
   return Boolean(
     origin &&
       req.headers.get('origin') === origin &&
-      contentType === 'application/json' &&
+      mediaType === 'application/json' &&
       req.headers.get('x-framebase') === '1',
   )
 }
@@ -85,8 +86,12 @@ export function failureResponse(error: unknown) {
         : '服务异常，请重新载入以核对磁盘记录。'
   if (status === 503 && !(error instanceof SyncError)) console.error(error)
   const payload =
-    error instanceof SyncError && error.extra
-      ? { message, ...error.extra }
+    error instanceof SyncError
+      ? {
+          message,
+          ...(error.code ? { code: error.code } : {}),
+          ...(error.extra ?? {}),
+        }
       : { message }
   return NextResponse.json(payload, { status, headers: noStore })
 }
@@ -99,12 +104,15 @@ export async function readJsonBody(
     return { ok: false, response: new Response(null, { status: 403 }) }
   }
   const body = await req.text()
-  if (body.length > maxBytes) {
+  if (Buffer.byteLength(body, 'utf8') > maxBytes) {
     return { ok: false, response: new Response(null, { status: 413 }) }
   }
   try {
-    const parsed = JSON.parse(body)
-    return { ok: true, data: (parsed ?? {}) as Record<string, unknown> }
+    const parsed: unknown = JSON.parse(body)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, response: new Response(null, { status: 400 }) }
+    }
+    return { ok: true, data: parsed as Record<string, unknown> }
   } catch {
     return { ok: false, response: new Response(null, { status: 400 }) }
   }

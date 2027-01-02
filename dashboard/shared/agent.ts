@@ -184,6 +184,7 @@ export type AgentEvent =
       imagePlan?: ImagePlan
       imports?: ImportProposal[]
       replacements?: ReplaceProposal[]
+      extensions?: Record<string, unknown>
     }
   | { type: 'error'; message: string }
   | { type: 'done' }

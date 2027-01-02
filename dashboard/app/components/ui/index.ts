@@ -19,3 +19,4 @@ export {
 } from './SheetDialog'
 export { Switch, SwitchRow } from './Switch'
 export { PasswordField, SearchField } from './TextField'
+export { usePopoverDismiss } from './usePopoverDismiss'

@@ -109,6 +109,7 @@ export async function approveProposal(
     activeSamples,
     png,
     currentFingerprint: data.fingerprint,
+    currentRevision: data.revision,
     query,
     preparedImports: [],
     preparedReplacements: [],
@@ -134,12 +135,14 @@ export async function approveProposal(
   )
     throw stale()
 
+  let committed = false
   try {
     // Pre-resolve and transcode all uploads before mutating disk so a shared
     // uploadId or invalid attachment fails cleanly without partial writes.
     for (const handler of activeHandlers) {
       await handler.prepare?.(ctx)
     }
+    committed = true
     for (const handler of activeHandlers) {
       await handler.commit(ctx)
     }
@@ -154,12 +157,14 @@ export async function approveProposal(
     db.prepare("UPDATE agent_runs SET state='applied' WHERE run=?").run(runId)
     return ctx.snapshot!
   } catch (e) {
-    db.prepare("UPDATE agent_runs SET state='check_operation' WHERE run=?").run(
-      runId,
-    )
+    db.prepare(
+      committed
+        ? "UPDATE agent_runs SET state='check_operation' WHERE run=?"
+        : "UPDATE agent_runs SET state='pending' WHERE run=?",
+    ).run(runId)
     throw e
   } finally {
-    imageLookup.discard(runId)
+    if (committed) imageLookup.discard(runId)
   }
 }
 

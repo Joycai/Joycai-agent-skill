@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
     }
     if (action === 'dismissTask') {
       return jsonOk(
-        dismissAiTask(
+        await dismissAiTask(
           String(params.taskId ?? ''),
           params.resolution === 'applied' ? 'applied' : 'dismissed',
           db,
@@ -140,10 +140,13 @@ export async function POST(req: NextRequest) {
       )
     }
     if (action === 'clearFinishedTasks') {
-      return jsonOk(clearFinishedAiTasks(db))
+      return jsonOk(await clearFinishedAiTasks(db))
     }
     if (action === 'cancelRun') {
-      const key = params.key as RunKey
+      const key = params.key as RunKey | undefined
+      if (!key || typeof key !== 'object' || typeof key.runId !== 'string') {
+        throw new SyncError('无效的任务标识。', 400, undefined, 'INVALID_INPUT')
+      }
       const res = cancelRun(db, key)
       if (res.cancelled) markRunTaskResolved(key.runId, 'cancelled')
       return jsonOk(res)
@@ -162,7 +165,10 @@ export async function POST(req: NextRequest) {
       )
     }
     if (action === 'approve') {
-      const key = params.key as Proposal
+      const key = params.key as Proposal | undefined
+      if (!key || typeof key !== 'object' || typeof key.runId !== 'string') {
+        throw new SyncError('无效的提案标识。', 400, undefined, 'INVALID_INPUT')
+      }
       const query = parseQuery(
         params.query as Parameters<typeof parseQuery>[0],
       )

@@ -1,6 +1,6 @@
 import { AGENT_ACTIONS, type AttachmentRef } from '../shared/agent'
 import type { CatalogCounts, CatalogPage, CatalogQuery } from '../shared/catalog'
-import { type Meta, type Media, type Change, type Patch, validateMeta } from '../shared/library'
+import { type Meta, type Media, validateMeta } from '../shared/library'
 import type {
   WorkspaceDirectorySummary,
   WorkspaceInitReason,
@@ -172,25 +172,6 @@ export async function live<T = Snapshot>(
   }
   if (value?.meta) validateMeta(value.meta)
   return value
-}
-
-// Undo uses the same narrow change format. Never send an entire client
-// snapshot back to disk: provenance and unrecognized fields belong to Skill.
-export function difference(before: Meta, after: Meta): Change[] {
-  const previous = new Map(before.samples.map((s) => [s.path, s]))
-  const changes: Change[] = []
-  for (const sample of after.samples) {
-    const old = previous.get(sample.path)
-    if (!old) throw Error('样本清单已变化，请重新同步。')
-    const patch: Patch = {}
-    if (old.decision !== sample.decision) patch.decision = sample.decision
-    if (old.category !== sample.category) patch.category = sample.category
-    if ((old.subcategory ?? '') !== (sample.subcategory ?? ''))
-      patch.subcategory = sample.subcategory ?? ''
-    if (old.note !== sample.note) patch.note = sample.note
-    if (Object.keys(patch).length) changes.push({ path: sample.path, patch })
-  }
-  return changes
 }
 
 export async function uploadAttachment(

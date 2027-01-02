@@ -13,51 +13,29 @@ import {
 import {
   basename,
   dirname,
-  extname,
   isAbsolute,
   join,
   relative,
   sep,
 } from 'node:path'
-import type { DatabaseSync } from 'node:sqlite'
 import {
-  extractMarkdownExcerpt,
-  extractMarkdownTitle,
-  isDefaultIndexPath,
   isMarkdownPath,
   isReservedWorkspacePath,
 } from '../../../shared/documents.ts'
 import { safePath } from '../../../shared/library.ts'
-import { verify } from '../../bridge/python-cli.ts'
-import { SyncError } from '../../core/errors.ts'
-import { getRuntimeStore } from '../../core/runtime-store.ts'
-import { getProjectRow, readImage, verifyProjectIdentity } from '../media.ts'
-import { listWorkspaceDocumentsState } from './scanner.ts'
 import {
-  computeSampleCategoriesHash,
-  readDocumentTaxonomy,
-  writeDocumentTaxonomy,
-} from './taxonomy.ts'
+  trimIncompleteUtf8Tail,
+  withProjectWriteLock,
+} from '../../core/fs-safe.ts'
 
 export const MAX_DOC_BYTES = 2 * 1024 * 1024
-const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
+export const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])
 
-export async function withDocWriteLock<T>(
+export function withDocWriteLock<T>(
   projectId: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const queues = getRuntimeStore().edits
-  const prev = queues.get(projectId)
-  const run = (async () => {
-    if (prev) await prev.catch(() => {})
-    return fn()
-  })()
-  queues.set(projectId, run)
-  try {
-    return await run
-  } finally {
-    if (queues.get(projectId) === run) queues.delete(projectId)
-  }
+  return withProjectWriteLock(projectId, fn)
 }
 
 export async function writeFileAtomic(
@@ -176,166 +154,18 @@ export async function readSafeMarkdownFile(
       if (!bytesRead) break
       offset += bytesRead
     }
+    let slice: Buffer = buf.subarray(0, offset)
+    if (truncated && slice.length > 0) {
+      slice = trimIncompleteUtf8Tail(slice)
+    }
     return {
       exists: true,
       bytes,
       mtimeMs,
-      content: buf.subarray(0, offset).toString('utf8'),
+      content: slice.toString('utf8'),
       truncated,
     }
   } finally {
     await handle.close()
   }
-}
-
-export async function readWorkspaceDocument(
-  db: DatabaseSync,
-  projectId: string,
-  relPath: string,
-) {
-  const row = getProjectRow(db, projectId)
-  await verify(row.root)
-  await verifyProjectIdentity(row.root, row.project_id)
-  if (!safePath(relPath) || isReservedWorkspacePath(relPath))
-    throw new SyncError('文档路径不可用。', 403)
-  if (!isMarkdownPath(relPath))
-    throw new SyncError('仅支持读取 Markdown 文件。', 400)
-  const file = await readSafeMarkdownFile(
-    row.root,
-    relPath,
-    MAX_DOC_BYTES,
-    true,
-    true,
-  )
-  if (!file.exists) {
-    if (file.rejected) throw new SyncError('文档路径不可用。', 403)
-    throw new SyncError('找不到指定的文档。', 404)
-  }
-  if (file.oversize || file.bytes > MAX_DOC_BYTES)
-    throw new SyncError('文档超过 2 MiB 限制，请在本地编辑器中打开。', 413)
-  return {
-    path: relPath,
-    content: file.content ?? '',
-    bytes: file.bytes,
-    mtimeMs: file.mtimeMs,
-  }
-}
-
-export async function saveWorkspaceDocument(
-  db: DatabaseSync,
-  projectId: string,
-  relPath: string,
-  content: string,
-  expectedMtimeMs?: number,
-) {
-  return withDocWriteLock(projectId, async () => {
-    const row = getProjectRow(db, projectId)
-    const root = row.root
-    await verify(root)
-    await verifyProjectIdentity(root, row.project_id)
-
-    if (!safePath(relPath) || isReservedWorkspacePath(relPath))
-      throw new SyncError('文档路径不可用。', 403)
-    if (!isMarkdownPath(relPath))
-      throw new SyncError('仅支持保存 Markdown 文件。', 400)
-    if (typeof content !== 'string')
-      throw new SyncError('文档内容格式无效。', 400)
-    if (Buffer.byteLength(content, 'utf8') > MAX_DOC_BYTES)
-      throw new SyncError('文档超过 2 MiB 限制，无法保存。', 413)
-
-    const targetAbs = join(root, relPath)
-    let st
-    try {
-      st = await lstat(targetAbs)
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException)?.code
-      if (code === 'ENOENT' || code === 'ENOTDIR') {
-        throw new SyncError('找不到指定的文档。', 404)
-      }
-      throw new SyncError('文档路径不可用。', 403)
-    }
-    if (st.isSymbolicLink()) {
-      throw new SyncError('不允许写入符号链接文档。', 403)
-    }
-    if (!st.isFile()) {
-      throw new SyncError('文档路径不可用。', 403)
-    }
-
-    const realRoot = await realpath(root)
-    let realParent: string
-    try {
-      realParent = await realpath(dirname(targetAbs))
-    } catch {
-      throw new SyncError('文档路径不可用。', 403)
-    }
-    const expectedParent = join(realRoot, relative(root, dirname(targetAbs)))
-    if (realParent !== expectedParent) {
-      throw new SyncError('不允许写入符号链接目录下的文档。', 403)
-    }
-    let real: string
-    try {
-      real = await realpath(targetAbs)
-    } catch {
-      throw new SyncError('文档路径不可用。', 403)
-    }
-    const inside = isInsideRoot(root, real)
-    if (!inside || !isMarkdownPath(inside)) {
-      throw new SyncError('文档路径不可用。', 403)
-    }
-
-    if (
-      expectedMtimeMs !== undefined &&
-      typeof expectedMtimeMs === 'number' &&
-      Number.isFinite(expectedMtimeMs) &&
-      Math.abs(Number(st.mtimeMs) - expectedMtimeMs) > 1
-    ) {
-      throw new SyncError('文档已在外部被修改，请重新载入后再保存。', 409)
-    }
-
-    await writeFileAtomic(real, content, st.mode & 0o777 || 0o644)
-    const afterStat = await lstat(real)
-
-    // Record index sync hash when saving a document classified as 'index'.
-    const taxonomy = await readDocumentTaxonomy(root, true)
-    const effectiveOrigin =
-      taxonomy.overrides[relPath]?.origin ??
-      (isDefaultIndexPath(relPath) ? 'index' : 'reference')
-    if (effectiveOrigin === 'index') {
-      const categoriesHash = await computeSampleCategoriesHash(root)
-      if (categoriesHash) {
-        taxonomy.indexSync = {
-          ...(taxonomy.indexSync ?? {}),
-          [relPath]: { categoriesHash, updatedAt: Date.now() },
-        }
-        await writeDocumentTaxonomy(root, taxonomy)
-      }
-    }
-
-    const state = await listWorkspaceDocumentsState(db, projectId)
-    return {
-      path: relPath,
-      bytes: Number(afterStat.size),
-      mtimeMs: Number(afterStat.mtimeMs),
-      title: extractMarkdownTitle(content, relPath),
-      excerpt: extractMarkdownExcerpt(content),
-      state,
-    }
-  })
-}
-
-export async function readWorkspaceDocumentImage(
-  db: DatabaseSync,
-  projectId: string,
-  relPath: string,
-) {
-  const row = getProjectRow(db, projectId)
-  await verify(row.root)
-  await verifyProjectIdentity(row.root, row.project_id)
-  if (
-    !safePath(relPath) ||
-    isReservedWorkspacePath(relPath) ||
-    !IMAGE_EXTS.has(extname(relPath).toLowerCase())
-  )
-    throw new SyncError('图片路径不可用。', 403)
-  return readImage(row.root, relPath)
 }

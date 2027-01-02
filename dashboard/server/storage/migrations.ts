@@ -15,22 +15,42 @@ function addMissingColumns(
 ): string[] {
   const missing = additions.filter(([name]) => !hasColumn(db, table, name))
   if (!missing.length) return []
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const added: string[] = []
-    for (const [name, definition] of missing) {
-      if (!hasColumn(db, table, name)) {
-        db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`)
-        added.push(name)
-      }
+  const added: string[] = []
+  for (const [name, definition] of missing) {
+    if (!hasColumn(db, table, name)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`)
+      added.push(name)
     }
-    db.exec('COMMIT')
-    return added
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
   }
+  return added
 }
+
+const PROVIDER_ROUTE_COLUMNS = [
+  ['baseUrl', 'TEXT'],
+  ['chatPath', 'TEXT'],
+  ['responsesPath', 'TEXT'],
+  ['geminiPath', 'TEXT'],
+  ['messagesPath', 'TEXT'],
+  ['imagesPath', 'TEXT'],
+] as const
+
+const MODEL_COLUMNS = [
+  ['visionVerifiedAt', 'INTEGER'],
+  ['category', "TEXT NOT NULL DEFAULT 'llm'"],
+  ['protocol', "TEXT NOT NULL DEFAULT 'chat-completions'"],
+  ['streaming', 'INTEGER NOT NULL DEFAULT 1'],
+  ['supportsVision', 'INTEGER NOT NULL DEFAULT 0'],
+  ['supportsImageEdit', 'INTEGER NOT NULL DEFAULT 0'],
+  ['defaultAspectRatio', 'TEXT'],
+  ['defaultImageQuality', 'TEXT'],
+  ['defaultImageResolution', 'TEXT'],
+  ['defaultImageFormat', 'TEXT'],
+  ['defaultImageBackground', 'TEXT'],
+  ['chosenImage', 'INTEGER NOT NULL DEFAULT 0'],
+  ['contextWindow', 'INTEGER NOT NULL DEFAULT 262144'],
+  ['reasoningEfforts', "TEXT NOT NULL DEFAULT '[]'"],
+  ['defaultEffort', 'TEXT'],
+] as const
 
 function migrateV1(db: DatabaseSync) {
   // Core project, sample, scan, operation tables
@@ -178,31 +198,8 @@ function migrateV1(db: DatabaseSync) {
     CREATE UNIQUE INDEX IF NOT EXISTS default_model ON models(chosen) WHERE chosen=1;
     CREATE UNIQUE INDEX IF NOT EXISTS default_image_model ON models(chosenImage) WHERE chosenImage=1;
   `)
-  addMissingColumns(db, 'provider_routes', [
-    ['baseUrl', 'TEXT'],
-    ['chatPath', 'TEXT'],
-    ['responsesPath', 'TEXT'],
-    ['geminiPath', 'TEXT'],
-    ['messagesPath', 'TEXT'],
-    ['imagesPath', 'TEXT'],
-  ])
-  addMissingColumns(db, 'models', [
-    ['visionVerifiedAt', 'INTEGER'],
-    ['category', "TEXT NOT NULL DEFAULT 'llm'"],
-    ['protocol', "TEXT NOT NULL DEFAULT 'chat-completions'"],
-    ['streaming', 'INTEGER NOT NULL DEFAULT 1'],
-    ['supportsVision', 'INTEGER NOT NULL DEFAULT 0'],
-    ['supportsImageEdit', 'INTEGER NOT NULL DEFAULT 0'],
-    ['defaultAspectRatio', 'TEXT'],
-    ['defaultImageQuality', 'TEXT'],
-    ['defaultImageResolution', 'TEXT'],
-    ['defaultImageFormat', 'TEXT'],
-    ['defaultImageBackground', 'TEXT'],
-    ['chosenImage', 'INTEGER NOT NULL DEFAULT 0'],
-    ['contextWindow', 'INTEGER NOT NULL DEFAULT 262144'],
-    ['reasoningEfforts', "TEXT NOT NULL DEFAULT '[]'"],
-    ['defaultEffort', 'TEXT'],
-  ])
+  addMissingColumns(db, 'provider_routes', PROVIDER_ROUTE_COLUMNS)
+  addMissingColumns(db, 'models', MODEL_COLUMNS)
 }
 
 export function ensureProjectColumns(db: DatabaseSync) {
@@ -213,31 +210,8 @@ export function ensureProjectColumns(db: DatabaseSync) {
 }
 
 export function ensureProviderColumns(db: DatabaseSync) {
-  addMissingColumns(db, 'provider_routes', [
-    ['baseUrl', 'TEXT'],
-    ['chatPath', 'TEXT'],
-    ['responsesPath', 'TEXT'],
-    ['geminiPath', 'TEXT'],
-    ['messagesPath', 'TEXT'],
-    ['imagesPath', 'TEXT'],
-  ])
-  addMissingColumns(db, 'models', [
-    ['visionVerifiedAt', 'INTEGER'],
-    ['category', "TEXT NOT NULL DEFAULT 'llm'"],
-    ['protocol', "TEXT NOT NULL DEFAULT 'chat-completions'"],
-    ['streaming', 'INTEGER NOT NULL DEFAULT 1'],
-    ['supportsVision', 'INTEGER NOT NULL DEFAULT 0'],
-    ['supportsImageEdit', 'INTEGER NOT NULL DEFAULT 0'],
-    ['defaultAspectRatio', 'TEXT'],
-    ['defaultImageQuality', 'TEXT'],
-    ['defaultImageResolution', 'TEXT'],
-    ['defaultImageFormat', 'TEXT'],
-    ['defaultImageBackground', 'TEXT'],
-    ['chosenImage', 'INTEGER NOT NULL DEFAULT 0'],
-    ['contextWindow', 'INTEGER NOT NULL DEFAULT 262144'],
-    ['reasoningEfforts', "TEXT NOT NULL DEFAULT '[]'"],
-    ['defaultEffort', 'TEXT'],
-  ])
+  addMissingColumns(db, 'provider_routes', PROVIDER_ROUTE_COLUMNS)
+  addMissingColumns(db, 'models', MODEL_COLUMNS)
   db.exec(
     'CREATE UNIQUE INDEX IF NOT EXISTS default_image_model ON models(chosenImage) WHERE chosenImage=1',
   )
@@ -255,17 +229,33 @@ export function runMigrations(db: DatabaseSync) {
   if (version >= CURRENT_SCHEMA_VERSION) {
     return
   }
-  // Always run idempotent v1 if schema version is 0 so pre-migration DBs
-  // upgrade cleanly and non-destructively in place.
-  if (version < 1) {
-    migrateV1(db)
-    ensureProjectColumns(db)
-    ensureBatchColumns(db)
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const current = Number(
+      (db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined)
+        ?.user_version ?? 0,
+    )
+    if (current >= CURRENT_SCHEMA_VERSION) {
+      db.exec('COMMIT')
+      return
+    }
+    if (current < 1) {
+      migrateV1(db)
+      ensureProjectColumns(db)
+      ensureBatchColumns(db)
+    } else if (current < CURRENT_SCHEMA_VERSION) {
+      ensureProjectColumns(db)
+      ensureProviderColumns(db)
+      ensureBatchColumns(db)
+    }
     db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
-  } else if (version < CURRENT_SCHEMA_VERSION) {
-    ensureProjectColumns(db)
-    ensureProviderColumns(db)
-    ensureBatchColumns(db)
-    db.exec(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
+    db.exec('COMMIT')
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      // ignore if SQLite already rolled back
+    }
+    throw error
   }
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useElapsedClock } from '../../hooks/useElapsedClock'
 import {
   BookMarked,
   CircleAlert,
@@ -55,14 +55,7 @@ export function ReferenceIndexBar({
   const aiUpdating = activeTask?.status === 'running'
   const hasReadyDraft = activeTask?.status === 'needs_review' && !hasOpenProposal
   const failedError = activeTask?.status === 'failed' ? activeTask.error : undefined
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    if (!aiUpdating) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [aiUpdating])
+  const elapsedMs = useElapsedClock(aiUpdating, activeTask?.startedAt)
 
   const aiReady = isLiveSynced && Boolean(selectedAiTarget)
   const aiButtonTooltip = !isLiveSynced
@@ -92,7 +85,7 @@ export function ReferenceIndexBar({
               {activeTask.progress.stage}
             </span>
             <span className="docs-index-elapsed">
-              {formatElapsed(now - activeTask.startedAt)}
+              {formatElapsed(elapsedMs)}
             </span>
             <span className="docs-index-hint">后台运行中，切换页面不会中断</span>
           </>

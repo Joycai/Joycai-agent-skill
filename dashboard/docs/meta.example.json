@@ -3,14 +3,19 @@
   "project_id": "e7cf071e-121c-4a6b-9783-0617f57b8008",
   "revision": 3,
   "categories": ["角色设计", "环境场景"],
+  "subcategories": {
+    "角色设计": ["常服", "礼服"]
+  },
   "samples": [
     {
       "sample_id": "f1d848f7-29b0-4679-a0df-eba9232b70ff",
       "path": "tasks/wind/outputs/01.png",
       "title": "信使 · 晴空",
       "category": "角色设计",
+      "subcategory": "常服",
       "decision": "accepted",
-      "note": "保留这版的光线和轮廓供下一轮比较。"
+      "note": "保留这版的光线和轮廓供下一轮比较。",
+      "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   ]
 }

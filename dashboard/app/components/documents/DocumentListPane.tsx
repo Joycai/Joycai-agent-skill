@@ -151,6 +151,11 @@ export function DocumentListPane({
 }) {
   return (
     <div className="docs-list" role="listbox" aria-label="文档列表">
+      {!documents.length ? (
+        <div className="empty" role="status">
+          <p>没有匹配的文档</p>
+        </div>
+      ) : null}
       {documents.map((doc) => {
         const selected = activeDocPath === doc.path
         return (

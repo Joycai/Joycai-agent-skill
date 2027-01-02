@@ -109,12 +109,17 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
     if (!missing.length) return
 
     let active = true
+    const controller = new AbortController()
     async function fetchPage(offset: number) {
-      const page = await live<CatalogPage>('page', {
-        ...source.params,
-        offset,
-        limit: pageSize,
-      })
+      const page = await live<CatalogPage>(
+        'page',
+        {
+          ...source.params,
+          offset,
+          limit: pageSize,
+        },
+        controller.signal,
+      )
       const total = pages.values().next().value?.total
       if (
         page.offset !== offset ||
@@ -141,7 +146,7 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
           }
           setCache({ source, pages: next })
         } catch (error) {
-          if (active)
+          if (active && !controller.signal.aborted)
             setFailure({
               source,
               offsets,
@@ -156,6 +161,7 @@ export function useCatalog(snapshot: Snapshot | null, query: CatalogQuery) {
     )
     return () => {
       active = false
+      controller.abort()
       clearTimeout(timer)
     }
   }, [id, source, pages, offsets, search, attempt])

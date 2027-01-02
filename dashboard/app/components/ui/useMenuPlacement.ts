@@ -2,8 +2,8 @@
 
 import {
   useCallback,
-  useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type RefObject,
@@ -19,148 +19,14 @@ export type FloatingMenuState = MenuPlacementState & {
   style: CSSProperties
 }
 
-function getClipBounds(el: HTMLElement): {
-  top: number
-  bottom: number
-  left: number
-  right: number
-} {
-  let top = 0
-  let bottom = window.innerHeight
-  let left = 0
-  let right = window.innerWidth
-
-  let curr = el.parentElement
-  while (curr && curr !== document.body && curr !== document.documentElement) {
-    const style = window.getComputedStyle(curr)
-    const clipY =
-      style.overflowY === 'hidden' ||
-      style.overflowY === 'clip' ||
-      style.overflowY === 'auto' ||
-      style.overflowY === 'scroll'
-    const clipX =
-      style.overflowX === 'hidden' ||
-      style.overflowX === 'clip' ||
-      style.overflowX === 'auto' ||
-      style.overflowX === 'scroll'
-    if (clipY || clipX) {
-      const r = curr.getBoundingClientRect()
-      if (clipY) {
-        top = Math.max(top, r.top)
-        bottom = Math.min(bottom, r.bottom)
-      }
-      if (clipX) {
-        left = Math.max(left, r.left)
-        right = Math.min(right, r.right)
-      }
-    }
-    curr = curr.parentElement
-  }
-  return { top, bottom, left, right }
-}
-
-/**
- * Collision-aware positioning hook for inline menus/popovers.
- * Walks all clipping/scrolling ancestors instead of a hard-coded selector list,
- * flips vertical direction & horizontal alignment, and clamps maxHeight.
- */
-export function useMenuPlacement(
-  open: boolean,
-  triggerRef: RefObject<HTMLElement | null>,
-  options: {
-    preferredDirection?: 'down' | 'up'
-    preferredAlign?: 'left' | 'right'
-    preferredMaxHeight?: number
-    estimatedWidth?: number
-  } = {},
-): MenuPlacementState {
-  const {
-    preferredDirection = 'down',
-    preferredAlign = 'left',
-    preferredMaxHeight = 280,
-    estimatedWidth = 220,
-  } = options
-
-  const [state, setState] = useState<MenuPlacementState>({
-    direction: preferredDirection,
-    align: preferredAlign,
-    maxHeight: preferredMaxHeight,
-  })
-
-  const measure = useCallback(() => {
-    const el = triggerRef.current
-    if (!el || typeof window === 'undefined') return
-    const rect = el.getBoundingClientRect()
-    const bounds = getClipBounds(el)
-    const spaceBelow = Math.max(0, bounds.bottom - rect.bottom - 10)
-    const spaceAbove = Math.max(0, rect.top - bounds.top - 10)
-
-    let direction: 'down' | 'up' = preferredDirection
-    if (
-      preferredDirection === 'down' &&
-      spaceBelow < Math.min(preferredMaxHeight, 200) &&
-      spaceAbove > spaceBelow
-    ) {
-      direction = 'up'
-    } else if (
-      preferredDirection === 'up' &&
-      spaceAbove < Math.min(preferredMaxHeight, 200) &&
-      spaceBelow > spaceAbove
-    ) {
-      direction = 'down'
-    }
-
-    const available = direction === 'down' ? spaceBelow : spaceAbove
-    const maxHeight = Math.max(
-      48,
-      Math.min(preferredMaxHeight, Math.floor(available)),
-    )
-
-    const spaceRight = bounds.right - rect.left - 8
-    const spaceLeft = rect.right - bounds.left - 8
-    let align: 'left' | 'right' = preferredAlign
-    if (
-      preferredAlign === 'right' &&
-      spaceLeft < estimatedWidth &&
-      spaceRight > spaceLeft
-    ) {
-      align = 'left'
-    } else if (
-      preferredAlign === 'left' &&
-      spaceRight < estimatedWidth &&
-      spaceLeft > spaceRight
-    ) {
-      align = 'right'
-    }
-
-    setState((prev) =>
-      prev.direction === direction &&
-      prev.align === align &&
-      prev.maxHeight === maxHeight
-        ? prev
-        : { direction, align, maxHeight },
-    )
-  }, [
-    triggerRef,
-    preferredDirection,
-    preferredAlign,
-    preferredMaxHeight,
-    estimatedWidth,
-  ])
-
-  useEffect(() => {
-    if (!open) return
-    measure()
-    window.addEventListener('resize', measure)
-    window.addEventListener('scroll', measure, true)
-    return () => {
-      window.removeEventListener('resize', measure)
-      window.removeEventListener('scroll', measure, true)
-    }
-  }, [open, measure])
-
-  return state
-}
+const MENU_LAYOUT_DEFAULTS = {
+  gap: 5,
+  viewportPad: 8,
+  minHeight: 80,
+  flipThreshold: 200,
+  preferredMaxHeight: 280,
+  estimatedWidth: 220,
+} as const
 
 function safeShowPopover(el: HTMLElement) {
   if (typeof el.showPopover !== 'function') return
@@ -202,17 +68,17 @@ export function useFloatingMenu(
   const {
     preferredDirection = 'down',
     preferredAlign = 'left',
-    preferredMaxHeight = 280,
-    estimatedWidth = 220,
-    gap = 5,
+    preferredMaxHeight = MENU_LAYOUT_DEFAULTS.preferredMaxHeight,
+    estimatedWidth = MENU_LAYOUT_DEFAULTS.estimatedWidth,
+    gap = MENU_LAYOUT_DEFAULTS.gap,
     matchTriggerWidth = false,
     onOutOfView,
   } = options
 
-  const onOutOfViewRef = useCallback(
-    () => onOutOfView?.(),
-    [onOutOfView],
-  )
+  const onOutOfViewRef = useRef(onOutOfView)
+  useLayoutEffect(() => {
+    onOutOfViewRef.current = onOutOfView
+  })
 
   const [state, setState] = useState<FloatingMenuState>({
     direction: preferredDirection,
@@ -236,34 +102,25 @@ export function useFloatingMenu(
       triggerRect.bottom < 0 ||
       triggerRect.top > window.innerHeight
     ) {
-      onOutOfViewRef()
+      onOutOfViewRef.current?.()
       return
     }
 
-    const spaceBelow = Math.max(
-      0,
-      window.innerHeight - triggerRect.bottom - gap - 8,
-    )
-    const spaceAbove = Math.max(0, triggerRect.top - gap - 8)
+    const pad = MENU_LAYOUT_DEFAULTS.viewportPad
+    const spaceBelow = Math.max(0, window.innerHeight - triggerRect.bottom - gap - pad)
+    const spaceAbove = Math.max(0, triggerRect.top - gap - pad)
+    const flipLimit = Math.min(preferredMaxHeight, MENU_LAYOUT_DEFAULTS.flipThreshold)
 
     let direction: 'down' | 'up' = preferredDirection
-    if (
-      preferredDirection === 'down' &&
-      spaceBelow < Math.min(preferredMaxHeight, 200) &&
-      spaceAbove > spaceBelow
-    ) {
+    if (preferredDirection === 'down' && spaceBelow < flipLimit && spaceAbove > spaceBelow) {
       direction = 'up'
-    } else if (
-      preferredDirection === 'up' &&
-      spaceAbove < Math.min(preferredMaxHeight, 200) &&
-      spaceBelow > spaceAbove
-    ) {
+    } else if (preferredDirection === 'up' && spaceAbove < flipLimit && spaceBelow > spaceAbove) {
       direction = 'down'
     }
 
     const available = direction === 'down' ? spaceBelow : spaceAbove
     const maxHeight = Math.max(
-      80,
+      MENU_LAYOUT_DEFAULTS.minHeight,
       Math.min(preferredMaxHeight, Math.floor(available)),
     )
 
@@ -272,7 +129,7 @@ export function useFloatingMenu(
       measuredWidth > 0
         ? Math.max(measuredWidth, matchTriggerWidth ? triggerRect.width : 0)
         : Math.max(matchTriggerWidth ? triggerRect.width : 0, estimatedWidth)
-    const menuWidth = Math.min(rawWidth, Math.max(0, window.innerWidth - 16))
+    const menuWidth = Math.min(rawWidth, Math.max(0, window.innerWidth - pad * 2))
 
     let align: 'left' | 'right' = preferredAlign
     let left =
@@ -282,21 +139,21 @@ export function useFloatingMenu(
 
     if (
       preferredAlign === 'right' &&
-      left < 8 &&
-      window.innerWidth - triggerRect.left - 8 > triggerRect.right - 8
+      left < pad &&
+      window.innerWidth - triggerRect.left - pad > triggerRect.right - pad
     ) {
       align = 'left'
       left = triggerRect.left
     } else if (
       preferredAlign === 'left' &&
-      left + menuWidth > window.innerWidth - 8 &&
-      triggerRect.right - 8 > window.innerWidth - triggerRect.left - 8
+      left + menuWidth > window.innerWidth - pad &&
+      triggerRect.right - pad > window.innerWidth - triggerRect.left - pad
     ) {
       align = 'right'
       left = triggerRect.right - menuWidth
     }
 
-    left = Math.max(8, Math.min(left, window.innerWidth - menuWidth - 8))
+    left = Math.max(pad, Math.min(left, window.innerWidth - menuWidth - pad))
 
     const style: CSSProperties = {
       position: 'fixed',
@@ -333,7 +190,6 @@ export function useFloatingMenu(
     estimatedWidth,
     gap,
     matchTriggerWidth,
-    onOutOfViewRef,
   ])
 
   useLayoutEffect(() => {
@@ -347,9 +203,15 @@ export function useFloatingMenu(
       if (e.target instanceof Node && menu.contains(e.target)) return
       measure()
     }
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => measure())
+        : null
+    ro?.observe(menu)
     window.addEventListener('resize', measure)
     window.addEventListener('scroll', onScroll, true)
     return () => {
+      ro?.disconnect()
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', onScroll, true)
       safeHidePopover(menu)

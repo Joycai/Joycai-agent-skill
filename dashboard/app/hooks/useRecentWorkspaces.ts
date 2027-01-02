@@ -156,7 +156,6 @@ export function useRecentWorkspaces({
     })
     if (!ok) return
     setRecentBusyId(item.id)
-    let remaining: Recent[] = []
     try {
       if (isSync) {
         await live('removeRecent', { id: item.id })

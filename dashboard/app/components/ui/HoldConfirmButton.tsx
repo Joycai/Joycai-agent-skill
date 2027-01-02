@@ -15,6 +15,7 @@ export function HoldConfirmButton({
   holdMs = 2000,
   className = '',
   holdingLabel,
+  ariaDescription,
   children,
 }: {
   onConfirm: () => void
@@ -22,6 +23,7 @@ export function HoldConfirmButton({
   holdMs?: number
   className?: string
   holdingLabel?: string
+  ariaDescription?: string
   children: ReactNode
 }) {
   const [holding, setHolding] = useState(false)
@@ -76,7 +78,10 @@ export function HoldConfirmButton({
     <button
       type="button"
       disabled={disabled}
-      aria-description="按住 2 秒以确认永久删除"
+      aria-description={
+        ariaDescription ??
+        `按住 ${Math.max(0.1, Number((holdMs / 1000).toFixed(1)))} 秒以确认操作`
+      }
       style={{ '--hold-ms': `${holdMs}ms` } as CSSProperties}
       className={
         'btn danger-solid ui-hold-btn' + (className ? ' ' + className : '')

@@ -40,6 +40,7 @@ export function invoke(root, action, input) {
   )
 }
 export async function setup(t) {
+  const prevDataDir = process.env.FRAMEBASE_DATA_DIR
   const dir = await mkdtemp(join(tmpdir(), 'framebase-'))
   process.env.FRAMEBASE_DATA_DIR = join(dir, 'db')
   const root = join(dir, '图像 project')
@@ -66,6 +67,8 @@ export async function setup(t) {
   const db = connect()
   t.after(async () => {
     db.close()
+    if (prevDataDir === undefined) delete process.env.FRAMEBASE_DATA_DIR
+    else process.env.FRAMEBASE_DATA_DIR = prevDataDir
     await rm(dir, { recursive: true, force: true })
   })
   const id = await register(db, root)

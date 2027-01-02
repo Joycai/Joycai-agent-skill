@@ -14,6 +14,7 @@ const PNG = Buffer.from(
 
 test('diagnose and repair a broken legacy project via repair token', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'framebase-repair-'))
+  const prevDataDir = process.env.FRAMEBASE_DATA_DIR
   process.env.FRAMEBASE_DATA_DIR = join(dir, 'db')
   const root = await realpath(dir)
   const projectRoot = join(root, 'broken-project')
@@ -69,6 +70,8 @@ test('diagnose and repair a broken legacy project via repair token', async (t) =
   t.after(async () => {
     db.close()
     await rm(dir, { recursive: true, force: true })
+    if (prevDataDir === undefined) delete process.env.FRAMEBASE_DATA_DIR
+    else process.env.FRAMEBASE_DATA_DIR = prevDataDir
   })
 
   await assert.rejects(() => register(db, projectRoot), /Unknown origin/)

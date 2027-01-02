@@ -1,17 +1,19 @@
-import { SyncError } from '../../core/errors.ts'
+import { readBoundedBytes as readBoundedStream } from '../../core/http-client.ts'
 import { geminiThinkingConfig } from '../../providers/protocols/gemini.ts'
 import { isBlockedPrivateHost, isLoopbackHost } from '../../providers/secrets.ts'
 import {
   editSource,
   prepareReferenceImages,
 } from '../../vision-images.ts'
-import { decodeGeneratedArtwork } from './local-cli-backend.ts'
+import { decodeGeneratedArtwork } from '../artwork-decoder.ts'
 import {
   registerImageBackend,
   type ImageBackend,
   type ImageGenerationRequest,
 } from './registry.ts'
 import type { RemoteImageRoute } from './types.ts'
+
+import { SyncError } from '../../core/errors.ts'
 
 const MAX_RESPONSE_BYTES = 48 * 1024 * 1024
 
@@ -30,18 +32,40 @@ function aspectRatioToOpenAiSize(ratio?: string): string | undefined {
   }
 }
 
-function assertSafeEndpoint(raw: string): URL {
+function resolveOpenAiSize(
+  resolution?: string,
+  aspectRatio?: string,
+): string | undefined {
+  if (resolution) {
+    const trimmed = resolution.trim()
+    if (trimmed === 'auto' || /^\d+x\d+$/i.test(trimmed)) return trimmed
+  }
+  return aspectRatioToOpenAiSize(aspectRatio)
+}
+
+function assertSafeEndpoint(
+  raw: string,
+  options: { allowLoopback?: boolean } = {},
+): URL {
+  const allowLoopback = options.allowLoopback !== false
   const url = URL.parse(raw)
   if (!url) throw new SyncError('生图接口地址无效。')
   const local = isLoopbackHost(url.hostname)
+  if (local && !allowLoopback) {
+    throw new SyncError('不允许从远程生图响应下载本机回环地址。')
+  }
   if (
     isBlockedPrivateHost(url.hostname) ||
-    !(url.protocol === 'https:' || (local && url.protocol === 'http:')) ||
+    !(url.protocol === 'https:' || (allowLoopback && local && url.protocol === 'http:')) ||
     url.username ||
     url.password ||
     url.hash
   ) {
-    throw new SyncError('请使用公网 HTTPS 或本机 HTTP 生图地址。')
+    throw new SyncError(
+      allowLoopback
+        ? '请使用公网 HTTPS 或本机 HTTP 生图地址。'
+        : '生图结果下载仅允许公网 HTTPS 地址。',
+    )
   }
   return url
 }
@@ -50,35 +74,12 @@ async function readBoundedBytes(
   res: Response,
   signal: AbortSignal,
 ): Promise<Buffer> {
-  if (!res.body) {
-    const ab = await res.arrayBuffer()
-    if (ab.byteLength > MAX_RESPONSE_BYTES)
-      throw new SyncError('生图响应超过 48 MiB 限制。')
-    return Buffer.from(ab)
-  }
-  const reader = res.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    while (true) {
-      signal.throwIfAborted()
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > MAX_RESPONSE_BYTES) {
-        await reader.cancel().catch(() => {})
-        throw new SyncError('生图响应超过 48 MiB 限制。')
-      }
-      chunks.push(value)
-    }
-  } finally {
-    try {
-      reader.releaseLock()
-    } catch {
-      // ignore releaseLock race
-    }
-  }
-  return Buffer.concat(chunks)
+  return readBoundedStream(
+    res,
+    MAX_RESPONSE_BYTES,
+    signal,
+    '生图响应超过 48 MiB 限制。',
+  )
 }
 
 async function generateOpenAiImage(
@@ -93,9 +94,7 @@ async function generateOpenAiImage(
     url.pathname =
       url.pathname.slice(0, -'/generations'.length) + '/edits'
   }
-  const size = route.resolution
-    ? route.resolution
-    : aspectRatioToOpenAiSize(route.aspectRatio)
+  const size = resolveOpenAiSize(route.resolution, route.aspectRatio)
   const outputFormat =
     route.background === 'transparent' && route.outputFormat === 'jpeg'
       ? 'png'
@@ -179,7 +178,10 @@ async function generateOpenAiImage(
     return Buffer.from(first.b64_json, 'base64')
   }
   if (typeof first.url === 'string' && first.url.trim()) {
-    const imgUrl = assertSafeEndpoint(first.url.trim())
+    const endpointIsLoopback = isLoopbackHost(url.hostname)
+    const imgUrl = assertSafeEndpoint(first.url.trim(), {
+      allowLoopback: endpointIsLoopback,
+    })
     const imgRes = await fetch(imgUrl, {
       method: 'GET',
       cache: 'no-store',

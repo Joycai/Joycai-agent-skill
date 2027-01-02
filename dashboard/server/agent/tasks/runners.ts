@@ -60,6 +60,7 @@ import {
 } from './batch-adapter.ts'
 import {
   getTaskMap,
+  invalidateWorkspaceInitTasks,
   isFinished,
   lookupProjectTitle,
   pruneTasks,
@@ -166,6 +167,8 @@ export async function startIndexUpdateTask(
   return toPublicTask(entry, false)
 }
 
+const startingWorkspaceRoots = new Set<string>()
+
 export async function startWorkspaceInitTask(
   db: DatabaseSync,
   input: StartWorkspaceInitInput,
@@ -175,6 +178,9 @@ export async function startWorkspaceInitTask(
   const { root, engineLabel, survey } = prepared
   const map = getTaskMap()
 
+  if (startingWorkspaceRoots.has(root)) {
+    throw new SyncError('该目录正在后台初始化中，请稍候。', 409)
+  }
   for (const existing of map.values()) {
     if (
       existing.kind === 'workspace_init' &&
@@ -185,12 +191,22 @@ export async function startWorkspaceInitTask(
     }
   }
 
+  startingWorkspaceRoots.add(root)
+  let baseProjectHash: string | null
+  try {
+    baseProjectHash = await hashProjectJson(root)
+  } catch (err) {
+    startingWorkspaceRoots.delete(root)
+    throw err
+  }
+
   const now = Date.now()
   for (const existing of map.values()) {
     if (
       existing.kind === 'workspace_init' &&
       existing.workspaceRoot === root &&
-      existing.status === 'needs_review'
+      existing.status === 'needs_review' &&
+      !existing.applying
     ) {
       existing.status = 'cancelled'
       existing.updatedAt = now
@@ -203,7 +219,6 @@ export async function startWorkspaceInitTask(
 
   const taskId = randomUUID()
   const stop = new AbortController()
-  const baseProjectHash = await hashProjectJson(root)
   const initReason = survey.summary.hasProjectJson
     ? 'broken_manifest'
     : 'missing_studio'
@@ -229,6 +244,7 @@ export async function startWorkspaceInitTask(
     stop,
   }
   map.set(taskId, entry)
+  startingWorkspaceRoots.delete(root)
 
   void (async () => {
     try {
@@ -313,30 +329,17 @@ export async function applyWorkspaceInitTask(
 
   const root = entry.workspaceRoot
   const plan = entry.workspaceInitPlan
-  const currentProjectHash = await hashProjectJson(root)
-  if (
-    entry.workspaceProjectHash !== undefined &&
-    currentProjectHash !== entry.workspaceProjectHash
-  ) {
-    const doneAt = Date.now()
-    entry.status = 'cancelled'
-    entry.updatedAt = doneAt
-    entry.finishedAt = doneAt
-    entry.progress = { stage: '目录状态已变化，方案已失效', detail: entry.subtitle }
-    entry.workspaceInitPlan = undefined
-    entry.result = undefined
-    throw new SyncError(
-      '目标目录在后台生成期间已发生变化，请重新检查并生成初始化方案。',
-      409,
-    )
+  if (entry.applying) {
+    throw new SyncError('初始化方案正在写入中，请勿重复提交。', 409)
   }
-
   entry.applying = true
   entry.status = 'running'
   entry.updatedAt = Date.now()
   entry.progress = { stage: '正在备份并写入工作区…', detail: entry.subtitle }
   try {
-    const snapshot = await applyWorkspaceInitPlan(db, root, plan, query)
+    const snapshot = await applyWorkspaceInitPlan(db, root, plan, query, {
+      expectedProjectHash: entry.workspaceProjectHash,
+    })
     if (!snapshot) {
       throw new SyncError('初始化完成但未能打开项目快照，请重试。', 500)
     }
@@ -351,11 +354,22 @@ export async function applyWorkspaceInitTask(
     entry.progress = { stage: '已初始化并打开项目', detail: entry.subtitle }
     entry.workspaceInitPlan = undefined
     entry.result = undefined
+    invalidateWorkspaceInitTasks(root, '目录已完成初始化，其他草案已失效')
     return snapshot
   } catch (err) {
-    entry.status = 'needs_review'
-    entry.updatedAt = Date.now()
-    entry.progress = { stage: '写入失败，可重试或调整方案', detail: entry.subtitle }
+    if (err instanceof SyncError && err.code === 'WORKSPACE_CHANGED') {
+      const doneAt = Date.now()
+      entry.status = 'cancelled'
+      entry.updatedAt = doneAt
+      entry.finishedAt = doneAt
+      entry.progress = { stage: '目录状态已变化，方案已失效', detail: entry.subtitle }
+      entry.workspaceInitPlan = undefined
+      entry.result = undefined
+    } else if (entry.status === 'running') {
+      entry.status = 'needs_review'
+      entry.updatedAt = Date.now()
+      entry.progress = { stage: '写入失败，可重试或调整方案', detail: entry.subtitle }
+    }
     throw err
   } finally {
     entry.applying = false
@@ -464,6 +478,7 @@ export function startAssistantTask(
         accumulator.imagePlan = event.imagePlan
         accumulator.imports = event.imports
         accumulator.replacements = event.replacements
+        accumulator.extensions = event.extensions
         break
     }
   }
@@ -736,19 +751,19 @@ export async function cancelAiTask(
   return { task: toPublicTask(entry, false), cancelled: true }
 }
 
-export function dismissAiTask(
+export async function dismissAiTask(
   taskId: string,
   resolution: 'applied' | 'dismissed' = 'dismissed',
   db?: DatabaseSync,
-): { ok: boolean } {
+): Promise<{ ok: boolean }> {
   if (taskId.startsWith('batch:')) {
     if (!db) return { ok: false }
-    return { ok: discardBatchTask(db, taskId.slice('batch:'.length)) }
+    return { ok: await discardBatchTask(db, taskId.slice('batch:'.length)) }
   }
   const map = getTaskMap()
   const entry = map.get(taskId)
   if (!entry) return { ok: false }
-  if (entry.status === 'running') return { ok: false }
+  if (entry.status === 'running' || entry.applying) return { ok: false }
 
   if (resolution === 'applied' && entry.status === 'needs_review') {
     const now = Date.now()
@@ -790,7 +805,9 @@ export function dismissAiTask(
   return { ok: true }
 }
 
-export function clearFinishedAiTasks(db?: DatabaseSync): { cleared: number } {
+export async function clearFinishedAiTasks(
+  db?: DatabaseSync,
+): Promise<{ cleared: number }> {
   const map = getTaskMap()
   let cleared = 0
   for (const [id, entry] of map.entries()) {
@@ -800,7 +817,7 @@ export function clearFinishedAiTasks(db?: DatabaseSync): { cleared: number } {
     }
   }
   if (db) {
-    cleared += clearFinishedBatchTasks(db)
+    cleared += await clearFinishedBatchTasks(db)
   }
   return { cleared }
 }

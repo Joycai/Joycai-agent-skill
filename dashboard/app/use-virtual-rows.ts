@@ -15,8 +15,11 @@ export function useVirtualRows(
 
   useLayoutEffect(() => {
     if (!virtual) return
-    const el = ref.current!
-    const viewport = el.closest<HTMLElement>('.content')!
+    const el = ref.current
+    const maybeViewport = el?.closest<HTMLElement>('.content')
+    if (!el || !maybeViewport) return
+    const elNode: HTMLDivElement = el
+    const viewport: HTMLElement = maybeViewport
     let layout: Layout | undefined
 
     function update() {
@@ -35,15 +38,15 @@ export function useVirtualRows(
       )
     }
     function measure() {
-      const item = el.firstElementChild
+      const item = elNode.firstElementChild
       if (!item) return
-      const style = getComputedStyle(el)
+      const style = getComputedStyle(elNode)
       const columns = Number(style.getPropertyValue('--columns')) || 1
       const pitch =
         item.getBoundingClientRect().height + (parseFloat(style.rowGap) || 0)
       if (!pitch || !viewport.clientHeight) return
       const offset =
-        el.getBoundingClientRect().top -
+        elNode.getBoundingClientRect().top -
         viewport.getBoundingClientRect().top +
         viewport.scrollTop
       const next = { columns, pitch, offset }
@@ -57,7 +60,7 @@ export function useVirtualRows(
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(viewport)
-    observer.observe(el, { box: 'border-box' })
+    observer.observe(elNode, { box: 'border-box' })
     viewport.addEventListener('scroll', update, { passive: true })
     return () => {
       observer.disconnect()
@@ -69,7 +72,8 @@ export function useVirtualRows(
   // The new scroll extent is valid only after React commits both spacers.
   useLayoutEffect(() => {
     if (restore.current !== null) {
-      ref.current!.closest<HTMLElement>('.content')!.scrollTop = restore.current
+      const viewport = ref.current?.closest<HTMLElement>('.content')
+      if (viewport) viewport.scrollTop = restore.current
       restore.current = null
     }
   }, [range])

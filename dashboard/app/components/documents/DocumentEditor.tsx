@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Check,
   CircleAlert,
@@ -10,6 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
+import { UI_TIMINGS } from '../../lib/constants'
 import { MarkdownContent } from './MarkdownContent'
 
 export type DocumentAiProposal = {
@@ -59,6 +60,23 @@ export function DocumentEditor({
   onDiscardAiProposal: () => void
 }) {
   const [splitPreview, setSplitPreview] = useState(true)
+  const [previewValue, setPreviewValue] = useState(value)
+  const prevSplitRef = useRef(splitPreview)
+
+  useEffect(() => {
+    const justOpened = splitPreview && !prevSplitRef.current
+    prevSplitRef.current = splitPreview
+    if (!splitPreview) return
+    if (justOpened) {
+      setPreviewValue(value)
+      return
+    }
+    const timer = setTimeout(
+      () => setPreviewValue(value),
+      UI_TIMINGS.editorPreviewDebounceMs,
+    )
+    return () => clearTimeout(timer)
+  }, [value, splitPreview])
 
   return (
     <div className="doc-editor">
@@ -180,7 +198,7 @@ export function DocumentEditor({
         {splitPreview && (
           <div className="doc-editor-preview" aria-label="实时预览">
             <MarkdownContent
-              content={value}
+              content={previewValue}
               docPath={docPath}
               resolveImageUrl={resolveImageUrl}
               onOpenDocument={onOpenDocument}

@@ -13,24 +13,13 @@ import {
 import type { Model, Provider, ProviderState } from '../../../shared/providers'
 import { formatTokenCount, PROTOCOL_LABELS } from '../../../shared/model-presets'
 import { SegmentedControl } from '../ui'
+import {
+  backgroundBadgeLabels as backgroundLabels,
+  qualityBadgeLabels as qualityLabels,
+} from './model-labels'
 import { authLabels, type SettingsSubmit, type SettingsView } from './types'
 
 type CategoryFilter = 'all' | 'llm' | 'image'
-
-const qualityLabels: Record<string, string> = {
-  auto: '画质 auto',
-  low: '画质 low',
-  medium: '画质 medium',
-  high: '画质 high',
-  xhigh: '画质 xhigh',
-  max: '画质 max',
-}
-
-const backgroundLabels: Record<string, string> = {
-  auto: '自动背景',
-  opaque: '不透明背景',
-  transparent: '透明背景',
-}
 
 function RowActions({
   provider,

@@ -13,6 +13,7 @@ import {
 import type { Model, ProviderState } from '../../../../shared/providers'
 import { previewUrl } from '../../../browser-library'
 import type { Snapshot } from '../../../sync'
+import { decodeTargetKey, encodeTargetKey } from '../../../lib/ai-targets'
 import { SelectMenu } from '../../ui'
 import type { LocalCliPrefs, Turn } from '../types'
 
@@ -64,28 +65,27 @@ export function ImagePlanCard({
       ? providers.defaultImageModelId
       : undefined
   const initialSelection = defaultRemote
-    ? 'remote:' + defaultRemote
+    ? encodeTargetKey({ kind: 'remote', modelId: defaultRemote })
     : defaultEngine && localStatus?.[defaultEngine]
-      ? defaultEngine
+      ? encodeTargetKey({ kind: 'local', engine: defaultEngine })
       : localStatus?.agy
-        ? 'agy'
+        ? encodeTargetKey({ kind: 'local', engine: 'agy' })
         : localStatus?.codex
-          ? 'codex'
+          ? encodeTargetKey({ kind: 'local', engine: 'codex' })
           : availableImageModels[0]
-            ? 'remote:' + availableImageModels[0].id
-            : (defaultEngine ?? 'agy')
+            ? encodeTargetKey({ kind: 'remote', modelId: availableImageModels[0].id })
+            : encodeTargetKey({ kind: 'local', engine: defaultEngine ?? 'agy' })
 
   const [selection, setSelection] = useState<string>(initialSelection)
   const [selectionTouched, setSelectionTouched] = useState(false)
-  const isRemote = selection.startsWith('remote:')
-  const remoteModelId = isRemote ? selection.slice('remote:'.length) : ''
+  const decoded = decodeTargetKey(selection)
+  const isRemote = decoded?.kind === 'remote'
+  const remoteModelId = isRemote ? decoded.modelId : ''
   const remoteModel = isRemote
     ? availableImageModels.find((m) => m.id === remoteModelId)
     : undefined
   const engine: Engine =
-    !isRemote && (selection === 'agy' || selection === 'codex')
-      ? selection
-      : (defaultEngine ?? 'agy')
+    decoded?.kind === 'local' ? decoded.engine : (defaultEngine ?? 'agy')
 
   const [model, setModel] = useState<string>(
     localPrefs.models[engine] ?? '',
@@ -98,22 +98,22 @@ export function ImagePlanCard({
     if (isRemote && remoteModel) return
     if (!isRemote && localStatus?.[engine]) return
     const next = defaultRemote
-      ? 'remote:' + defaultRemote
+      ? encodeTargetKey({ kind: 'remote', modelId: defaultRemote })
       : defaultEngine && localStatus?.[defaultEngine]
-        ? defaultEngine
+        ? encodeTargetKey({ kind: 'local', engine: defaultEngine })
         : localStatus?.agy
-          ? 'agy'
+          ? encodeTargetKey({ kind: 'local', engine: 'agy' })
           : localStatus?.codex
-            ? 'codex'
+            ? encodeTargetKey({ kind: 'local', engine: 'codex' })
             : availableImageModels[0]
-              ? 'remote:' + availableImageModels[0].id
+              ? encodeTargetKey({ kind: 'remote', modelId: availableImageModels[0].id })
               : undefined
     if (next && next !== selection) {
       setSelection(next)
-      if (!next.startsWith('remote:')) {
-        const nextEngine = next as Engine
-        setModel(localPrefs.models[nextEngine] ?? '')
-        setEffort(localPrefs.efforts[nextEngine] ?? '')
+      const nextDecoded = decodeTargetKey(next)
+      if (nextDecoded?.kind === 'local') {
+        setModel(localPrefs.models[nextDecoded.engine] ?? '')
+        setEffort(localPrefs.efforts[nextDecoded.engine] ?? '')
       }
     }
   }, [
@@ -151,12 +151,12 @@ export function ImagePlanCard({
     ...availableImageModels.map((m) => {
       const prov = providers?.providers.find((p) => p.id === m.providerId)
       return {
-        value: 'remote:' + m.id,
+        value: encodeTargetKey({ kind: 'remote', modelId: m.id }),
         label: `${prov ? prov.name + ' · ' : ''}${m.name}（远程生图）`,
       }
     }),
     ...(Object.keys(engines) as Engine[]).map((k) => ({
-      value: k,
+      value: encodeTargetKey({ kind: 'local', engine: k }),
       label: engines[k] + (localStatus && !localStatus[k] ? '（未安装）' : ''),
     })),
   ]
@@ -212,10 +212,10 @@ export function ImagePlanCard({
               onChange={(val) => {
                 setSelectionTouched(true)
                 setSelection(val)
-                if (!val.startsWith('remote:')) {
-                  const next = val as Engine
-                  setModel(localPrefs.models[next] ?? '')
-                  setEffort(localPrefs.efforts[next] ?? '')
+                const nextDecoded = decodeTargetKey(val)
+                if (nextDecoded?.kind === 'local') {
+                  setModel(localPrefs.models[nextDecoded.engine] ?? '')
+                  setEffort(localPrefs.efforts[nextDecoded.engine] ?? '')
                 }
               }}
             />

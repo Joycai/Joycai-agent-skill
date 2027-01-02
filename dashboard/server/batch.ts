@@ -7,6 +7,8 @@ import { batchProposal, safeFailure } from './agent/orchestrator.ts'
 import { analyzeBatch, batchVersion } from './batch-model.ts'
 import { providerAction, resolveModel } from './providers.ts'
 import { connect, withTransaction as transaction } from './storage/db.ts'
+import { runMigrations } from './storage/migrations.ts'
+import { getRuntimeStore } from './core/runtime-store.ts'
 import { inspectScope } from './project/media.ts'
 import { SyncError } from './core/errors.ts'
 import { toolRegistry } from './agent/tools/registry.ts'
@@ -24,7 +26,6 @@ type Group = { sample: Sample; count: number }
 const conflict = () =>
   new SyncError('任务状态已变化，请重新打开批量视觉。', 409)
 
-import { runMigrations } from './storage/migrations.ts'
 function schema(db: DatabaseSync) {
   runMigrations(db)
 }
@@ -126,6 +127,17 @@ async function recipient(db: DatabaseSync, config: Config) {
   return { context, route, stamp }
 }
 
+function isJobProcessLost(pid: number, heartbeat: number): boolean {
+  if (Date.now() - Number(heartbeat) > 45000) return true
+  if (Number(pid) === process.pid) return false
+  try {
+    process.kill(Number(pid), 0)
+    return false
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ESRCH'
+  }
+}
+
 export function recoverStaleBatchJobs(db: DatabaseSync, projectId?: string) {
   const rows = (
     projectId
@@ -146,17 +158,8 @@ export function recoverStaleBatchJobs(db: DatabaseSync, projectId?: string) {
     heartbeat: number
     state: string
   }>
-  const now = Date.now()
   for (const row of rows) {
-    let lost = now - Number(row.heartbeat) > 45000
-    if (!lost && Number(row.pid) !== process.pid) {
-      try {
-        process.kill(Number(row.pid), 0)
-      } catch (e) {
-        lost = (e as NodeJS.ErrnoException).code === 'ESRCH'
-      }
-    }
-    if (!lost) continue
+    if (!isJobProcessLost(row.pid, row.heartbeat)) continue
     db.prepare(
       `UPDATE batch_jobs SET state='paused',error=?,owner=''
        WHERE job=? AND owner=? AND heartbeat=? AND state IN ('running','pausing')`,
@@ -173,15 +176,7 @@ export function recoverStaleBatchJobs(db: DatabaseSync, projectId?: string) {
 // do not restart it. A new process must wait for explicit consent to resume.
 function recover(db: DatabaseSync, current: Job) {
   if (!['running', 'pausing'].includes(current.state)) return current
-  let lost = Date.now() - current.heartbeat > 45000
-  if (!lost && current.pid !== process.pid) {
-    try {
-      process.kill(current.pid, 0)
-    } catch (e) {
-      lost = (e as NodeJS.ErrnoException).code === 'ESRCH'
-    }
-  }
-  if (!lost) return current
+  if (!isJobProcessLost(current.pid, current.heartbeat)) return current
   db.prepare(
     `UPDATE batch_jobs SET state='paused',error=?,owner=''
     WHERE job=? AND owner=? AND heartbeat=? AND state IN ('running','pausing')`,
@@ -236,12 +231,20 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
       /* ownership is checked before dispatch and commit */
     }
   }, 5000).unref()
+  const runKey = `batch:${job.job}`
+  const shutdownController = new AbortController()
+  getRuntimeStore().batchRuns.set(runKey, shutdownController)
   try {
-    const store = db.prepare('INSERT INTO batch_cache VALUES(?,?,?,?,?)')
+    const store = db.prepare(
+      'INSERT INTO batch_cache VALUES(?,?,?,?,?) ON CONFLICT(project,context,sha) DO UPDATE SET result=excluded.result, created=excluded.created',
+    )
     let cachedRecipient: Awaited<ReturnType<typeof recipient>> | undefined
     for (let n = 0; n < groups.length; n += batchSize) {
       const batch = groups.slice(n, n + batchSize)
-      const signal = AbortSignal.timeout(90000)
+      const signal = AbortSignal.any([
+        shutdownController.signal,
+        AbortSignal.timeout(90000),
+      ])
       const images = await prepareBatchImages(
         db,
         id,
@@ -338,6 +341,9 @@ async function execute(db: DatabaseSync, job: Job, groups: Group[]) {
       .run(safeFailure(e), job.job, owner)
     void updated
   } finally {
+    if (getRuntimeStore().batchRuns.get(runKey) === shutdownController) {
+      getRuntimeStore().batchRuns.delete(runKey)
+    }
     clearInterval(timer)
     db.close()
   }

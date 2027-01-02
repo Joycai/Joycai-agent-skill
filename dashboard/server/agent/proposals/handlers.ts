@@ -4,6 +4,43 @@ import { discardUpload, getUpload } from '../../uploads.ts'
 import { encodeForTargetExtension } from '../../vision-images.ts'
 import type { ProposalExecutionContext, ProposalHandler } from './types.ts'
 
+function applySnapshot(
+  ctx: ProposalExecutionContext,
+  snapshot:
+    | {
+        fingerprint: string
+        meta?: {
+          revision?: number
+          categories?: string[]
+          subcategories?: Record<string, string[]>
+        }
+        [k: string]: unknown
+      }
+    | null
+    | undefined,
+) {
+  if (!snapshot) return
+  ctx.snapshot = snapshot
+  ctx.currentFingerprint = snapshot.fingerprint
+  if (snapshot.meta) {
+    if (typeof snapshot.meta.revision === 'number') {
+      ctx.currentRevision = snapshot.meta.revision
+    }
+    ctx.meta = {
+      ...ctx.meta,
+      ...(typeof snapshot.meta.revision === 'number'
+        ? { revision: snapshot.meta.revision }
+        : {}),
+      ...(Array.isArray(snapshot.meta.categories)
+        ? { categories: snapshot.meta.categories }
+        : {}),
+      ...(snapshot.meta.subcategories !== undefined
+        ? { subcategories: snapshot.meta.subcategories }
+        : {}),
+    }
+  }
+}
+
 function editTargetsOf(ctx: ProposalExecutionContext) {
   const deleteSet = new Set((ctx.data.deletions ?? []).map((d) => d.path))
   return ctx.data.changes.filter((c) => !deleteSet.has(c.path))
@@ -47,10 +84,7 @@ export const artworkProposalHandler: ProposalHandler = {
           : {}),
       },
     )
-    if (snapshot) {
-      ctx.snapshot = snapshot
-      ctx.currentFingerprint = snapshot.fingerprint
-    }
+    applySnapshot(ctx, snapshot)
   },
 }
 
@@ -58,7 +92,7 @@ export const metadataPatchProposalHandler: ProposalHandler = {
   kind: 'metadata-patch',
   matches: (ctx) => editTargetsOf(ctx).length > 0,
   async commit(ctx) {
-    const { db, key, data, meta, scope, query } = ctx
+    const { db, key, meta, scope, query } = ctx
     const editTargets = editTargetsOf(ctx)
     const categories = new Set(meta.categories)
     const hasSubs =
@@ -79,7 +113,18 @@ export const metadataPatchProposalHandler: ProposalHandler = {
             : byPath.get(c.path)?.category
         if (cat) {
           categories.add(cat)
-          const list = (subcategories[cat] ??= [])
+          let list: string[]
+          if (Object.hasOwn(subcategories, cat)) {
+            list = subcategories[cat]
+          } else {
+            list = []
+            Object.defineProperty(subcategories, cat, {
+              value: list,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            })
+          }
           if (!list.includes(c.patch.subcategory)) list.push(c.patch.subcategory)
         }
       }
@@ -90,7 +135,7 @@ export const metadataPatchProposalHandler: ProposalHandler = {
       'apply',
       {
         operation_id: key.runId,
-        base_revision: data.revision,
+        base_revision: ctx.currentRevision,
         fingerprint: ctx.currentFingerprint,
         changes: editTargets,
         categories: [...categories],
@@ -99,10 +144,7 @@ export const metadataPatchProposalHandler: ProposalHandler = {
       undefined,
       query,
     )
-    if (snapshot) {
-      ctx.snapshot = snapshot
-      ctx.currentFingerprint = snapshot.fingerprint
-    }
+    applySnapshot(ctx, snapshot)
   },
 }
 
@@ -146,10 +188,7 @@ export const importFileProposalHandler: ProposalHandler = {
           ...(imp.note !== undefined ? { note: imp.note } : {}),
         },
       )
-      if (snapshot) {
-        ctx.snapshot = snapshot
-        ctx.currentFingerprint = snapshot.fingerprint
-      }
+      applySnapshot(ctx, snapshot)
     }
   },
   cleanup: cleanupUploads,
@@ -202,10 +241,7 @@ export const replaceFileProposalHandler: ProposalHandler = {
           ...(rep.note !== undefined ? { note: rep.note } : {}),
         },
       )
-      if (snapshot) {
-        ctx.snapshot = snapshot
-        ctx.currentFingerprint = snapshot.fingerprint
-      }
+      applySnapshot(ctx, snapshot)
     }
   },
   cleanup: cleanupUploads,
@@ -228,9 +264,6 @@ export const deleteSamplesProposalHandler: ProposalHandler = {
       ctx.currentFingerprint,
       ctx.query,
     )
-    if (snapshot) {
-      ctx.snapshot = snapshot
-      ctx.currentFingerprint = snapshot.fingerprint
-    }
+    applySnapshot(ctx, snapshot)
   },
 }

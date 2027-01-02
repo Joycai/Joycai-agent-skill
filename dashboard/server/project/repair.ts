@@ -4,12 +4,14 @@ import { basename, resolve } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   chooseDirectory,
-  getSkillPath,
-  run,
+  parseSkillJson,
+  runSkillCli,
   verify,
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
+import { resolveRealLockKey, withProjectWriteLock } from '../core/fs-safe.ts'
 import { getRuntimeStore } from '../core/runtime-store.ts'
+import { invalidateWorkspaceInitTasks } from '../agent/tasks/store.ts'
 import type { CatalogQuery } from '../../shared/catalog.ts'
 import { getProjectRow } from './media.ts'
 import { register, synchronize } from './sync.ts'
@@ -77,7 +79,10 @@ function isMissingEntryError(err: unknown): boolean {
   ) {
     return true
   }
-  return err instanceof SyncError && err.message === '缺少项目登记表。'
+  return (
+    err instanceof SyncError &&
+    (err.code === 'MISSING_MANIFEST' || err.message === '缺少项目登记表。')
+  )
 }
 
 export async function resolveRepairRoot(
@@ -107,27 +112,23 @@ export async function resolveRepairRoot(
 }
 
 async function runRepairCli(root: string, apply: boolean): Promise<RepairReport> {
-  const output = await run(process.env.FRAMEBASE_PYTHON || 'python3', [
-    '-I',
-    '-B',
-    '-X',
-    'utf8',
-    getSkillPath(),
+  const output = await runSkillCli([
     'repair',
     root,
     '--json',
     ...(apply ? ['--apply'] : []),
   ])
-  const parsed = JSON.parse(output)
+  const parsed = parseSkillJson<unknown>(output, 'Skill repair')
   if (
     !parsed ||
-    typeof parsed.valid !== 'boolean' ||
-    typeof parsed.can_apply !== 'boolean' ||
-    !Array.isArray(parsed.actions) ||
-    !Array.isArray(parsed.unfixable)
+    typeof parsed !== 'object' ||
+    typeof (parsed as Record<string, unknown>).valid !== 'boolean' ||
+    typeof (parsed as Record<string, unknown>).can_apply !== 'boolean' ||
+    !Array.isArray((parsed as Record<string, unknown>).actions) ||
+    !Array.isArray((parsed as Record<string, unknown>).unfixable)
   )
     throw new SyncError('Skill 修复接口返回格式不兼容。')
-  return { ...parsed, folder: basename(root) }
+  return { ...(parsed as Omit<RepairReport, 'folder'>), folder: basename(root) }
 }
 
 export async function openChosenRoot(
@@ -261,35 +262,7 @@ export async function diagnoseProject(
 }
 
 function invalidatePendingWorkspaceInit(root: string) {
-  const now = Date.now()
-  const aiTasks = getRuntimeStore().aiTasks as Map<
-    string,
-    {
-      kind?: string
-      workspaceRoot?: string
-      status?: string
-      updatedAt?: number
-      finishedAt?: number
-      subtitle?: string
-      progress?: { stage: string; detail?: string }
-      result?: unknown
-      workspaceInitPlan?: unknown
-    }
-  >
-  for (const entry of aiTasks.values()) {
-    if (
-      entry.kind === 'workspace_init' &&
-      entry.workspaceRoot === root &&
-      entry.status === 'needs_review'
-    ) {
-      entry.status = 'cancelled'
-      entry.updatedAt = now
-      entry.finishedAt = now
-      entry.progress = { stage: '目录已更新，方案已失效', detail: entry.subtitle }
-      entry.result = undefined
-      entry.workspaceInitPlan = undefined
-    }
-  }
+  invalidateWorkspaceInitTasks(root, '目录已更新，方案已失效')
 }
 
 export async function repairProject(
@@ -298,8 +271,12 @@ export async function repairProject(
   query?: CatalogQuery,
 ) {
   const root = await resolveRepairRoot(db, target)
-  const report = await runRepairCli(root, true)
-  invalidatePendingWorkspaceInit(root)
+  const lockKey = `workspace:${await resolveRealLockKey(root)}`
+  const report = await withProjectWriteLock(lockKey, async () => {
+    const res = await runRepairCli(root, true)
+    invalidatePendingWorkspaceInit(root)
+    return res
+  })
   if (target.repairToken) getRuntimeStore().repairs.delete(target.repairToken)
   const id = await register(db, root)
   const snapshot = await synchronize(db, id, 'open', undefined, undefined, query)

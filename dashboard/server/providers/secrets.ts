@@ -86,7 +86,7 @@ export function isBlockedPrivateHost(hostname: string): boolean {
   if (isLoopbackHost(clean)) return false
   if (clean.includes(':')) {
     if (
-      clean.startsWith('fe80:') ||
+      /^fe[89ab][0-9a-f]:/.test(clean) ||
       clean.startsWith('fc') ||
       clean.startsWith('fd') ||
       clean.startsWith('::ffff:') ||
@@ -98,7 +98,7 @@ export function isBlockedPrivateHost(hostname: string): boolean {
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(clean)
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])]
-    if (a === 0 || a === 10) return true
+    if (a === 0 || a === 10 || a === 127) return true
     if (a === 100 && b >= 64 && b <= 127) return true
     if (a === 169 && b === 254) return true
     if (a === 172 && b >= 16 && b <= 31) return true

@@ -123,6 +123,27 @@ export function getSkillPath(): string {
   )
 }
 
+export const SKILL_EXIT_CONFLICT = 3
+
+export function runSkillCli(args: string[], input?: string): Promise<string> {
+  return run(
+    process.env.FRAMEBASE_PYTHON || 'python3',
+    ['-I', '-B', '-X', 'utf8', getSkillPath(), ...args],
+    input,
+  )
+}
+
+export function parseSkillJson<T = Record<string, unknown>>(
+  raw: string,
+  context = 'Skill CLI',
+): T {
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    throw new SyncError(`${context} 返回了无法解析的数据。`, 502, undefined, 'UPSTREAM_ERROR')
+  }
+}
+
 export const skill = getSkillPath()
 
 export function run(
@@ -146,11 +167,13 @@ export function run(
       },
       (error, out, stderr) => {
         if (!error) return accept(out)
-        if (error.code === 3)
+        if (error.code === SKILL_EXIT_CONFLICT)
           return reject(
             new SyncError(
               '项目已在其他窗口或 Skill 中更新，请重新载入后核对修改。',
               409,
+              undefined,
+              'VERSION_CONFLICT',
             ),
           )
         const detail = stderr.trim().split('\n').pop()?.slice(0, 400)
@@ -256,7 +279,7 @@ export async function verify(root: string) {
       throw new SyncError('项目登记入口不能是符号链接。')
   }
   if (!(await stat(join(root, '.studio/project.json'))).isFile())
-    throw new SyncError('缺少项目登记表。')
+    throw new SyncError('缺少项目登记表。', 422, undefined, 'MISSING_MANIFEST')
 }
 
 export async function cli(
@@ -277,14 +300,8 @@ export async function cli(
   await verify(root)
   const { prior, scope, mutation, expected } = options
   const quick = action !== 'meta-init' && !!prior?.state
-  const output = await run(
-    process.env.FRAMEBASE_PYTHON || 'python3',
+  const output = await runSkillCli(
     [
-      '-I',
-      '-B',
-      '-X',
-      'utf8',
-      getSkillPath(),
       action,
       root,
       '--json',
@@ -302,7 +319,8 @@ export async function cli(
       replacement: options.replacement,
     }),
   )
-  const result = JSON.parse(output)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const result = parseSkillJson<any>(output, `Skill ${action}`)
   if (
     action === 'inspect' &&
     result?.unchanged === true &&

@@ -5,21 +5,35 @@ import {
   readdir,
   readFile,
   realpath,
-  rename,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import {
+  basename,
+  dirname,
+  extname,
+  join,
+  relative,
+} from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   cli,
   getSkillPath,
   metrics,
+  parseSkillJson,
   resolvePluginsDir,
   run,
+  runSkillCli,
 } from '../bridge/python-cli.ts'
 import { SyncError } from '../core/errors.ts'
+import {
+  isPathInsideResolvedRoot,
+  readBoundedUtf8,
+  resolveRealLockKey,
+  withProjectWriteLock,
+  writeFileAtomic,
+} from '../core/fs-safe.ts'
 import type { CatalogQuery } from '../../shared/catalog.ts'
 import type {
   WorkspaceDirectorySummary,
@@ -211,10 +225,15 @@ async function resolveSafeExistingPath(
   if (!isValidRelativePosixPath(rel)) return false
   const full = join(root, rel)
   try {
-    const info = await lstat(full)
+    const [realRoot, info, resolved] = await Promise.all([
+      realpath(root),
+      lstat(full),
+      realpath(full),
+    ])
     if (info.isSymbolicLink()) return false
-    const resolved = await realpath(full)
-    if (resolved !== root && !resolved.startsWith(root + '/')) return false
+    if (!isPathInsideResolvedRoot(realRoot, resolved)) {
+      return false
+    }
     if (expect === 'file') return info.isFile()
     if (expect === 'dir') return info.isDirectory()
     return true
@@ -358,14 +377,8 @@ async function readBoundedText(
   try {
     const info = await lstat(fullPath)
     if (!info.isFile() || info.isSymbolicLink()) return undefined
-    const buf = await readFile(fullPath)
-    if (buf.byteLength <= maxBytes) {
-      return { content: buf.toString('utf8'), truncated: false }
-    }
-    return {
-      content: buf.subarray(0, maxBytes).toString('utf8'),
-      truncated: true,
-    }
+    const { text, truncated } = await readBoundedUtf8(fullPath, maxBytes)
+    return { content: text, truncated }
   } catch {
     return undefined
   }
@@ -471,17 +484,8 @@ export async function collectWorkspaceSurveyForAi(
   let repairDiagnosis: WorkspaceSurveyForAi['repairDiagnosis']
   if (summary.hasProjectJson) {
     try {
-      const output = await run(process.env.FRAMEBASE_PYTHON || 'python3', [
-        '-I',
-        '-B',
-        '-X',
-        'utf8',
-        getSkillPath(),
-        'repair',
-        root,
-        '--json',
-      ])
-      const parsed = JSON.parse(output)
+      const output = await runSkillCli(['repair', root, '--json'])
+      const parsed = parseSkillJson<Record<string, unknown>>(output, 'Skill repair')
       if (parsed && typeof parsed === 'object') {
         repairDiagnosis = {
           valid: Boolean(parsed.valid),
@@ -1040,20 +1044,7 @@ async function writeExclusiveFile(
   }
 }
 
-async function atomicWriteFile(
-  path: string,
-  content: Buffer | string,
-): Promise<void> {
-  await mkdir(dirname(path), { recursive: true })
-  const temp = join(dirname(path), `.tmp-${randomUUID()}`)
-  await writeFile(temp, content)
-  try {
-    await rename(temp, path)
-  } catch (err) {
-    await rm(temp, { force: true }).catch(() => {})
-    throw err
-  }
-}
+const atomicWriteFile = writeFileAtomic
 
 export async function hashProjectJson(root: string): Promise<string | null> {
   try {
@@ -1070,8 +1061,34 @@ export async function applyWorkspaceInitPlan(
   root: string,
   plan: NormalizedWorkspaceInitPlan,
   query?: CatalogQuery,
+  options?: { expectedProjectHash?: string | null },
 ) {
   await assertSafeWorkspaceRoot(root)
+  const lockKey = `workspace:${await resolveRealLockKey(root)}`
+  return withProjectWriteLock(lockKey, () =>
+    applyWorkspaceInitPlanLocked(db, root, plan, query, options),
+  )
+}
+
+async function applyWorkspaceInitPlanLocked(
+  db: DatabaseSync,
+  root: string,
+  plan: NormalizedWorkspaceInitPlan,
+  query?: CatalogQuery,
+  options?: { expectedProjectHash?: string | null },
+) {
+  await assertSafeWorkspaceRoot(root)
+  if (options?.expectedProjectHash !== undefined) {
+    const currentProjectHash = await hashProjectJson(root)
+    if (currentProjectHash !== options.expectedProjectHash) {
+      throw new SyncError(
+        '目标目录在后台生成期间已发生变化，请重新检查并生成初始化方案。',
+        409,
+        undefined,
+        'WORKSPACE_CHANGED',
+      )
+    }
+  }
   const createdFiles: string[] = []
   const backups: Array<{ target: string; backupPath: string; raw: Buffer }> = []
   const stamp = formatStamp()
@@ -1170,16 +1187,7 @@ export async function applyWorkspaceInitPlan(
     const hadDashboardHtml = await existsAsFile(dashboardHtmlPath)
 
     // Build dashboard (initializes/syncs .studio/meta.json and generates dashboard/index.html)
-    await run(process.env.FRAMEBASE_PYTHON || 'python3', [
-      '-I',
-      '-B',
-      '-X',
-      'utf8',
-      getSkillPath(),
-      'build',
-      root,
-      '--json',
-    ])
+    await runSkillCli(['build', root, '--json'])
     if (!hadMetaJson && (await existsAsFile(metaJsonPath))) {
       createdFiles.push(metaJsonPath)
     }
@@ -1264,16 +1272,7 @@ export async function applyWorkspaceInitPlan(
                 : {}),
             },
           })
-          await run(process.env.FRAMEBASE_PYTHON || 'python3', [
-            '-I',
-            '-B',
-            '-X',
-            'utf8',
-            getSkillPath(),
-            'build',
-            root,
-            '--json',
-          ])
+          await runSkillCli(['build', root, '--json'])
         }
       }
     }

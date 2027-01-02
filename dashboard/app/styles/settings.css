@@ -1,3 +1,4 @@
+@layer features {
 /* macOS-style Tabbed Settings Sheet (Appearance + Providers & Models) */
 
 dialog.llm-settings {
@@ -559,4 +560,6 @@ dialog.llm-settings .llm-status-bar {
     margin-top: 10px;
     flex-wrap: wrap;
   }
+}
+
 }

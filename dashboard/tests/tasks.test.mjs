@@ -193,14 +193,14 @@ test('startIndexUpdateTask runs asynchronously, emits progress, prevents duplica
   assert.equal(listAfterDone.tasks[0].result, undefined)
 
   // Marking applied moves needs_review -> completed
-  const applied = dismissAiTask(task.taskId, 'applied')
+  const applied = await dismissAiTask(task.taskId, 'applied')
   assert.equal(applied.ok, true)
   const listAfterApply = listAiTasks(f.db, f.id)
   assert.equal(listAfterApply.reviewCount, 0)
   assert.equal(listAfterApply.tasks[0].status, 'completed')
 
   // clearFinished removes completed item
-  const cleared = clearFinishedAiTasks()
+  const cleared = await clearFinishedAiTasks()
   assert.equal(cleared.cleared, 1)
   assert.equal(listAiTasks(f.db, f.id).tasks.length, 0)
 })

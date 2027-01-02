@@ -37,6 +37,7 @@ export type ProposalExecutionContext = {
   activeSamples: Sample[]
   png?: Buffer
   currentFingerprint: string
+  currentRevision: number
   query?: CatalogQuery
   preparedImports: { imp: ImportProposal; upload: StoredUpload }[]
   preparedReplacements: {

@@ -57,6 +57,7 @@ export type AssistantRunTaskResult = {
   imagePlan?: ImagePlan
   imports?: ImportProposal[]
   replacements?: ReplaceProposal[]
+  extensions?: Record<string, unknown>
 }
 
 export type ImagePlanTaskResult = {

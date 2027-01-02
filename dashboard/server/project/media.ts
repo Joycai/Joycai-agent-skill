@@ -137,7 +137,11 @@ export async function readImage(
       (await realpath(source)) !== path
     )
       throw new SyncError('图片位置已变化，请重新载入项目。', 409)
-    if (!guard) return { data: await file.readFile(), type }
+    if (!guard) {
+      if (opened.size > BigInt(128 * 1024 * 1024))
+        throw new SyncError('源图超出 128 MiB 限制。', 413)
+      return { data: await file.readFile(), type }
+    }
     if (opened.size > guard.maxBytes)
       throw new SyncError(
         '源图超出 ' + guard.maxBytes / 1048576 + ' MiB 限制。',

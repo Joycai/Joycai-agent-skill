@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { FetchedModel } from '../../shared/providers.ts'
 import { matchModelPreset } from '../../shared/model-presets.ts'
+import { readBoundedBytes } from '../core/http-client.ts'
 import { SyncError } from '../core/errors.ts'
 import {
   assertSafeOrigin,
@@ -56,34 +57,13 @@ export async function fetchProviderModels(
       )
     }
     const maxBytes = 2 * 1024 * 1024
-    if (!res.body) {
-      payload = await res.json()
-    } else {
-      const reader = res.body.getReader()
-      const chunks: Uint8Array[] = []
-      let total = 0
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          total += value.byteLength
-          if (total > maxBytes) {
-            await reader.cancel().catch(() => {})
-            throw new SyncError('模型列表响应超过 2 MiB 限制。')
-          }
-          chunks.push(value)
-        }
-      } finally {
-        try {
-          reader.releaseLock()
-        } catch {
-          // ignore if locked by pending cancel
-        }
-      }
-      const decoder = new TextDecoder()
-      const text = chunks.map((c) => decoder.decode(c, { stream: true })).join('') + decoder.decode()
-      payload = JSON.parse(text)
-    }
+    const raw = await readBoundedBytes(
+      res,
+      maxBytes,
+      signal,
+      '模型列表响应超过 2 MiB 限制。',
+    )
+    payload = JSON.parse(raw.toString('utf8'))
   } catch (error) {
     if (signal.aborted) throw new SyncError('拉取模型列表已取消或超时。')
     if (error instanceof SyncError) throw error

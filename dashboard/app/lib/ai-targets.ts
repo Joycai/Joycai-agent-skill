@@ -30,6 +30,12 @@ export type AiIndexTarget =
       effort?: LocalEffort
     }
 
+export {
+  decodeTargetKey,
+  encodeTargetKey,
+  type DecodedTargetKey,
+} from '../../shared/target-codec'
+
 export function buildAiIndexTargets(
   providers: ProviderState | null,
   localStatus: LocalStatus | undefined,

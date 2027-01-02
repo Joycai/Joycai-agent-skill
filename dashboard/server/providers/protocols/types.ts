@@ -147,7 +147,10 @@ export async function* events(
           }
           continue
         }
-        if (line.startsWith('event:') && /error|failed/i.test(line)) {
+        if (
+          line.startsWith('event:') &&
+          /^event:\s*(?:error|response\.failed|message_error)\s*$/i.test(line)
+        ) {
           eventError = true
           continue
         }
